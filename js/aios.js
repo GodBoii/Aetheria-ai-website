@@ -350,10 +350,11 @@ export class AIOS {
         const dropdown = this.elements.profileDropdown;
         // Settings contains navigation and forms, rather than an ARIA menu.
         dropdown.setAttribute('role', 'dialog');
-        dropdown.setAttribute('aria-label', 'Settings');
+        dropdown.setAttribute('aria-labelledby', 'account-window-title');
         const title = document.createElement('h2');
+        title.id = 'account-window-title';
         title.className = 'settings-dialog-title';
-        title.textContent = 'Settings';
+        title.textContent = 'Account';
         dropdown.appendChild(title);
         const close = document.createElement('button');
         close.type = 'button';
@@ -407,8 +408,11 @@ export class AIOS {
         this.elements.settingsView.querySelectorAll('.settings-menu-item').forEach(item => {
             const selected = item.dataset.section === section;
             item.classList.toggle('selected', selected);
-            if (selected) item.setAttribute('aria-current', 'page');
-            else item.removeAttribute('aria-current');
+            if (selected) {
+                item.setAttribute('aria-current', 'page');
+                const disclosure = item.closest('details');
+                if (disclosure) disclosure.open = true;
+            } else item.removeAttribute('aria-current');
         });
     }
 
@@ -438,6 +442,7 @@ export class AIOS {
     closeProfileMenu() {
         const wasOpen = !this.elements.profileDropdown.classList.contains('hidden');
         this.elements.profileDropdown.classList.add('hidden');
+        this.elements.profileDropdown.querySelectorAll('.settings-full-panel').forEach(panel => panel.classList.add('hidden'));
         this.elements.profileMenuBtn.setAttribute('aria-expanded', 'false');
         document.getElementById('sidebar-profile-btn')?.setAttribute('aria-expanded', 'false');
         document.getElementById('sidebar-profile-btn')?.classList.remove('active');
@@ -539,7 +544,7 @@ export class AIOS {
             if (accountPanel.dataset.rendered !== 'true') {
                 accountPanel.innerHTML = `
                     <div class="desktop-account-right-header">
-                        <h2>Account</h2>
+                        <h3>Account</h3>
                     </div>
                     <div class="desktop-account-right-content"></div>
                 `;
