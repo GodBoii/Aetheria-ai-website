@@ -308,4 +308,6 @@ Each row is one work item. Compare the live website state with the relevant refe
 
 ### Rollout status
 
-The Google button and constellation are complete. The button uses the mobile mark at the desktop reference's 24 px badge size. The constellation loads on the signed-out screen, uses a static fallback when needed, and keeps its animation to four seconds. The auth form is the next work item.
+The Google button and constellation are complete. The button uses the mobile mark at the desktop reference's 24 px badge size. The constellation loads on the signed-out screen, uses a static fallback when needed, and keeps its animation to four seconds.
+
+The Account window now uses a desktop split layout and a phone dropdown with the identity card first. The composer floats in the welcome screen and docks when a conversation starts. Past chats use dated rows, a desktop history sidebar, a phone sheet, and a reader that preserves the draft and live conversation. The auth form, provider catalog parity, and the rest of the workspace rollout are pending.
