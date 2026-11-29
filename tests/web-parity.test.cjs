@@ -371,14 +371,63 @@ test('current social integrations refresh their connected state', async () => {
 test('saved sessions rename and resume through the shared backend', async () => {
     const { context, page, errors, requests } = await openApp({ width: 1440, height: 900 });
     try {
-        await page.evaluate(async () => { await window.contextHandler.loadSessionsInBackground({ force: true }); await window.contextHandler.showSessionDetails('saved-chat'); });
+        await page.getByRole('button', { name: 'Past chats', exact: true }).click();
+        await page.getByRole('button', { name: 'View all chats' }).click();
+        const history = page.getByRole('dialog', { name: 'Chats', exact: true });
+        await history.getByRole('button', { name: 'Open Saved conversation' }).waitFor();
+        await page.screenshot({ path: path.join(screenshots, 'chat-history-desktop.png') });
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+        const panel = await history.locator('.context-window-panel').boundingBox();
+        assert.equal(panel.x + panel.width, 1440);
+        await history.getByRole('button', { name: 'Open Saved conversation' }).press('Enter');
         await page.getByText('Saved answer', { exact: true }).waitFor();
         page.once('dialog', dialog => dialog.accept('Renamed conversation'));
         await page.getByRole('button', { name: 'Rename', exact: true }).click();
         await page.getByText('Renamed conversation', { exact: true }).waitFor();
         await page.getByRole('button', { name: 'Continue chat', exact: true }).click();
         await page.waitForFunction(() => window.chat.getCurrentConversationId() === 'saved-chat');
+        await page.locator('#past-chat-messages').waitFor({ state: 'hidden' });
+        await page.locator('#chat-messages').getByText('Saved answer', { exact: true }).waitFor();
         assert.ok(requests.some(request => request.path === '/api/sessions/saved-chat/title' && request.method === 'PUT'));
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('phone chat history preserves the draft and ignores a response after leaving the reader', async () => {
+    const { context, page, errors } = await openApp({ width: 390, height: 844 });
+    try {
+        let finishHistory;
+        const historyGate = new Promise(resolve => { finishHistory = resolve; });
+        await page.route('**/api/sessions/saved-chat/history', async route => {
+            await historyGate;
+            await route.fulfill({ json: { runs: [{ input: { input_content: 'Saved question' }, content: 'Saved answer' }] } });
+        }, { times: 1 });
+        await page.locator('#floating-input').fill('Unsent draft');
+        await page.getByRole('button', { name: 'Past chats', exact: true }).click();
+        const recent = page.locator('.session-pill-item').filter({ hasText: 'Saved conversation' });
+        await recent.waitFor();
+        await page.screenshot({ path: path.join(screenshots, 'chat-history-mobile.png') });
+        await page.getByRole('button', { name: 'View all chats' }).click();
+        const sheet = page.getByRole('dialog', { name: 'Chats', exact: true });
+        await sheet.getByRole('button', { name: 'Open Saved conversation' }).waitFor();
+        const sheetBounds = await sheet.locator('.context-window-panel').boundingBox();
+        assert.ok(Math.abs(sheetBounds.y + sheetBounds.height - 844) <= 2, 'Phone history sheet reaches the bottom edge');
+        await page.screenshot({ path: path.join(screenshots, 'chat-history-sheet-mobile.png') });
+        await page.keyboard.press('Escape');
+        await recent.click();
+        await page.getByRole('status').filter({ hasText: 'Loading conversation' }).waitFor();
+        await page.getByRole('button', { name: 'Back to chat' }).click();
+        const response = page.waitForResponse('**/api/sessions/saved-chat/history');
+        finishHistory();
+        await response;
+        await page.locator('#past-chat-messages').waitFor({ state: 'hidden' });
+        assert.equal(await page.locator('#floating-input').inputValue(), 'Unsent draft');
+        await recent.click();
+        await page.getByText('Saved answer', { exact: true }).waitFor();
+        await page.screenshot({ path: path.join(screenshots, 'chat-reader-mobile.png') });
+        await page.keyboard.press('Escape');
+        await recent.waitFor();
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });
