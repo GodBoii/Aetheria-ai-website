@@ -8,6 +8,7 @@ class AuthGate {
     this.googlePending = false;
     this.completed = false;
     this.unsubscribeAuth = null;
+    this.stopConstellation = null;
   }
 
   async init() {
@@ -50,6 +51,8 @@ class AuthGate {
   completeAuth() {
     if (this.completed) return;
     this.completed = true;
+    this.stopConstellation?.();
+    this.stopConstellation = null;
 
     if (this.root) {
       this.root.classList.add('hidden');
@@ -82,6 +85,21 @@ class AuthGate {
     this.setText('#auth-footer-copy', isSignup ? 'Already have an account?' : "Don't have an account?");
     this.setText('#auth-toggle-mode', isSignup ? 'Sign in' : 'Sign up');
     this.setText('#auth-error-msg', '');
+    if (!this.stopConstellation) void this.startConstellation(this.root);
+  }
+
+  async startConstellation(root) {
+    try {
+      const { mountAuthConstellation } = await import('./auth-constellation.js');
+      if (this.completed || this.root !== root || this.stopConstellation) return;
+      this.stopConstellation = mountAuthConstellation(
+        root.querySelector('.auth-sky'),
+        root.querySelector('.auth-mark'),
+        root.querySelector('.auth-split-layout'),
+      );
+    } catch (error) {
+      console.warn('[AuthGate] Using static constellation:', error);
+    }
   }
 
   setText(selector, value) {
@@ -164,20 +182,14 @@ class AuthGate {
     this.root = document.createElement('div');
     this.root.id = 'auth-gate-root';
     this.root.innerHTML = `
-      <div class="auth-global-bg">
-        <div class="auth-nebula-bg"></div>
-        <div class="auth-stars"></div>
-        <div class="auth-glow-orb orb-1"></div>
-        <div class="auth-glow-orb orb-2"></div>
-        <div class="auth-glow-orb orb-3"></div>
-        <div class="auth-noise-overlay"></div>
-      </div>
+      <canvas class="auth-sky" aria-hidden="true"></canvas>
       <div class="auth-split-layout">
-        <section class="auth-illustration-pane" aria-label="Aetheria AI">
-          <div class="auth-branding">
-            <h1>AETHERIA AI</h1>
-            <p>ELEVATE YOURSELF WITH AETHERIA</p>
-          </div>
+        <section class="auth-illustration-pane" aria-labelledby="auth-brand">
+          <svg class="auth-mark" viewBox="-1.1 -1.1 2.2 2.2" aria-hidden="true" focusable="false">
+            <circle cx="0" cy="0" r=".60" />
+            <path d="M0 -.98 C-.04 -.24 -.24 -.04 -.98 0 C-.24 .04 -.04 .24 0 .98 C.04 .24 .24 .04 .98 0 C.24 -.04 .04 -.24 0 -.98Z" />
+          </svg>
+          <h1 id="auth-brand">Aetheria AI</h1>
         </section>
         <section class="auth-form-pane" aria-label="Authentication">
           <div class="auth-loading-overlay">
