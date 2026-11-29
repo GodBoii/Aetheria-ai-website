@@ -220,14 +220,12 @@
             <i class="fas fa-chevron-up"></i>
           </button>
         </div>
-        <div id="floating-input-container" class="floating-input-container">
+        <div id="floating-input-container" class="floating-input-container welcome-mode" data-composer-mode="standard">
+          <span class="composer-mode-effect" aria-hidden="true"></span>
           <div id="attachment-strip" class="attachment-strip hidden" aria-live="polite">
             <div id="file-previews-container" class="attachments-scroll" role="list"></div>
 
           </div>
-          <div class="input-field">
-            <button id="attach-file-btn" aria-label="Compose tools" class="input-action-btn circular-btn" aria-haspopup="true"
-              aria-expanded="false"><i class="fa-regular fa-plus"></i></button>
             <div id="input-action-menu" class="input-action-menu hidden" role="menu" aria-label="Compose tools">
               <button type="button" class="input-action-menu-item" data-menu-action="new-chat" role="menuitem">
                 <i class="fas fa-plus"></i>
@@ -249,9 +247,12 @@
               <i class="fas fa-lock mode-lock-indicator" aria-hidden="true"></i>
             </button>
             </div>
-            <textarea id="floating-input" aria-label="Message" class="floating-input" placeholder="Ask anything..." rows="1"></textarea>
+          <div class="input-field">
+            <textarea id="floating-input" aria-label="Message" class="floating-input" placeholder="Ask anything" rows="1"></textarea>
+            <button id="attach-file-btn" type="button" aria-label="Compose tools" class="input-action-btn circular-btn" aria-haspopup="menu"
+              aria-controls="input-action-menu" aria-expanded="false"><i class="fa-regular fa-plus" aria-hidden="true"></i></button>
             <button id="plan-mode-btn" class="input-action-btn plan-mode-btn" type="button" aria-pressed="false"
-              title="Plan Mode">
+              title="Plan mode" aria-label="Plan mode">
               <i class="fas fa-route" aria-hidden="true"></i>
               <span>Plan</span>
             </button>
