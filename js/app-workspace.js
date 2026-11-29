@@ -708,6 +708,11 @@ import { AIOS } from './aios.js';
       document.getElementById('plan-mode-btn')?.addEventListener('click', () => {
         window.chat?.togglePlanMode?.();
       });
+      document.getElementById('composer-history-btn')?.addEventListener('click', () => {
+        closeDropdowns();
+        window.todo?.toggleWindow(false);
+        window.contextHandler?.toggleWindow(true);
+      });
 
       sendBtn?.addEventListener('click', () => {
         const action = sendBtn.dataset.action;
