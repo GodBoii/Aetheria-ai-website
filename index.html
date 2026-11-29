@@ -66,6 +66,7 @@
   <link rel="stylesheet" data-workspace-href="css/desktop-download-card.css?v=computer-use-1" />
   <!-- Desktop overrides MUST be loaded last to win the cascade on >=1024px -->
   <link rel="stylesheet" data-workspace-href="css/desktop.css?v=plan-mode-1" />
+  <link rel="stylesheet" data-workspace-href="css/conversation-history.css" />
   <link rel="stylesheet" href="css/web-parity.css" />
 
   <!-- Icon Libraries -->
@@ -251,6 +252,9 @@
             <textarea id="floating-input" aria-label="Message" class="floating-input" placeholder="Ask anything" rows="1"></textarea>
             <button id="attach-file-btn" type="button" aria-label="Compose tools" class="input-action-btn circular-btn" aria-haspopup="menu"
               aria-controls="input-action-menu" aria-expanded="false"><i class="fa-regular fa-plus" aria-hidden="true"></i></button>
+            <button id="composer-history-btn" type="button" class="input-action-btn circular-btn" aria-label="Chat history" title="Chat history" aria-haspopup="dialog">
+              <i class="fa-solid fa-comments" aria-hidden="true"></i>
+            </button>
             <button id="plan-mode-btn" class="input-action-btn plan-mode-btn" type="button" aria-pressed="false"
               title="Plan mode" aria-label="Plan mode">
               <i class="fas fa-route" aria-hidden="true"></i>
