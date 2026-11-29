@@ -94,6 +94,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
             await page.screenshot({ path: path.join(screenshots, `home-${viewport.width}.png`) });
             await assertInsideViewport(page, '#floating-input-container');
             const composer = await page.locator('#floating-input-container').boundingBox();
+            assert.ok(Math.abs(composer.y + composer.height / 2 - viewport.height / 2) <= 2, 'Welcome composer is vertically centered');
+            assert.ok(Math.abs(composer.x + composer.width / 2 - viewport.width / 2 - (viewport.width >= 1024 ? 28 : 0)) <= 2, 'Composer is centered in the workspace');
             for (const pill of await page.locator('.home-pill').all()) {
                 const bounds = await pill.boundingBox();
                 assert.ok(bounds.y + bounds.height < composer.y, 'Home shortcuts overlap composer');
@@ -109,6 +111,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
             assert.equal(sent.thinking_mode, 'ultra');
             assert.equal(sent.accessToken, 'fixture-token');
             assert.equal(sent.supports_user_questions, true);
+            await page.locator('#floating-input-container.chat-mode').waitFor();
+            const docked = await page.locator('#floating-input-container').boundingBox();
+            assert.ok(viewport.height - docked.y - docked.height <= 32, 'Active composer is docked at the bottom');
             const buttonColors = await page.locator('#send-message').evaluate(element => ({ background: getComputedStyle(element).backgroundColor, color: getComputedStyle(element).color, classes: element.className }));
             assert.notEqual(buttonColors.background, buttonColors.color, JSON.stringify(buttonColors));
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
