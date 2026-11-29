@@ -85,6 +85,9 @@
           <div class="user-name-display" id="userName-display">User Name</div>
           <div class="user-email-display" id="userEmail-display">user@example.com</div>
         </div>
+        <button class="account-logout-btn" id="logout-btn" type="button" title="Log out" aria-label="Logout">
+          <i class="fi fi-tr-sign-out-alt" aria-hidden="true"></i>
+        </button>
       </div>
 
       <section id="account-subscription-card" class="account-subscription-card hidden" aria-live="polite">
@@ -111,12 +114,6 @@
         </div>
       </section>
 
-      <div class="account-actions">
-        <button class="btn btn-secondary" id="logout-btn" aria-label="Logout">
-          <i class="fi fi-tr-sign-out-alt"></i>
-          <span>Log out</span>
-        </button>
-      </div>
     </div>
   </div>
 
@@ -125,8 +122,8 @@
 
   <!-- Integrations Section -->
   <button class="settings-menu-item" data-section="integrations">
-    <i class="fi fi-tr-layer-plus"></i>
-    <span>Integrations</span>
+    <i class="fas fa-plug"></i>
+    <span>Plugins</span>
     <i class="fas fa-chevron-right item-arrow"></i>
   </button>
 
@@ -149,20 +146,23 @@
     <i class="fas fa-chevron-right item-arrow"></i>
   </button>
 
-  <!-- Profile Section -->
-  <button class="settings-menu-item" data-section="profile">
-    <i class="fi fi-tr-circle-user"></i>
-    <span>Profile</span>
-    <i class="fas fa-chevron-right item-arrow"></i>
-  </button>
-
-  <!-- Mindspace Section (mobile-only, hidden — native app feature) -->
-<!-- Theme Section -->
-  <button class="settings-menu-item" data-section="theme">
-    <i class="fi fi-tr-circle-half-stroke"></i>
-    <span>Theme</span>
-    <i class="fas fa-chevron-right item-arrow"></i>
-  </button>
+  <details class="account-settings-disclosure">
+    <summary class="settings-menu-item">
+      <i class="fi fi-tr-gears" aria-hidden="true"></i>
+      <span>Settings</span>
+      <i class="fas fa-chevron-down item-arrow" aria-hidden="true"></i>
+    </summary>
+    <button class="settings-menu-item" data-section="profile" type="button">
+      <i class="fi fi-tr-circle-user"></i>
+      <span>Profile</span>
+      <i class="fas fa-chevron-right item-arrow"></i>
+    </button>
+    <button class="settings-menu-item" data-section="theme" type="button">
+      <i class="fi fi-tr-circle-half-stroke"></i>
+      <span>Appearance</span>
+      <i class="fas fa-chevron-right item-arrow"></i>
+    </button>
+  </details>
 
   <!-- About Section -->
   <button class="settings-menu-item" data-section="about">
@@ -201,10 +201,10 @@
     <button class="back-to-menu-btn" data-back="integrations">
       <i class="fas fa-arrow-left"></i>
     </button>
-    <h2>Integrations</h2>
+    <h2>Plugins</h2>
   </div>
   <div class="panel-content">
-    <p class="panel-description">Connect your external accounts to enhance your experience.</p>
+    <p class="panel-description">Connect accounts to use their services in Aetheria.</p>
 
     <!-- GitHub Integration Item -->
     <div class="integration-item">
@@ -439,7 +439,7 @@
     <button class="back-to-menu-btn" data-back="theme">
       <i class="fas fa-arrow-left"></i>
     </button>
-    <h2>Theme Settings</h2>
+    <h2>Appearance</h2>
   </div>
   <div class="panel-content">
     <div class="form-group">
