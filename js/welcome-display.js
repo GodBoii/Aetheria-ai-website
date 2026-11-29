@@ -255,7 +255,7 @@ class WelcomeDisplay {
 
     // Restore welcome content and pills row by removing panel-active class
     this.element.classList.remove('panel-active');
-    if (returnFocus) this.element.querySelector(`[data-pill-key="${previousKey}"]`)?.focus();
+    if (returnFocus) this.element.querySelector(`.home-pill[data-pill-key="${previousKey}"]`)?.focus();
   }
 
   renderPillContent(key) {
@@ -263,6 +263,7 @@ class WelcomeDisplay {
     this.shortcutEvents = new AbortController();
     const panel = this.element.querySelector('.home-pill-content-panel');
     if (!panel) return;
+    panel.toggleAttribute('data-history-panel', key === 'sessions');
     const titleSpan = panel.querySelector('.home-pill-content-title');
     const body = panel.querySelector('.home-pill-content-body');
 
@@ -411,20 +412,27 @@ class WelcomeDisplay {
   async renderSessionsPill(container) {
     const loader = document.createElement('div');
     loader.className = 'pill-loading-state';
-    loader.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span>Loading chats...</span>';
+    loader.setAttribute('role', 'status');
+    loader.textContent = 'Loading chats…';
     container.appendChild(loader);
+    const signal = this.shortcutEvents.signal;
 
     try {
       const sessions = await this.fetchRecentSessions();
+      if (signal.aborted || !container.contains(loader)) return;
       loader.remove();
 
       if (sessions.length === 0) {
         container.innerHTML = `
           <div class="pill-empty-state">
-            <i class="fas fa-comments"></i>
-            <p>No recent past chats found</p>
+            <p>No conversations yet.</p>
+            <button type="button" class="history-all-chats">Start a chat</button>
           </div>
         `;
+        container.querySelector('button').addEventListener('click', () => {
+          this.closeActivePill();
+          document.getElementById('floating-input')?.focus();
+        });
         return;
       }
 
@@ -433,14 +441,17 @@ class WelcomeDisplay {
 
       sessions.forEach(session => {
         const workspaceBadge = this.getSessionWorkspaceBadgeHTML(session);
+        const date = new Date(session.created_at * 1000);
+        const dateLabel = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
         const item = document.createElement('button');
         item.type = 'button';
         item.className = 'session-pill-item';
         item.innerHTML = `
-          <i class="fa-solid fa-message"></i>
-          <span class="session-pill-title">${this.escapeHtml(session.title)}</span>
-          ${workspaceBadge}
-          <i class="fas fa-chevron-right arrow"></i>
+          <span class="session-pill-copy">
+            <span class="session-pill-title">${this.escapeHtml(session.title)}</span>
+            <span class="session-row-meta"><span class="session-date">${this.escapeHtml(dateLabel)}</span>${workspaceBadge}</span>
+          </span>
+          <i class="fas fa-chevron-right arrow" aria-hidden="true"></i>
         `;
 
         item.addEventListener('click', () => {
@@ -467,10 +478,19 @@ class WelcomeDisplay {
       });
 
       container.appendChild(list);
+      const allChats = document.createElement('button');
+      allChats.type = 'button';
+      allChats.className = 'history-all-chats';
+      allChats.textContent = 'View all chats';
+      allChats.addEventListener('click', event => {
+        event.stopPropagation();
+        window.contextHandler?.toggleWindow(true);
+      });
+      container.appendChild(allChats);
     } catch (e) {
+      if (signal.aborted || !container.contains(loader)) return;
       console.error(e);
-      container.appendChild(loader);
-      loader.innerHTML = '<i class="fas fa-exclamation-triangle"></i><span>Failed to load chats</span>';
+      loader.textContent = 'Could not load your chats.';
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.textContent = 'Try again';
