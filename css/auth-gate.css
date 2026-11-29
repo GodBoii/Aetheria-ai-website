@@ -1,5 +1,5 @@
 :root {
-  --auth-bg: #020204; /* deeper space black */
+  --auth-bg: #080915;
   --auth-surface: rgba(10, 10, 14, 0.4);
   --auth-surface-strong: rgba(255, 255, 255, 0.04);
   --auth-border: rgba(255, 255, 255, 0.08);
@@ -9,9 +9,6 @@
   --auth-faint: rgba(255, 255, 255, 0.3);
   --auth-accent: #e2e8f0;
   --auth-accent-hover: #ffffff;
-  --auth-orb-1: #8F00FF; /* User Requested Violet */
-  --auth-orb-2: #0044ff; /* Electric Blue */
-  --auth-orb-3: #00d2ff; /* Neon Cyan */
   --auth-error: #ff4b6a;
   --auth-space-xs: 8px;
   --auth-space-sm: 16px;
@@ -34,7 +31,7 @@
   height: 100vh;
   height: 100dvh;
   color: var(--auth-text);
-  background: var(--auth-bg);
+  background: radial-gradient(ellipse at 27% 45%, #211a43, #12132b 40%, var(--auth-bg) 79%);
   font-family: 'Outfit', system-ui, sans-serif;
   opacity: 1;
   visibility: visible;
@@ -47,12 +44,11 @@
   pointer-events: none;
 }
 
-/* Global Background */
-.auth-global-bg {
+.auth-sky {
   position: absolute;
   inset: 0;
-  z-index: 0;
-  overflow: hidden;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
@@ -64,113 +60,59 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  pointer-events: none; /* Let clicks pass through if needed, though forms should catch them */
-}
-
-/* Cosmic Nebula Background */
-.auth-nebula-bg {
-  position: absolute;
-  inset: -50%;
-  background: 
-    radial-gradient(circle at 50% 50%, rgba(143, 0, 255, 0.18) 0%, transparent 60%),
-    radial-gradient(circle at 80% 20%, rgba(0, 68, 255, 0.15) 0%, transparent 50%),
-    radial-gradient(circle at 20% 80%, rgba(0, 210, 255, 0.12) 0%, transparent 50%);
-  filter: blur(60px);
-  animation: authNebulaDrift 20s ease-in-out infinite alternate;
-}
-
-.auth-stars {
-  position: absolute;
-  inset: 0;
-  background-image: 
-    radial-gradient(1px 1px at 10% 20%, #fff 100%, transparent),
-    radial-gradient(1px 1px at 30% 60%, rgba(255, 255, 255, 0.8) 100%, transparent),
-    radial-gradient(1.5px 1.5px at 70% 30%, rgba(255, 255, 255, 0.9) 100%, transparent),
-    radial-gradient(2px 2px at 85% 75%, rgba(255, 255, 255, 0.7) 100%, transparent),
-    radial-gradient(1px 1px at 45% 85%, rgba(255, 255, 255, 0.5) 100%, transparent);
-  background-size: 300px 300px;
-  opacity: 0.6;
-  animation: authStarTwinkle 8s ease-in-out infinite alternate;
-}
-
-.auth-glow-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(90px);
-  mix-blend-mode: screen;
-  opacity: 0.7;
-}
-
-.orb-1 {
-  width: 45vw;
-  height: 45vw;
-  background: var(--auth-orb-1); /* Violet */
-  top: 5%;
-  left: 5%;
-  animation: authFloatOrb 15s ease-in-out infinite alternate;
-}
-
-.orb-2 {
-  width: 35vw;
-  height: 35vw;
-  background: var(--auth-orb-2);
-  bottom: 5%;
-  right: 15%;
-  animation: authFloatOrb 18s ease-in-out infinite alternate-reverse;
-}
-
-.orb-3 {
-  width: 25vw;
-  height: 25vw;
-  background: var(--auth-orb-3);
-  top: 40%;
-  left: 50%;
-  animation: authFloatOrb 12s ease-in-out infinite alternate;
-}
-
-.auth-noise-overlay {
-  position: absolute;
-  inset: 0;
-  opacity: 0.04;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .auth-illustration-pane {
-  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--auth-space-xl);
-  pointer-events: auto;
+  gap: var(--auth-space-sm);
+  padding: var(--auth-space-lg);
 }
 
-.auth-branding {
-  text-align: center;
-  max-width: 80%;
-}
-
-.auth-branding h1 {
-  margin: 0 0 var(--auth-space-sm);
-  font-size: clamp(3rem, 6vw, 6rem);
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  color: #fff;
-  text-shadow: 0 0 40px rgba(143, 0, 255, 0.4), 0 0 80px rgba(0, 68, 255, 0.3);
-  background: linear-gradient(135deg, #ffffff 0%, #e6ccff 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: authTextGlow 4s ease-in-out infinite alternate;
-}
-
-.auth-branding p {
+.auth-illustration-pane h1 {
   margin: 0;
-  color: rgba(255, 255, 255, 0.85);
-  font-size: clamp(0.9rem, 1.2vw, 1.2rem);
-  font-weight: 500;
-  letter-spacing: 0.25em;
-  text-transform: uppercase;
+  color: var(--auth-text);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.auth-mark {
+  display: block;
+  flex: none;
+  width: min(100%, 33rem, 66dvh);
+  aspect-ratio: 1;
+  fill: none;
+  stroke: #e8d8ff;
+  stroke-width: .018;
+  stroke-linecap: round;
+  stroke-dasharray: .003 .026;
+  transform: rotate(11deg);
+}
+
+.auth-mark path {
+  fill: #a68af230;
+}
+
+.auth-sky[data-ready] + .auth-split-layout .auth-mark {
+  opacity: 0;
+}
+
+@media (forced-colors: active) {
+  .auth-sky {
+    display: none;
+  }
+
+  .auth-mark {
+    stroke: currentColor;
+  }
+
+  .auth-sky[data-ready] + .auth-split-layout .auth-mark {
+    opacity: 1;
+  }
 }
 
 /* Right Pane - Form */
@@ -485,30 +427,6 @@
   to { transform: rotate(360deg); }
 }
 
-@keyframes authNebulaDrift {
-  0% { transform: scale(1) translate(0, 0) rotate(0deg); }
-  50% { transform: scale(1.1) translate(2%, 2%) rotate(2deg); }
-  100% { transform: scale(1) translate(-2%, -1%) rotate(-1deg); }
-}
-
-@keyframes authStarTwinkle {
-  0% { opacity: 0.4; transform: translateY(0); }
-  50% { opacity: 0.8; transform: translateY(-1%); }
-  100% { opacity: 0.4; transform: translateY(0); }
-}
-
-@keyframes authFloatOrb {
-  0% { transform: translate(0, 0) scale(1); }
-  33% { transform: translate(30px, -40px) scale(1.1); }
-  66% { transform: translate(-20px, 30px) scale(0.95); }
-  100% { transform: translate(0, 0) scale(1); }
-}
-
-@keyframes authTextGlow {
-  from { text-shadow: 0 0 30px rgba(143, 0, 255, 0.3), 0 0 60px rgba(0, 68, 255, 0.2); }
-  to { text-shadow: 0 0 50px rgba(143, 0, 255, 0.6), 0 0 90px rgba(0, 68, 255, 0.4); }
-}
-
 /* Mobile Responsiveness (Fixing the overflow & scrolling) */
 @media (max-width: 900px) {
   .auth-split-layout {
@@ -526,7 +444,7 @@
   }
 
   .auth-illustration-pane {
-    padding: max(40px, env(safe-area-inset-top)) var(--auth-space-md) 20px;
+    padding: max(16px, env(safe-area-inset-top)) var(--auth-space-md) 12px;
     background: transparent;
     min-height: auto;
     flex: 0 0 auto;
@@ -541,17 +459,8 @@
     min-height: 500px;
   }
 
-  .auth-branding {
-    text-shadow: 0 8px 30px rgba(0,0,0,0.8);
-  }
-
-  .auth-branding h1 {
-    font-size: clamp(2.5rem, 10vw, 4rem);
-  }
-
-  .auth-branding p {
-    font-size: clamp(0.7rem, 3vw, 0.9rem);
-    letter-spacing: 0.15em;
+  .auth-mark {
+    width: clamp(6rem, 21dvh, 12rem);
   }
 
   .auth-glass-card {
