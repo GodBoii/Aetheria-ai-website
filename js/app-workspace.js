@@ -511,8 +511,7 @@ import { AIOS } from './aios.js';
       window.chat.init(contextHandler, fileAttachmentHandler, window.contextViewer);
       const composer = document.getElementById('floating-input-container');
       const updateComposerClearance = () => {
-        const gap = window.matchMedia('(min-width: 1024px)').matches ? 48 : 24;
-        document.documentElement.style.setProperty('--web-composer-clearance', `${Math.ceil(composer.getBoundingClientRect().height) + gap}px`);
+        document.documentElement.style.setProperty('--web-composer-height', `${Math.ceil(composer.getBoundingClientRect().height)}px`);
       };
       const composerObserver = new ResizeObserver(updateComposerClearance);
       composerObserver.observe(composer);
