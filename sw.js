@@ -8,7 +8,7 @@ const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const STATIC_ASSETS = [
   '/', '/index.html', '/manifest.json', '/favicon.ico', '/assets/icon.png',
   '/css/design-system.css', '/css/style.css', '/css/auth-gate.css', '/css/web-parity.css',
-  '/js/app-bootstrap.js', '/js/auth-gate.js', '/js/auth-service.js', '/js/supabase-client.js',
+  '/js/app-bootstrap.js', '/js/auth-gate.js', '/js/auth-constellation.js', '/js/auth-service.js', '/js/supabase-client.js',
   '/js/config.js', '/js/runtime-config.js', '/js/pwa.js', '/assets/vendor/supabase.js'
 ];
 
