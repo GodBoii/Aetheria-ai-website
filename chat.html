@@ -3,6 +3,7 @@
     <div class="chat-window">
         <div class="chat-messages" id="chat-messages">
         </div>
+        <section class="chat-messages hidden" id="past-chat-messages" aria-label="Saved conversation"></section>
     </div>
 </div>
 
@@ -12,18 +13,18 @@
 </button>
 
 
-<div id="context-window" class="modal-overlay hidden">
+<div id="context-window" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="chat-history-title">
     <div class="context-window-panel">
         <div class="context-header">
             <div class="header-left">
-                <h2>Chat Sessions</h2>
-                <button class="sync-context-btn" title="Refresh Sessions">
-                    <i class="fas fa-sync-alt"></i>
+                <h2 id="chat-history-title">Chats</h2>
+                <button class="sync-context-btn" type="button" title="Refresh chats" aria-label="Refresh chats">
+                    <i class="fas fa-sync-alt" aria-hidden="true"></i>
                 </button>
             </div>
             <div class="header-right">
-                <button class="close-context-btn" aria-label="Close past chats">
-                    <i class="fas fa-times"></i>
+                <button class="close-context-btn" type="button" aria-label="Close past chats">
+                    <i class="fas fa-times" aria-hidden="true"></i>
                 </button>
             </div>
         </div>
