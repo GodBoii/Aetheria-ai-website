@@ -607,13 +607,16 @@ test('the real Supabase SDK sends Google authorization to the current project', 
     } finally { await context.close(); }
 });
 
-test('sign-in loads only the auth shell, with no workspace or checkout requests', async () => {
+test('sign-in loads the auth shell and constellation without workspace or checkout', async () => {
     const { context, page, errors } = await openApp({ width: 390, height: 844 }, { signedOut: true });
     try {
         await page.locator('#auth-google-btn').waitFor();
+        await page.locator('.auth-sky[data-ready]').waitFor();
         const urls = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name));
         assert.equal(urls.some(url => /app-workspace|chat\.js|mermaid|razorpay|socket\.io/.test(url)), false);
-        assert.ok(urls.filter(url => new URL(url).pathname.endsWith('.js')).length <= 8);
+        const scripts = urls.map(url => new URL(url).pathname).filter(pathname => pathname.endsWith('.js'));
+        assert.equal(scripts.filter(pathname => pathname === '/js/auth-constellation.js').length, 1);
+        assert.ok(scripts.length <= 9);
         assert.equal(await page.evaluate(() => window.chat), undefined);
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
