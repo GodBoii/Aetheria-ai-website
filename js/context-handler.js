@@ -83,6 +83,7 @@ class ContextHandler {
         this.elements.sessionsContainer = this.elements.contextWindow.querySelector('.context-content');
         this.elements.listView = document.getElementById('context-list-view');
         this.elements.detailView = document.getElementById('context-detail-view');
+        this.elements.reader = document.getElementById('past-chat-messages');
         this.elements.contextBtn = document.querySelector('[data-tool="context"]');
 
     }
@@ -97,11 +98,26 @@ class ContextHandler {
         });
         this.elements.panel?.addEventListener('click', (e) => e.stopPropagation());
         this.elements.closeContextBtn?.addEventListener('click', () => this.toggleWindow(false));
+        this.elements.reader?.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !document.querySelector('dialog[open]')) this.exitPastSessionView();
+        });
         this.elements.contextWindow.addEventListener('keydown', event => {
             if (document.querySelector('dialog[open]')) return;
             if (event.key === 'Escape') {
                 event.preventDefault();
                 this.toggleWindow(false);
+            } else if (event.key === 'Tab') {
+                const controls = Array.from(this.elements.panel.querySelectorAll('button:not(:disabled), input:not(:disabled)'))
+                    .filter(control => control.getClientRects().length);
+                const first = controls[0];
+                const last = controls.at(-1);
+                if (event.shiftKey && document.activeElement === first && last) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last && first) {
+                    event.preventDefault();
+                    first.focus();
+                }
             }
         });
 
@@ -667,25 +683,14 @@ class ContextHandler {
         sessionItem.dataset.animIndex = Math.min(animIndex, 14);
 
         // Use title from session_titles table if available, otherwise fallback to session_id
-        let sessionName = session.title || `Session ${session.session_id.substring(0, 8)}...`;
-
-        // Truncate long titles
-        if (sessionName.length > 55) {
-            sessionName = sessionName.substring(0, 55) + '...';
-        }
+        const sessionName = session.title || `Chat ${session.session_id.slice(0, 8)}`;
 
         const creationDate = new Date(session.created_at * 1000);
         const formattedDate = this.formatRelativeDate(creationDate);
 
         sessionItem.innerHTML = this.getSessionItemHTML(session, sessionName, formattedDate);
 
-        // Click the entire row to open session (except checkbox)
-        sessionItem.addEventListener('click', (e) => {
-            if (!e.target.closest('.session-select')) {
-
-                this.showSessionDetails(session.session_id);
-            }
-        });
+        sessionItem.querySelector('.session-content').addEventListener('click', () => this.showSessionDetails(session.session_id));
 
         return sessionItem;
     }
@@ -719,10 +724,9 @@ class ContextHandler {
             </div>
             <button type="button" class="session-content" aria-label="Open ${this.escapeHtml(sessionName)}">
                 <span class="session-title">${this.escapeHtml(sessionName)}</span>
-                <span class="session-date">${formattedDate}</span>
-                ${workspaceBadge}
+                <span class="session-row-meta"><span class="session-date">${formattedDate}</span>${workspaceBadge}</span>
+                <i class="fas fa-chevron-right session-arrow" aria-hidden="true"></i>
             </button>
-            <i class="fas fa-chevron-right session-arrow"></i>
         `;
     }
 
@@ -791,42 +795,36 @@ class ContextHandler {
             return;
         }
 
-        // Close the context modal — we will render full-screen in main chat area
+        const origin = this.isWindowOpen ? this.returnFocus : document.activeElement;
         this.toggleWindow(false);
-
-        // Get the main chat messages container
-        const mainChatMessages = document.getElementById('chat-messages');
-        if (!mainChatMessages) {
-            console.error('[ContextHandler] ✗ chat-messages container not found');
-            return;
-        }
-
-        // Hide welcome display
-        const welcomeContainer = document.querySelector('.welcome-container');
-        welcomeContainer?.classList.add('hidden');
-
-        // Clear current chat messages and show loading
-        mainChatMessages.innerHTML = '<div class="session-item-loading" style="padding: 40px; text-align: center;"><i class="fas fa-spinner fa-spin" style="margin-right: 8px;"></i>Loading conversation...</div>';
-
-        // Mark that we're viewing a past session (for back navigation)
-        mainChatMessages.dataset.viewingPastSession = 'true';
-        mainChatMessages.dataset.pastSessionId = sessionId;
+        const mainChatMessages = this.elements.reader;
+        if (!mainChatMessages) return;
+        const request = Symbol('history');
+        this.readerRequest = request;
+        this.readerOrigin = origin;
+        mainChatMessages.classList.remove('hidden');
+        mainChatMessages.innerHTML = '<div class="history-reader-loading"><button class="past-session-back-btn" type="button" aria-label="Back to chat"><i class="fas fa-arrow-left" aria-hidden="true"></i></button><span role="status">Loading conversation…</span></div>';
+        const loadingBack = mainChatMessages.querySelector('button');
+        loadingBack.addEventListener('click', () => this.exitPastSessionView());
+        loadingBack.focus();
 
         // Check if session already has runs data loaded
         if (!session.runs || session.runs.length === 0) {
 
             try {
                 const sessionData = await backendRequest(`/sessions/${encodeURIComponent(sessionId)}/history`);
+                if (this.readerRequest !== request) return;
                 session.runs = sessionData?.runs || [];
                 session.session_data = sessionData?.session_data;
                 session.metadata = sessionData?.metadata;
 
             } catch (err) {
+                if (this.readerRequest !== request) return;
                 console.error('[ContextHandler] Failed to load session details:', err);
                 mainChatMessages.innerHTML = `
                     <div class="empty-state error-state" style="padding: 40px;">
                         <i class="fas fa-exclamation-circle"></i>
-                        <p>${err.message || 'Failed to load conversation'}</p>
+                        <p>${this.escapeHtml(err.message || 'Failed to load conversation')}</p>
                         <button class="retry-load-btn" type="button">
                             <i class="fas fa-arrow-left"></i> Back
                         </button>
@@ -835,6 +833,7 @@ class ContextHandler {
                 mainChatMessages.querySelector('.retry-load-btn')?.addEventListener('click', () => {
                     this.exitPastSessionView();
                 });
+                mainChatMessages.querySelector('.retry-load-btn')?.focus();
                 return;
             }
         }
@@ -846,25 +845,22 @@ class ContextHandler {
         const runs = session.runs || session.memory?.runs || [];
 
         // Use title from session object
-        let sessionName = session.title || `Session ${session.session_id.substring(0, 8)}...`;
-        if (sessionName.length > 55) {
-            sessionName = sessionName.substring(0, 55) + '...';
-        }
+        const sessionName = session.title || `Chat ${session.session_id.slice(0, 8)}`;
 
         // --- Build a sticky header bar at the top of the chat area ---
         const pastSessionHeader = document.createElement('div');
         pastSessionHeader.className = 'past-session-header';
         pastSessionHeader.innerHTML = `
-            <button class="past-session-back-btn" title="Exit past session">
-                <i class="fas fa-arrow-left"></i>
+            <button class="past-session-back-btn" type="button" title="Back to chat" aria-label="Back to chat">
+                <i class="fas fa-arrow-left" aria-hidden="true"></i>
             </button>
-            <span class="past-session-title">${this.escapeHtml(sessionName)}</span>
+            <h2 class="past-session-title">${this.escapeHtml(sessionName)}</h2>
             <div class="past-session-actions"></div>
         `;
         const actions = pastSessionHeader.querySelector('.past-session-actions');
-        for (const [label, action] of [
-            ['Continue chat', async () => window.chat.resumeConversation(sessionId, session)],
-            ['Rename', async () => {
+        for (const [label, icon, action] of [
+            ['Continue chat', 'fa-arrow-right', async () => window.chat.resumeConversation(sessionId, session)],
+            ['Rename', 'fa-pen', async () => {
                 const title = window.prompt('Chat title', session.title || '');
                 if (title === null || !title.trim()) return;
                 if (title.trim().length > 120) throw new Error('Use a title of up to 120 characters.');
@@ -873,17 +869,19 @@ class ContextHandler {
                 pastSessionHeader.querySelector('.past-session-title').textContent = session.title;
                 this.invalidateCache();
             }],
-            ['Delete', async () => {
+            ['Delete', 'fa-trash', async () => {
                 if (!window.confirm('Delete this chat and its saved history?')) return;
                 await backendRequest(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
                 this.loadedSessions = this.loadedSessions.filter(item => item.session_id !== sessionId);
                 this.invalidateCache();
-                this.exitPastSessionView();
+                if (this.readerRequest === request) this.exitPastSessionView();
             }],
         ]) {
             const button = document.createElement('button');
             button.type = 'button';
-            button.textContent = label;
+            button.setAttribute('aria-label', label);
+            button.title = label;
+            button.innerHTML = `<i class="fas ${icon}" aria-hidden="true"></i><span>${label}</span>`;
             button.addEventListener('click', async () => {
                 button.disabled = true;
                 try { await action(); }
@@ -899,6 +897,7 @@ class ContextHandler {
         });
 
         mainChatMessages.appendChild(pastSessionHeader);
+        pastSessionHeader.querySelector('.past-session-back-btn').focus({ preventScroll: true });
 
         // --- Render messages ---
         if (!Array.isArray(runs) || runs.length === 0) {
@@ -1178,24 +1177,15 @@ class ContextHandler {
     /**
      * Exit past session view and return to welcome screen
      */
-    exitPastSessionView() {
-
-        const mainChatMessages = document.getElementById('chat-messages');
-        if (mainChatMessages) {
-            delete mainChatMessages.dataset.viewingPastSession;
-            delete mainChatMessages.dataset.pastSessionId;
-            mainChatMessages.innerHTML = '';
-        }
-
-        // Show welcome display again
-        const welcomeContainer = document.querySelector('.welcome-container');
-        welcomeContainer?.classList.remove('hidden');
-
-        // Hide content button
-        const viewContentBtn = document.getElementById('view-content-btn');
-        const contentBadge = document.getElementById('content-count-badge');
-        viewContentBtn?.classList.add('hidden');
-        contentBadge?.classList.add('hidden');
+    exitPastSessionView({ restoreFocus = true } = {}) {
+        const reader = this.elements.reader;
+        if (!reader || reader.classList.contains('hidden')) return;
+        const origin = this.readerOrigin;
+        this.readerRequest = null;
+        this.readerOrigin = null;
+        reader.classList.add('hidden');
+        reader.replaceChildren();
+        if (restoreFocus) (origin?.getClientRects().length ? origin : document.getElementById('floating-input'))?.focus();
     }
 
     /**
@@ -1204,7 +1194,7 @@ class ContextHandler {
     async fetchAndDisplaySessionContentFullscreen(sessionId, container, headerElement) {
         const content = await this.fetchSessionContent(sessionId);
 
-        if (content.length === 0) {
+        if (!headerElement.isConnected || content.length === 0) {
 
             return;
         }
@@ -1239,22 +1229,6 @@ class ContextHandler {
                 });
                 actionsDiv.appendChild(contentBtn);
             }
-        }
-
-        // Also show via the top bar content button
-        const viewContentBtn = document.getElementById('view-content-btn');
-        const contentBadge = document.getElementById('content-count-badge');
-        if (hasContent) {
-            viewContentBtn?.classList.remove('hidden');
-            if (contentBadge) {
-                contentBadge.textContent = content.length;
-                contentBadge.classList.remove('hidden');
-            }
-            // Override the top bar button to show this session's content
-            viewContentBtn?.replaceWith(viewContentBtn.cloneNode(true));
-            document.getElementById('view-content-btn')?.addEventListener('click', () => {
-                sessionContentViewer.show(sessionId);
-            });
         }
 
         // Render files section
