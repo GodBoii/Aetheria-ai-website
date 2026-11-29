@@ -202,6 +202,7 @@ test('settings switch one panel at a time and keep nested plan keyboard focus', 
     try {
         await page.locator('#sidebar-profile-btn').click();
         await assertInsideViewport(page, '#profile-dropdown');
+        await page.locator('.account-settings-disclosure summary').click();
         for (const section of ['integrations', 'deployments', 'files', 'usage', 'profile', 'theme', 'about', 'know-me', 'memory', 'support']) {
             await page.locator(`.settings-menu-item[data-section="${section}"]`).click();
             assert.equal(await page.locator('#profile-dropdown .settings-full-panel:not(.hidden)').count(), 1);
@@ -223,6 +224,7 @@ test('settings switch one panel at a time and keep nested plan keyboard focus', 
         await page.setViewportSize({ width: 390, height: 844 });
         assert.equal(await page.locator('.settings-full-panel:not(.hidden)').count(), 0, 'Closed desktop panels must stay closed after resizing');
         await page.locator('#profile-menu-btn').click();
+        await page.locator('.account-settings-disclosure summary').evaluate(summary => { if (!summary.parentElement.open) summary.click(); });
         await page.locator('.settings-menu-item[data-section="theme"]').click();
         await page.locator('.theme-option[data-theme="light"]').click();
         assert.equal(await page.locator('.theme-option[data-theme="light"]').getAttribute('aria-pressed'), 'true');
