@@ -288,23 +288,24 @@ Each row is one work item. Compare the live website state with the relevant refe
 | Order | Component | Implementation and acceptance check |
 | --- | --- | --- |
 | 1 | Google sign-in button | Use the current four-color Google mark and label treatment. Verify keyboard activation, pending state, responsive sizing, and that the web SDK still sends the existing Google PKCE request. |
-| 2 | Auth form and constellation | Compare sign-in and signup fields and their loading, error, and confirmation states. Adapt the desktop split and mobile stack, then port the star with a static reduced-motion state and verify the auth-only startup path. |
-| 3 | Workspace shell and home | Compare the desktop sidebar, mobile navigation, recent rows, shortcuts, and composer placement. Update one surface at a time and verify narrow-height layouts, resize, touch, and keyboard navigation. |
-| 4 | Account navigation | Bring over the grouped Settings dropdown and Account panel order. Check nested panels, focus, scroll, keyboard dismissal, and theme changes. |
-| 5 | Account plugin catalog | Match provider names, brand marks, and connected states. Map each provider to an authenticated web endpoint and verify connect, refresh, and disconnect individually. |
-| 6 | Composer plugins | Apply shared provider branding and terminology, show eligible connected plugins, and verify menu positioning and request payloads on desktop and phone. |
-| 7 | Composer mode controls | Compare attach, plan, Ultra Think, search, image, and voice actions individually. Verify each control's availability, accessibility, and outgoing request before moving to the next. |
-| 8 | Attachments and context | Adapt mobile attachment cards and preview/removal first. Then check sent-message cards, context viewing, deduplication, and reopened conversations. |
-| 9 | Recent chats and conversation history | Bring over mobile row states and navigation, then compare desktop history previews. Verify rename, reopen, back to welcome, and stale-response handling. |
-| 10 | Streaming and conversation reading | Compare scroll anchoring, message rendering, agent activity, and search previews individually. Verify follow-up turns, long responses, and manual scroll during streaming. |
-| 11 | Stop, reconnect, and background runs | Compare the mobile run lifecycle with the web socket and background manager. Verify cancellation acknowledgement, retry, reconnect, and late events for a previous run. |
-| 12 | Plan review and agent questions | Exercise existing generate, edit, approve, cancel, and resume paths against the current contracts. Bring over missing UI states one at a time. |
-| 13 | Image generation and artifacts | Confirm the web contracts for generated media, browser previews, and artifact actions. Verify each artifact's loading, failure, preview, and download states. |
-| 14 | Files, projects, and deployments | Compare cloud vault, workspace tree and previews, Design preview, GitHub, checkpoint and transfer workflows, then deployment status. Verify browser permissions, account scope, and existing projects before exposing each action. |
-| 15 | Account data and scheduled tasks | Compare memories, usage, notifications, subscription, and task schedules as independent panels. Verify empty data, errors, and existing records for each. |
-| 16 | Voice, notifications, and native entry points | Map supported voice, background alerts, sharing, and install actions to browser capabilities. Check microphone permission and PWA event handling. Electron shortcuts, OS computer control, biometric unlock, widgets, Mindspace, and OEM Live Alerts require the corresponding native app. |
-| 17 | Production build and PWA | Verify the Vercel output, first load, cache updates, and the desktop and mobile browser journeys end to end. |
+| 2 | Auth constellation | Port the star and orbit into the desktop split and mobile stack. Verify the static fallback, reduced motion, and the auth-only startup path. |
+| 3 | Auth form | Compare sign-in and signup fields and their loading, error, and confirmation states. Adapt the form layout and check email, password, and Google sign-in. |
+| 4 | Workspace shell and home | Compare the desktop sidebar, mobile navigation, recent rows, shortcuts, and composer placement. Update one surface at a time and verify narrow-height layouts, resize, touch, and keyboard navigation. |
+| 5 | Account navigation | Bring over the grouped Settings dropdown and Account panel order. Check nested panels, focus, scroll, keyboard dismissal, and theme changes. |
+| 6 | Account plugin catalog | Match provider names, brand marks, and connected states. Map each provider to an authenticated web endpoint and verify connect, refresh, and disconnect individually. |
+| 7 | Composer plugins | Apply shared provider branding and terminology, show eligible connected plugins, and verify menu positioning and request payloads on desktop and phone. |
+| 8 | Composer mode controls | Compare attach, plan, Ultra Think, search, image, and voice actions individually. Verify each control's availability, accessibility, and outgoing request before moving to the next. |
+| 9 | Attachments and context | Adapt mobile attachment cards and preview/removal first. Then check sent-message cards, context viewing, deduplication, and reopened conversations. |
+| 10 | Recent chats and conversation history | Bring over mobile row states and navigation, then compare desktop history previews. Verify rename, reopen, back to welcome, and stale-response handling. |
+| 11 | Streaming and conversation reading | Compare scroll anchoring, message rendering, agent activity, and search previews individually. Verify follow-up turns, long responses, and manual scroll during streaming. |
+| 12 | Stop, reconnect, and background runs | Compare the mobile run lifecycle with the web socket and background manager. Verify cancellation acknowledgement, retry, reconnect, and late events for a previous run. |
+| 13 | Plan review and agent questions | Exercise existing generate, edit, approve, cancel, and resume paths against the current contracts. Bring over missing UI states one at a time. |
+| 14 | Image generation and artifacts | Confirm the web contracts for generated media, browser previews, and artifact actions. Verify each artifact's loading, failure, preview, and download states. |
+| 15 | Files, projects, and deployments | Compare cloud vault, workspace tree and previews, Design preview, GitHub, checkpoint and transfer workflows, then deployment status. Verify browser permissions, account scope, and existing projects before exposing each action. |
+| 16 | Account data and scheduled tasks | Compare memories, usage, notifications, subscription, and task schedules as independent panels. Verify empty data, errors, and existing records for each. |
+| 17 | Voice, notifications, and native entry points | Map supported voice, background alerts, sharing, and install actions to browser capabilities. Check microphone permission and PWA event handling. Electron shortcuts, OS computer control, biometric unlock, widgets, Mindspace, and OEM Live Alerts require the corresponding native app. |
+| 18 | Production build and PWA | Verify the Vercel output, first load, cache updates, and the desktop and mobile browser journeys end to end. |
 
-### First change
+### Rollout status
 
-Use the mobile Google mark at the desktop reference's 24 px badge size and match the label colors. Keep the existing browser auth handler and current button wording. Verify the control in login and signup, then move to the rest of the authentication screen as a separate work item.
+The Google button and constellation are complete. The button uses the mobile mark at the desktop reference's 24 px badge size. The constellation loads on the signed-out screen, uses a static fallback when needed, and keeps its animation to four seconds. The auth form is the next work item.
