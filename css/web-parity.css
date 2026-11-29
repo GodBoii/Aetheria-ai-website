@@ -191,6 +191,7 @@ select:focus-visible, summary:focus-visible {
     scrollbar-width: thin;
 }
 .welcome-container.hidden { display: none; }
+body:has(.welcome-container:not(.hidden)) :is(#chat-container, #chat-messages:empty) { pointer-events: none !important; }
 .welcome-content { width: min(100%, 760px); flex-shrink: 0; }
 .welcome-heading { font-size: clamp(1.8rem, 3.4vw, 3rem); text-wrap: balance; overflow-wrap: anywhere; }
 .welcome-container .home-pills-container { max-width: 760px; margin-top: 0; flex-shrink: 0; gap: 8px; }
