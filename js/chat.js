@@ -2659,8 +2659,7 @@ export const chatModule = {
             window.projectWorkspace.updateUI();
         }
         if (!await restoreConversationHistory(conversationId)) throw new Error('Could not restore this conversation.');
-        delete document.getElementById('chat-messages').dataset.viewingPastSession;
-        delete document.getElementById('chat-messages').dataset.pastSessionId;
+        contextHandler?.exitPastSessionView({ restoreFocus: false });
         welcomeDisplay?.hide();
         conversationStateManager?.onMessageAdded();
         socketService.joinConversation(conversationId);
@@ -2835,6 +2834,7 @@ export const chatModule = {
     },
 
     startNewConversation({ preserveAgentType = true } = {}) {
+        contextHandler?.exitPastSessionView({ restoreFocus: false });
         window.voiceInputHandler?.stopAll?.({ discard: true });
         const messagesContainer = document.getElementById('chat-messages');
         if (messagesContainer) destroyThinkingOrbs(messagesContainer);
