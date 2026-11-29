@@ -342,6 +342,40 @@
   border-color: rgba(255, 255, 255, 0.3);
 }
 
+.auth-btn-google:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.auth-google-mark {
+  box-sizing: border-box;
+  flex: none;
+  padding: 3px;
+  border-radius: 50%;
+  background: #fff;
+  forced-color-adjust: none;
+}
+
+@media (forced-colors: none) {
+  @supports (background-clip: text) {
+    .auth-google-label {
+      background: linear-gradient(100deg, #a6c8ff, #ffa69e 38%, #ffda88 68%, #96dfac);
+      background-clip: text;
+      color: transparent;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-btn-google::after {
+    display: none;
+  }
+
+  .auth-btn-google:active {
+    transform: none;
+  }
+}
+
 .auth-divider {
   display: flex;
   align-items: center;
