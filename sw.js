@@ -1,5 +1,5 @@
 // sw.js - Production Service Worker fo5 Aetheria AI PWA
-const CACHE_VERSION = 'aetheria-web-parity-v1';
+const CACHE_VERSION = 'aetheria-web-parity-v2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
