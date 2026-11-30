@@ -94,8 +94,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
             await page.screenshot({ path: path.join(screenshots, `home-${viewport.width}.png`) });
             await assertInsideViewport(page, '#floating-input-container');
             const composer = await page.locator('#floating-input-container').boundingBox();
-            assert.ok(Math.abs(composer.y + composer.height / 2 - viewport.height / 2) <= 2, 'Welcome composer is vertically centered');
-            assert.ok(Math.abs(composer.x + composer.width / 2 - viewport.width / 2 - (viewport.width >= 1024 ? 28 : 0)) <= 2, 'Composer is centered in the workspace');
+            const navigation = await page.locator('.workspace-nav').boundingBox();
+            assert.ok(viewport.height - composer.y - composer.height <= 32, 'Welcome composer is docked at the bottom');
+            assert.ok(Math.abs(composer.x + composer.width / 2 - (viewport.width + (navigation?.width ?? 0)) / 2) <= 2, 'Composer is centered in the workspace');
             for (const pill of await page.locator('.home-pill').all()) {
                 const bounds = await pill.boundingBox();
                 assert.ok(bounds.y + bounds.height < composer.y, 'Home shortcuts overlap composer');
@@ -123,6 +124,30 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
         } finally { await context.close(); }
     });
 }
+
+test('workspace navigation reuses chat history, tasks, and the conversation composer', async () => {
+    const { context, page, errors } = await openApp({ width: 1280, height: 800 });
+    try {
+        const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });
+        const chatButton = navigation.getByRole('button', { name: 'Chats', exact: true });
+        await page.locator('#floating-input').fill('Keep this draft');
+        await chatButton.click();
+        const history = page.getByRole('dialog', { name: 'Chats', exact: true });
+        await history.getByText('Saved conversation', { exact: true }).waitFor();
+        await page.keyboard.press('Escape');
+        await history.waitFor({ state: 'hidden' });
+        assert.equal(await chatButton.evaluate(node => node === document.activeElement), true);
+        assert.equal(await page.locator('#floating-input').inputValue(), 'Keep this draft');
+        await navigation.getByRole('button', { name: 'Tasks', exact: true }).click();
+        await page.locator('#to-do-list-container').waitFor();
+        await page.keyboard.press('Escape');
+        await page.locator('#to-do-list-container').waitFor({ state: 'hidden' });
+        await navigation.getByRole('button', { name: 'New chat' }).click();
+        assert.equal(await page.locator('#floating-input').inputValue(), '');
+        assert.equal(await page.locator('#floating-input').evaluate(node => node === document.activeElement), true);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
 
 test('short screens retain labelled shortcuts and keyboard-operable prompt starters', async () => {
     const { context, page, errors } = await openApp({ width: 360, height: 640 });
