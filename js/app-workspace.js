@@ -11,21 +11,6 @@ import { AIOS } from './aios.js';
     
     import { openToolSettings } from './web-tool-settings.js';
 
-    // Download button logic
-    (function () {
-      const downloadBtn = document.getElementById('sidebar-download-btn');
-      const downloadPopup = document.getElementById('download-popup');
-      if (downloadBtn && downloadPopup) {
-        downloadBtn.addEventListener('click', () => {
-          window.open('https://aetheriaai.online/download', '_blank');
-          downloadPopup.classList.remove('hidden');
-          setTimeout(() => {
-            downloadPopup.classList.add('hidden');
-          }, 3000);
-        });
-      }
-    })();
-
     // ★★★ NEW: Context Viewer Class (Expanded Logic) ★★★
     class ContextViewer {
       constructor() {
@@ -714,6 +699,21 @@ import { AIOS } from './aios.js';
         window.contextHandler?.toggleWindow(true);
       });
 
+      document.getElementById('sidebar-new-chat-btn')?.addEventListener('click', () => {
+        closeAllModalsAndMenus();
+        window.aios?.closeProfileMenu();
+        window.chat?.clearChat();
+        input?.focus();
+      });
+
+      document.getElementById('sidebar-history-btn')?.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeDropdowns();
+        window.aios?.closeProfileMenu();
+        window.todo?.toggleWindow(false);
+        window.contextHandler?.toggleWindow(true, event.currentTarget);
+      });
+
       sendBtn?.addEventListener('click', () => {
         const action = sendBtn.dataset.action;
         if (action === 'smart-voice' || action === 'stop-smart-voice') {
@@ -751,35 +751,20 @@ import { AIOS } from './aios.js';
         closeDropdowns();
       });
 
-      // ── Desktop sidebar wiring (>=1024px) ─────────────────
-      bindDesktopSidebar();
+      bindWorkspaceNavigation();
     }
 
-    function bindDesktopSidebar() {
+    function bindWorkspaceNavigation() {
       const profileBtn = document.getElementById('sidebar-profile-btn');
       const tasksBtn = document.getElementById('sidebar-tasks-btn');
       const projectBtn = document.getElementById('sidebar-project-btn');
 
-      // On desktop (>=1024px), the top-bar is display:none which hides #profile-dropdown.
-      // Move the dropdown to body so it remains visible when toggled.
-      if (window.matchMedia('(min-width: 1024px)').matches) {
-        const profileDropdown = document.getElementById('profile-dropdown');
-        if (profileDropdown && profileDropdown.parentElement) {
-          document.body.appendChild(profileDropdown);
-        }
-      }
-
-      const setActive = (btn) => {
-        document.querySelectorAll('.desktop-sidebar-icon').forEach((el) => el.classList.remove('active'));
-        btn?.classList.add('active');
-      };
-
       profileBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (window.aios?.toggleProfileMenu) {
-          window.aios.toggleProfileMenu();
-        }
-        setActive(profileBtn);
+        window.todo?.toggleWindow(false);
+        window.contextHandler?.toggleWindow(false);
+        profileBtn.focus();
+        window.aios?.toggleProfileMenu();
       });
 
       tasksBtn?.addEventListener('click', (e) => {
@@ -787,43 +772,29 @@ import { AIOS } from './aios.js';
         const todo = window.todo;
         if (!todo?.toggleWindow) return;
         const isOpen = todo.elements?.container && !todo.elements.container.classList.contains('hidden');
-        todo.toggleWindow(!isOpen);
-        setActive(isOpen ? null : tasksBtn);
+        window.aios?.closeProfileMenu();
+        window.contextHandler?.toggleWindow(false);
+        todo.toggleWindow(!isOpen, tasksBtn);
       });
 
       projectBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (window.projectWorkspace?.toggleFromMenu) {
-          window.projectWorkspace.toggleFromMenu();
-          setActive(window.projectWorkspace?.state?.active ? projectBtn : null);
-        }
+        window.aios?.closeProfileMenu();
+        window.todo?.toggleWindow(false);
+        window.contextHandler?.toggleWindow(false);
+        window.projectWorkspace?.toggleFromMenu();
       });
 
-      // Close active state when clicking elsewhere on the page
-      document.addEventListener('click', (e) => {
-        if (!e.target.closest('.desktop-sidebar') &&
-            !e.target.closest('#profile-dropdown') &&
-            !e.target.closest('#to-do-list-container') &&
-            !e.target.closest('#context-window')) {
-          // No-op: we only mark active on open. Real close paths drop active via state listener below.
-        }
-      });
-
-      // Sync sidebar avatar with profile photo if present
-      const updateAvatar = () => {
-        const profilePhoto = document.getElementById('profile-photo');
-        const sidebarAvatar = document.getElementById('sidebar-profile-avatar');
-        if (!sidebarAvatar) return;
-        if (profilePhoto && !profilePhoto.classList.contains('hidden') && profilePhoto.src) {
-          sidebarAvatar.innerHTML = `<img src="${profilePhoto.src}" alt="Profile" />`;
-          sidebarAvatar.classList.remove('hidden');
-        } else {
-          sidebarAvatar.classList.add('hidden');
-          sidebarAvatar.innerHTML = '';
-        }
-      };
-      updateAvatar();
-      // Re-check shortly after init so it picks up async profile loads
-      setTimeout(updateAvatar, 1500);
-      setTimeout(updateAvatar, 4000);
+      const profilePhoto = document.getElementById('profile-photo');
+      const sidebarAvatar = document.getElementById('sidebar-profile-avatar');
+      if (profilePhoto && sidebarAvatar) {
+        const updateAvatar = () => {
+          const hasPhoto = !profilePhoto.classList.contains('hidden') && Boolean(profilePhoto.getAttribute('src'));
+          if (hasPhoto) sidebarAvatar.src = profilePhoto.src;
+          else sidebarAvatar.removeAttribute('src');
+          sidebarAvatar.classList.toggle('hidden', !hasPhoto);
+        };
+        new MutationObserver(updateAvatar).observe(profilePhoto, { attributes: true, attributeFilter: ['src', 'class'] });
+        updateAvatar();
+      }
     }
