@@ -58,12 +58,10 @@
   <link rel="stylesheet" data-workspace-href="css/mobile.css?v=plan-mode-1" />
   <link rel="stylesheet" data-workspace-href="css/modals.css" />
   <link rel="stylesheet" data-workspace-href="css/assist.css" />
-  <link rel="stylesheet" data-workspace-href="css/install-prompt.css" />
   <link rel="stylesheet" data-workspace-href="css/subscription-pricing.css" />
   <link rel="stylesheet" data-workspace-href="css/glassmorphism-panels.css" />
   <link rel="stylesheet" data-workspace-href="css/home-screen-cards.css" />
   <link rel="stylesheet" href="css/auth-gate.css?v=web-cleanup-4" />
-  <link rel="stylesheet" data-workspace-href="css/desktop-download-card.css?v=computer-use-1" />
   <!-- Desktop overrides MUST be loaded last to win the cascade on >=1024px -->
   <link rel="stylesheet" data-workspace-href="css/desktop.css?v=plan-mode-1" />
   <link rel="stylesheet" data-workspace-href="css/conversation-history.css" />
@@ -98,53 +96,39 @@
   </script>
 
   <div class="app-container">
-    <!-- Desktop Sidebar (visible only on >=1024px viewports) -->
-    <aside class="desktop-sidebar" aria-label="Primary navigation">
-      <button id="sidebar-profile-btn" class="desktop-sidebar-icon" type="button" data-tooltip="Profile" aria-label="Profile">
-        <svg class="desktop-sidebar-cog" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <nav class="workspace-nav" aria-label="Workspace navigation">
+      <div class="workspace-brand"><img src="assets/icon.png" width="32" height="32" alt="" /><span>Aetheria</span></div>
+      <button id="sidebar-new-chat-btn" class="workspace-nav-button workspace-new-chat" type="button">
+        <i class="fa-solid fa-plus" aria-hidden="true"></i><span>New chat</span>
+      </button>
+      <div class="workspace-nav-group">
+        <button id="sidebar-history-btn" class="workspace-nav-button" type="button" aria-haspopup="dialog">
+          <i class="fa-regular fa-comments" aria-hidden="true"></i><span>Chats</span>
+        </button>
+        <button id="sidebar-tasks-btn" class="workspace-nav-button" type="button" aria-haspopup="dialog">
+          <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Tasks</span>
+        </button>
+        <button id="sidebar-project-btn" class="workspace-nav-button" type="button">
+          <i class="fa-solid fa-code" aria-hidden="true"></i><span>Coder Workspace</span>
+        </button>
+      </div>
+      <button id="sidebar-profile-btn" class="workspace-nav-button workspace-account" type="button" aria-controls="profile-dropdown" aria-expanded="false" aria-haspopup="dialog">
+        <svg class="workspace-account-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
           <circle cx="12" cy="12" r="3" />
         </svg>
-        <span id="sidebar-profile-avatar" class="desktop-sidebar-avatar hidden" aria-hidden="true"></span>
+        <img id="sidebar-profile-avatar" class="workspace-account-avatar hidden" width="24" height="24" alt="" />
+        <span>Account</span>
       </button>
-      <button id="sidebar-tasks-btn" class="desktop-sidebar-icon" type="button" data-tooltip="Tasks" aria-label="Tasks">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="5" width="6" height="6" rx="1" />
-          <path d="m3 17 2 2 4-4" />
-          <path d="M13 6h8" />
-          <path d="M13 12h8" />
-          <path d="M13 18h8" />
-        </svg>
-      </button>
-      <button id="sidebar-project-btn" class="desktop-sidebar-icon" type="button" data-tooltip="Coder Workspace" aria-label="Coder Workspace">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="16 18 22 12 16 6" />
-          <polyline points="8 6 2 12 8 18" />
-        </svg>
-      </button>
-      <button id="sidebar-download-btn" class="desktop-sidebar-icon sidebar-download-btn" type="button" data-tooltip="Download Desktop App" aria-label="Download Desktop App">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="7 10 12 15 17 10" />
-          <line x1="12" y1="15" x2="12" y2="3" />
-        </svg>
-      </button>
-      <!-- Download popup toast -->
-      <div id="download-popup" class="download-popup hidden">
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="7 10 12 15 17 10" />
-          <line x1="12" y1="15" x2="12" y2="3" />
-        </svg>
-        <span>Download Desktop App</span>
-      </div>
-    </aside>
+    </nav>
 
-    <!-- Top Bar (Simplified) -->
-    <div class="top-bar">
+    <header class="top-bar workspace-toolbar">
+      <div class="workspace-brand workspace-toolbar-brand"><img src="assets/icon.png" width="28" height="28" alt="" /><span>Aetheria</span></div>
+      <span class="workspace-toolbar-title">Workspace</span>
+      <div class="top-bar-center-slot"></div>
       <div class="top-bar-action">
-        <button id="new-chat-btn" aria-label="Chat actions" class="top-bar-btn" aria-haspopup="true" aria-expanded="false">
-          <i class="fi fi-tr-comment-medical"></i>
+        <button id="new-chat-btn" aria-label="Chat actions" class="top-bar-btn" aria-haspopup="menu" aria-controls="new-chat-menu" aria-expanded="false">
+          <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
         </button>
         <div id="new-chat-menu" class="top-bar-dropdown hidden" role="menu">
           <button class="dropdown-item" data-dropdown-action="new-chat" role="menuitem">
@@ -162,21 +146,20 @@
           </button>
         </div>
       </div>
-      <div class="top-bar-center-slot"></div>
       <div class="top-bar-action">
         <button id="view-content-btn" class="top-bar-btn hidden" title="View session content">
           <i class="fi fi-tr-folder-open"></i>
           <span id="content-count-badge" class="content-badge hidden">0</span>
         </button>
       </div>
-      <div class="top-bar-action">
-        <button id="profile-menu-btn" class="top-bar-btn profile-btn" aria-haspopup="true" aria-expanded="false">
+      <div class="top-bar-action workspace-toolbar-account">
+        <button id="profile-menu-btn" class="top-bar-btn profile-btn" aria-label="Account" aria-haspopup="dialog" aria-controls="profile-dropdown" aria-expanded="false">
           <i class="fi fi-tr-circle-user" id="profile-icon-default"></i>
           <img id="profile-photo" class="profile-photo hidden" alt="Profile" />
         </button>
-        <div id="profile-dropdown" class="profile-dropdown hidden" role="menu"></div>
       </div>
-    </div>
+    </header>
+    <div id="profile-dropdown" class="profile-dropdown hidden" role="menu"></div>
 
     <div class="workspace-status-layer" aria-live="polite">
       <div id="project-workspace-chip" class="project-workspace-chip hidden">
@@ -186,15 +169,15 @@
     </div>
 
     <!-- Main Content -->
-    <div class="main-content">
+    <main class="main-content">
       <div id="chat-root"></div>
       <div class="welcome-container hidden">
         <div class="welcome-content">
           <h1 class="welcome-heading">Hello there</h1>
-          <h2 class="welcome-secondary-heading">What can I do for you?</h2>
+          <p class="welcome-secondary-heading">Start with a prompt or choose what you want to make.</p>
         </div>
       </div>
-    </div>
+    </main>
 
     <!-- Bottom UI Area -->
     <div id="bottom-ui-container">
@@ -308,22 +291,6 @@
   <div id="context-root"></div>
   <div class="notification-container"></div>
 
-  <!-- PWA Install Prompt Banner -->
-  <div id="install-prompt-banner" class="install-prompt-banner">
-    <div class="install-prompt-content">
-      <div class="install-prompt-icon">
-        <img src="/assets/icon.png" alt="App Icon">
-      </div>
-      <div class="install-prompt-text">
-        <h3 class="install-prompt-title">Install Aetheria AI</h3>
-        <p class="install-prompt-subtitle">Get quick access from your home screen</p>
-      </div>
-      <div class="install-prompt-actions">
-        <button id="install-prompt-install-btn" class="install-prompt-btn install-prompt-btn-primary">Install</button>
-        <button id="install-prompt-dismiss-btn" class="install-prompt-btn install-prompt-btn-secondary">Not now</button>
-      </div>
-    </div>
-  </div>
   <div id="file-preview-modal" class="modal-overlay hidden">
     <div class="preview-modal-content">
       <button class="close-preview-btn">×</button>
