@@ -14,6 +14,8 @@ fs.mkdirSync(distDir, { recursive: true });
 // Files and directories to copy
 const itemsToCopy = [
     'index.html',
+    'robots.txt',
+    'sitemap.xml',
     'manifest.json',
     'sw.js',
     'assets',
