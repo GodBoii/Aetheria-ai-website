@@ -13,11 +13,11 @@ import { supabase } from './supabase-client.js';
 import { getSessionWorkspaceInfo, shouldShowSessionWorkspaceBadge } from './session-workspace.js';
 
 const PILL_CONFIG = [
-  { key: 'templates', icon: 'fa-solid fa-wand-magic-sparkles', label: 'Create slides' },
-  { key: 'website', icon: 'fa-solid fa-window-maximize', label: 'Build website' },
+  { key: 'website', icon: 'fa-solid fa-window-maximize', label: 'Build website', description: 'Start a landing page, portfolio, or storefront.' },
+  { key: 'templates', icon: 'fa-solid fa-layer-group', label: 'Create slides', description: 'Pick a template for your presentation.' },
+  { key: 'design', icon: 'fa-solid fa-swatchbook', label: 'Design', description: 'Explore a look for your next interface.' },
   { key: 'sessions', icon: 'fa-solid fa-clock-rotate-left', label: 'Past chats' },
-  { key: 'tasks', icon: 'fa-solid fa-list-check', label: 'Tasks' },
-  { key: 'design', icon: 'fa-solid fa-swatchbook', label: 'Design' }
+  { key: 'tasks', icon: 'fa-solid fa-list-check', label: 'Tasks' }
 ];
 
 const WEBSITE_PROMPTS = [
@@ -99,7 +99,7 @@ class WelcomeDisplay {
     wrapper.innerHTML = `
       <div class="welcome-content">
         <h1 class="welcome-heading">Hello there</h1>
-        <h2 class="welcome-secondary-heading">What can I do for you?</h2>
+        <p class="welcome-secondary-heading">Start with a prompt or choose what you want to make.</p>
       </div>
     `;
 
@@ -123,9 +123,10 @@ class WelcomeDisplay {
 
     // Populate pills
     pillsContainer.innerHTML = PILL_CONFIG.map(pill => `
-      <button class="home-pill" data-pill-key="${pill.key}" aria-expanded="false" aria-controls="home-shortcut-panel" aria-label="${pill.label}" title="${pill.label}">
-        <i class="${pill.icon}"></i>
-        <span>${pill.label}</span>
+      <button type="button" class="home-pill${pill.description ? ' home-starter' : ''}" data-pill-key="${pill.key}" aria-expanded="false" aria-controls="home-shortcut-panel" aria-label="${pill.label}"${pill.description ? ` aria-describedby="starter-${pill.key}-description"` : ''}>
+        <i class="${pill.icon} home-pill-icon" aria-hidden="true"></i>
+        <span class="home-pill-label">${pill.label}</span>
+        ${pill.description ? `<span id="starter-${pill.key}-description" class="home-pill-description">${pill.description}</span><i class="fa-solid fa-arrow-right home-starter-arrow" aria-hidden="true"></i>` : ''}
       </button>
     `).join('');
 
