@@ -42,6 +42,7 @@ agno_sessions_rows*.json
 # Local credentials and app reference copies never belong in the web deployment.
 .env*
 *.txt
+!/robots.txt
 *.md
 desktop-ui/
 mobile-ui/
