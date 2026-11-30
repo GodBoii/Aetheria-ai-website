@@ -21,20 +21,3 @@ if ('serviceWorker' in navigator) {
     if (document.readyState === 'complete') register();
     else window.addEventListener('load', register, { once: true });
 }
-
-let deferredPrompt;
-const banner = document.getElementById('install-prompt-banner');
-window.addEventListener('beforeinstallprompt', event => {
-    event.preventDefault();
-    deferredPrompt = event;
-    banner?.classList.add('show');
-});
-document.getElementById('install-prompt-install-btn')?.addEventListener('click', async () => {
-    if (!deferredPrompt) return;
-    banner.classList.remove('show');
-    await deferredPrompt.prompt();
-    await deferredPrompt.userChoice;
-    deferredPrompt = null;
-});
-document.getElementById('install-prompt-dismiss-btn')?.addEventListener('click', () => banner.classList.remove('show'));
-window.addEventListener('appinstalled', () => { banner?.classList.remove('show'); deferredPrompt = null; });
