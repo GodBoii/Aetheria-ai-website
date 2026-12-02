@@ -45,8 +45,8 @@ after(async () => {
     await server?.close();
 });
 
-async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false } = {}) {
-    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce' } = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion });
     t.after(() => context.close());
     await context.addInitScript({ content: browserServices });
     const page = await context.newPage();
@@ -199,6 +199,28 @@ test('phone signup validates mobile numbers and requests email confirmation', as
     assert.deepEqual(signup.body.data, { name: 'Robin', phone_number: '+919876543210' });
     assert.equal(signup.url.searchParams.get('redirect_to'), `${origin}/`);
     assert.equal(calls.some(call => call.type === 'onboarding'), false);
+    assert.deepEqual(errors, []);
+});
+
+test('signup fits short windows and keeps animating after returning to sign-in', async t => {
+    const { page, errors } = await fixture(t, { width: 390, height: 600, reducedMotion: 'no-preference' });
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Create an account' }).click();
+    const back = page.getByRole('button', { name: 'Back to sign in' });
+    const box = await back.boundingBox();
+    assert.ok(box && box.y >= 0 && box.y + box.height <= 600, JSON.stringify(box));
+    await page.locator('[data-particles="active"] canvas').waitFor();
+    const canvas = page.locator('.auth-constellation');
+    const initialFrame = await canvas.evaluate(element => element.toDataURL());
+    await page.waitForTimeout(4200);
+    const signupFrame = await canvas.evaluate(element => element.toDataURL());
+    assert.notEqual(signupFrame, initialFrame);
+    await page.waitForFunction(previous => document.querySelector('.auth-constellation').toDataURL() !== previous, signupFrame);
+    await back.click();
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    const loginFrame = await canvas.evaluate(element => element.toDataURL());
+    await page.waitForFunction(previous => document.querySelector('.auth-constellation').toDataURL() !== previous, loginFrame);
+    assert.equal(await page.locator('#auth-login-email').evaluate(input => document.activeElement === input), true);
     assert.deepEqual(errors, []);
 });
 
