@@ -1,10 +1,14 @@
+import { readBrowserDevicePreferences } from './browser-device-preferences.js';
+
 if ('serviceWorker' in navigator) {
     const register = () => navigator.serviceWorker.register('/sw.js').then(registration => {
+        if (!registration || window.parent !== window) return;
         // Updates apply on the next navigation. Let users keep unfinished work.
         registration.addEventListener('updatefound', () => {
             const worker = registration.installing;
             worker?.addEventListener('statechange', () => {
-                if (worker.state !== 'installed' || !navigator.serviceWorker.controller || document.querySelector('.pwa-update-banner')) return;
+                if (worker.state !== 'installed' || !navigator.serviceWorker.controller || document.querySelector('.pwa-update-banner')
+                    || readBrowserDevicePreferences().autoCheckUpdates === false) return;
                 const banner = document.createElement('div');
                 banner.className = 'pwa-update-banner';
                 banner.setAttribute('role', 'status');
