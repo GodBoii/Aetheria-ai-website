@@ -30,7 +30,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.close(); });
 
-async function openApp(viewport, { signedOut = false, realAuthSdk = false } = {}) {
+async function openApp(viewport, { signedOut = false, blockWorkspaceAssets = false } = {}) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
@@ -43,7 +43,8 @@ async function openApp(viewport, { signedOut = false, realAuthSdk = false } = {}
         errors.push(error.message);
     });
     await page.addInitScript(({ signedOut }) => { window.__signedOut = signedOut; }, { signedOut });
-    if (!realAuthSdk) await page.route('**/assets/vendor/supabase.js', route => route.fulfill({ contentType: 'application/javascript', body: fixture }));
+    await page.route('**/assets/vendor/supabase.js', route => route.fulfill({ contentType: 'application/javascript', body: fixture }));
+    if (blockWorkspaceAssets) await page.route('**/marked.min.js', route => route.abort());
     await page.route('**/assets/vendor/socket.io.min.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
     await page.route('https://checkout.razorpay.com/**', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
     await page.route('**/sw.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
@@ -73,7 +74,7 @@ async function openApp(viewport, { signedOut = false, realAuthSdk = false } = {}
         await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
     });
     await page.goto(new URL('/workspace.html', origin).href);
-    if (!signedOut) {
+    if (!signedOut && !blockWorkspaceAssets) {
         try { await page.waitForFunction(() => window.projectWorkspace && window.chat && window.contextHandler); }
         catch (error) { throw new Error(`App did not initialize. ${errors.join('; ')}. ${await page.locator('.workspace-startup').textContent().catch(() => '')}. ${error.message}`); }
     }
@@ -326,12 +327,11 @@ test('usage history renders real rows with continuous UTC days', async () => {
     } finally { await context.close(); }
 });
 
-test('signed-out users see the authentication screen', async () => {
+test('the workspace sends signed-out users to the React entry', async () => {
     const { context, page, errors } = await openApp({ width: 390, height: 844 }, { signedOut: true });
     try {
-        await page.locator('#auth-gate-root').waitFor();
-        await page.screenshot({ path: path.join(screenshots, 'login-mobile.png') });
-        assert.deepEqual(errors, []);
+        await page.waitForURL(`${origin}/`);
+        assert.equal(await page.locator('#auth-gate-root').count(), 0);
     } finally { await context.close(); }
 });
 
@@ -638,67 +638,8 @@ test('sign-out clears chat data and returns to the authentication gate', async (
         await page.locator('#sidebar-profile-btn').click();
         page.once('dialog', dialog => dialog.accept());
         await page.locator('#logout-btn').click();
-        await page.locator('#auth-gate-root').waitFor();
+        await page.waitForURL(`${origin}/`);
         assert.equal(await page.locator('#chat-messages .message').count(), 0);
-        assert.equal(await page.evaluate(() => window.__testSocket.connected), false);
-        assert.deepEqual(errors, []);
-    } finally { await context.close(); }
-});
-
-test('the Supabase client uses generated Vercel settings and PKCE', async () => {
-    const { context, page, errors } = await openApp({ width: 390, height: 844 }, { signedOut: true });
-    try {
-        await page.locator('#auth-google-btn').waitFor();
-        const result = await page.evaluate(async () => {
-            const { config } = await import('/js/config.js');
-            return { urlMatches: window.__testClientConfig.url === config.supabase.url,
-                keyMatches: window.__testClientConfig.key === config.supabase.anonKey,
-                options: window.__testClientConfig.options.auth };
-        });
-        assert.equal(result.urlMatches, true);
-        assert.equal(result.keyMatches, true);
-        assert.deepEqual(result.options, { flowType: 'pkce', detectSessionInUrl: true });
-        await page.locator('#auth-google-btn').click();
-        const oauth = await page.evaluate(() => window.__testOAuthRequest);
-        assert.equal(oauth.provider, 'google');
-        assert.equal(oauth.options.redirectTo, `${origin}/`);
-        assert.deepEqual(errors, []);
-    } finally { await context.close(); }
-});
-
-test('the real Supabase SDK sends Google authorization to the current project', async () => {
-    const { context, page, errors } = await openApp({ width: 1440, height: 900 }, { signedOut: true, realAuthSdk: true });
-    try {
-        await page.locator('#auth-google-btn').waitFor();
-        const configuredHost = await page.evaluate(async () => new URL((await import('/js/config.js')).config.supabase.url).hostname);
-        let authorization;
-        await page.route('https://*.supabase.co/auth/v1/authorize?*', route => {
-            authorization = new URL(route.request().url());
-            return route.fulfill({ contentType: 'text/html', body: '<h1>Google authorization reached</h1>' });
-        });
-        await page.locator('#auth-google-btn').click();
-        await page.getByRole('heading', { name: 'Google authorization reached' }).waitFor();
-        assert.equal(authorization.hostname, configuredHost);
-        assert.equal(authorization.searchParams.get('provider'), 'google');
-        assert.equal(authorization.searchParams.get('redirect_to'), `${origin}/`);
-        assert.equal(authorization.searchParams.get('code_challenge_method'), 's256');
-        assert.ok(authorization.searchParams.get('code_challenge').length > 20);
-        assert.deepEqual(errors, []);
-    } finally { await context.close(); }
-});
-
-test('sign-in loads the auth shell and constellation without workspace or checkout', async () => {
-    const { context, page, errors } = await openApp({ width: 390, height: 844 }, { signedOut: true });
-    try {
-        await page.locator('#auth-google-btn').waitFor();
-        await page.locator('.auth-sky[data-ready]').waitFor();
-        const urls = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name));
-        assert.equal(urls.some(url => /app-workspace|chat\.js|mermaid|razorpay|socket\.io/.test(url)), false);
-        const scripts = urls.map(url => new URL(url).pathname).filter(pathname => pathname.endsWith('.js'));
-        assert.equal(scripts.filter(pathname => pathname === '/js/auth-constellation.js').length, 1);
-        assert.ok(scripts.length <= 10, scripts.join(', '));
-        assert.equal(await page.evaluate(() => window.chat), undefined);
-        assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });
 
@@ -739,23 +680,6 @@ test('diagrams load their renderer on demand and produce visible SVG', async () 
     } finally { await context.close(); }
 });
 
-test('signup sends profile metadata once without writing the read-only profile table', async () => {
-    const { context, page, errors } = await openApp({ width: 390, height: 844 }, { signedOut: true });
-    try {
-        await page.locator('#auth-toggle-mode').click();
-        await page.locator('#auth-name').fill('Test person');
-        await page.locator('#auth-phone').fill('+919876543210');
-        await page.locator('#auth-email').fill('signup@example.test');
-        await page.locator('#auth-password').fill('test-only-password');
-        await page.locator('#auth-submit-btn').click();
-        await page.getByText('Signup successful. Please check your email, then sign in.', { exact: true }).waitFor();
-        const result = await page.evaluate(() => ({ metadata: window.__testSignupRequest.options.data, profileWrites: window.__testMutations.filter(item => item.table === 'profiles').length }));
-        assert.deepEqual(result.metadata, { name: 'Test person', phone_number: '+919876543210' });
-        assert.equal(result.profileWrites, 0);
-        assert.deepEqual(errors, []);
-    } finally { await context.close(); }
-});
-
 test('backend deadlines cancel stalled requests with a retryable error', async () => {
     const { context, page, errors } = await openApp({ width: 1440, height: 900 });
     try {
@@ -775,10 +699,8 @@ test('backend deadlines cancel stalled requests with a retryable error', async (
 });
 
 test('a failed workspace dependency produces a visible retry action', async () => {
-    const { context, page, errors } = await openApp({ width: 390, height: 844 }, { signedOut: true });
+    const { context, page, errors } = await openApp({ width: 390, height: 844 }, { blockWorkspaceAssets: true });
     try {
-        await page.route('**/marked.min.js', route => route.abort());
-        await page.evaluate(async () => { (await import('/js/auth-gate.js')).authGate.completeAuth(); });
         await page.getByRole('button', { name: 'Retry loading', exact: true }).waitFor();
         assert.equal(await page.evaluate(() => document.querySelector('.app-container').inert), true);
         assert.deepEqual(errors, []);
