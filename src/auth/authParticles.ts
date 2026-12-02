@@ -173,8 +173,12 @@ export function startAuthParticles({
 
     const small = compact.matches || (space && mark.width <= 80);
     const density = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 1.75);
-    canvas.width = Math.round(width * density);
-    canvas.height = Math.round(height * density);
+    const pixelWidth = Math.max(1, Math.round(width * density));
+    const pixelHeight = Math.max(1, Math.round(height * density));
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
     context.setTransform(density, 0, 0, density, 0, 0);
     scene = {
       width,
