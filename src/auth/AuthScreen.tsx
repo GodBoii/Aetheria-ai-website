@@ -64,6 +64,7 @@ function GoogleMark() {
 export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>('login');
   const [feedback, setFeedback] = useState<Feedback>({ kind: 'idle' });
+  const screen = useRef<HTMLElement>(null);
   const layout = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const artwork = useRef<HTMLDivElement>(null);
@@ -84,6 +85,7 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
   }, []);
 
   useEffect(() => {
+    screen.current?.scrollTo({ top: 0, behavior: 'instant' });
     formPane.current?.querySelector<HTMLInputElement>('form:not([hidden]) input')
       ?.focus({ preventScroll: true });
   }, [mode]);
@@ -173,7 +175,7 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
   }
 
   return (
-    <main className="aetheria-auth-screen" id="auth-gate" aria-labelledby="auth-dynamic-title">
+    <main className="aetheria-auth-screen" id="auth-gate" ref={screen} data-mode={mode} aria-labelledby="auth-dynamic-title">
       <div className="auth-split-layout" id="auth-split-layout" ref={layout}>
         <canvas className="auth-constellation" ref={canvas} aria-hidden="true" />
         <div className="auth-brand">aetheria</div>
