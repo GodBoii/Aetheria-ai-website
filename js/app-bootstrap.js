@@ -1,4 +1,3 @@
-import { authGate } from './auth-gate.js';
 import { authService } from './auth-service.js';
 import './pwa.js';
 
@@ -12,9 +11,14 @@ async function startWorkspace() {
         const startup = document.createElement('div');
         startup.className = 'workspace-startup';
         startup.setAttribute('role', 'status');
-        startup.innerHTML = '<div class="auth-spinner" aria-hidden="true"></div><p>Loading your workspace...</p>';
+        startup.innerHTML = '<div class="workspace-spinner" aria-hidden="true"></div><p>Loading your workspace...</p>';
         document.body.appendChild(startup);
         try {
+            if (!(await authService.init())) throw authService.lastError || new Error('Could not check your session.');
+            if (!authService.isAuthenticated()) {
+                window.top.location.replace(new URL('/', window.location.origin).href);
+                return;
+            }
             const { loadWorkspaceAssets } = await import('./workspace-assets.js');
             await loadWorkspaceAssets();
             const { initializeWorkspace } = await import('./app-workspace.js');
@@ -40,6 +44,4 @@ async function startWorkspace() {
     return starting;
 }
 
-window.addEventListener('auth-gate:authenticated', startWorkspace);
-await authGate.init();
-if (authService.isAuthenticated()) await startWorkspace();
+await startWorkspace();
