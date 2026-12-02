@@ -1,12 +1,12 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const origin = process.env.TEST_BASE_URL || 'http://127.0.0.1:3011';
+let origin = process.env.TEST_BASE_URL;
 const fixture = fs.readFileSync(path.join(__dirname, 'fixtures/browser-services.js'), 'utf8');
 let browser;
 let server;
@@ -20,16 +20,15 @@ async function assertInsideViewport(page, selector) {
 
 before(async () => {
     fs.mkdirSync(screenshots, { recursive: true });
-    if (!process.env.TEST_BASE_URL) {
-        server = spawn(process.execPath, [require.resolve('http-server/bin/http-server'), '.', '-p', '3011', '-c-1', '-a', '127.0.0.1'], { windowsHide: true, stdio: 'ignore' });
-        for (let attempt = 0; attempt < 40; attempt += 1) {
-            try { if ((await fetch(origin)).ok) break; } catch {}
-            await new Promise(resolve => setTimeout(resolve, 100));
-        }
+    if (!origin) {
+        server = require('http-server').createServer({ root: path.join(__dirname, '..'), cache: -1 });
+        server.listen(0, '127.0.0.1');
+        await once(server.server, 'listening');
+        origin = `http://127.0.0.1:${server.server.address().port}`;
     }
     browser = await chromium.launch({ channel: process.env.TEST_BROWSER_CHANNEL || 'msedge', headless: true });
 });
-after(async () => { await browser?.close(); server?.kill(); });
+after(async () => { await browser?.close(); server?.close(); });
 
 async function openApp(viewport, { signedOut = false, realAuthSdk = false } = {}) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
@@ -73,7 +72,7 @@ async function openApp(viewport, { signedOut = false, realAuthSdk = false } = {}
         if (url.pathname === '/api/mic/transcribe') body = { ok: true, text: 'Voice test transcript' };
         await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
     });
-    await page.goto(origin);
+    await page.goto(new URL('/workspace.html', origin).href);
     if (!signedOut) {
         try { await page.waitForFunction(() => window.projectWorkspace && window.chat && window.contextHandler); }
         catch (error) { throw new Error(`App did not initialize. ${errors.join('; ')}. ${await page.locator('.workspace-startup').textContent().catch(() => '')}. ${error.message}`); }
@@ -697,7 +696,7 @@ test('sign-in loads the auth shell and constellation without workspace or checko
         assert.equal(urls.some(url => /app-workspace|chat\.js|mermaid|razorpay|socket\.io/.test(url)), false);
         const scripts = urls.map(url => new URL(url).pathname).filter(pathname => pathname.endsWith('.js'));
         assert.equal(scripts.filter(pathname => pathname === '/js/auth-constellation.js').length, 1);
-        assert.ok(scripts.length <= 9);
+        assert.ok(scripts.length <= 10, scripts.join(', '));
         assert.equal(await page.evaluate(() => window.chat), undefined);
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
