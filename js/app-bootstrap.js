@@ -19,6 +19,10 @@ async function startWorkspace() {
             await loadWorkspaceAssets();
             const { initializeWorkspace } = await import('./app-workspace.js');
             await initializeWorkspace();
+            if (window.parent !== window) {
+                const { connectWorkspace } = await import('./workspace-bridge.js');
+                connectWorkspace();
+            }
             app.inert = false;
             startup.remove();
         } catch (error) {
