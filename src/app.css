@@ -1,0 +1,75 @@
+:root {
+  font-family: "Outfit Variable", Outfit, system-ui, sans-serif;
+  background: #0d0f21;
+  color: #f5f0fd;
+  color-scheme: dark;
+  font-synthesis: none;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 280px; }
+button, input, select, textarea { font: inherit; }
+[hidden] { display: none !important; }
+
+.app-startup {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+
+.app-startup-dots { display: flex; padding-right: 20px; }
+.app-startup-dots span {
+  width: 16px;
+  height: 16px;
+  margin-right: -8px;
+  border-radius: 50%;
+  background: #e5e5e5;
+  box-shadow: 0 4px 6px #0005;
+  animation: app-startup-dot 2s ease-in-out infinite;
+}
+
+.app-startup-dots span:nth-child(2) { animation-delay: 80ms; }
+.app-startup-dots span:nth-child(3) { animation-delay: 160ms; }
+
+@keyframes app-startup-dot {
+  50% { transform: translateX(20px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-startup-dots span { animation: none; }
+}
+
+.app-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.app-workspace-frame {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #0d0f21;
+}
+
+.pwa-update-banner {
+  position: fixed;
+  z-index: 100;
+  right: 1rem;
+  bottom: 1rem;
+  padding: .625rem .875rem;
+  border: 1px solid #68627e;
+  border-radius: .625rem;
+  background: #0d0f21;
+  color: #f5f0fd;
+}
+
+.pwa-update-banner button {
+  margin-inline-start: .375rem;
+}
