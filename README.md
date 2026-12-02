@@ -26,10 +26,10 @@ Aetheria AI is a comprehensive **AI-Operating System (AI-OS)** designed to act a
 
 ## 🏗 System Architecture
 
-Aetheria AI utilizes a modern, event-driven microservices architecture anchored by a Flask backend and a lightweight Vanilla JavaScript frontend.
+Aetheria AI uses a Flask backend and a React + TypeScript frontend built with Vite.
 
 ### High-Level Overview
-1.  **Frontend (Client)**: A responsive PWA/Mobile app built with Vanilla JS, HTML5, and CSS3. It communicates with the backend via **WebSockets (Socket.IO)** for real-time interaction and **REST APIs** for static data/integrations. Wrapped with **Capacitor** for native Android/iOS deployment.
+1.  **Frontend (Client)**: The React entry point owns sign-in, onboarding, and the desktop-style home screen. Home opens the existing web workspace for conversations, tasks, and settings. The workspace uses Socket.IO for streaming and authenticated REST APIs for account and workspace data.
 2.  **Backend (Server)**: A Python Flask application serving as the central orchestrator. It manages authentication, session state, and dispatches AI tasks.
 3.  **Task Execution Engine**:
     *   **Agent Runner**: Orchestrates AI agents (powered by **Agno/Phidata**) to plan and execute tasks.
@@ -98,7 +98,7 @@ Aetheria AI utilizes a modern, event-driven microservices architecture anchored 
 
 ### Requirements
 *   **Python**: 3.11+
-*   **Node.js**: 18+ (for frontend tooling/mobile build)
+*   **Node.js**: 20.19+ on Node 20, or 22.12+
 *   **Docker**: For running Redis and local backend services.
 *   **Supabase Project**: You need a hosted Supabase project.
 
@@ -122,9 +122,9 @@ Aetheria AI utilizes a modern, event-driven microservices architecture anchored 
     pip install -r requirements.txt
     ```
 
-3.  **frontend Setup**
+3.  **Frontend setup**
     ```bash
-    npm install
+    npm ci
     ```
 
 ---
@@ -187,6 +187,8 @@ HEADLESS=true
     npm start
     ```
     *Runs on http://127.0.0.1:3000*
+
+    `npm run build` builds the React entry and copies the existing workspace into `dist/`. `npm run preview` serves that production build locally. The frontend uses the configured public Supabase project and backend URL. Onboarding requires the backend's authenticated `/api/onboarding` endpoint. Add the web app origin to the Supabase redirect allowlist for Google sign-in and email confirmation.
 
 ### Docker (Full Stack)
 The project includes a `docker-compose.yml` for orchestrating the Web, Redis, and Flower services.
@@ -275,7 +277,7 @@ This project uses **CodeRabbit AI** for automated code review and quality assura
 
 ### Analysis
 
-The website has one responsive browser app. Vercel builds the root HTML, `css/`, `js/`, and `assets/` into `dist/`. The `desktop-ui/` and `mobile-ui/` directories are reference snapshots outside that build. Update the root app so desktop browsers, phone browsers, and installed PWAs receive the same behavior.
+The website has one responsive browser app. Vercel builds the React entry from `src/` and serves the existing conversation workspace at `/workspace.html`. The `desktop-ui/` and `mobile-ui/` directories are reference snapshots outside that build.
 
 Desktop `AI-OS` at `84aafab` and mobile `Aetheria ai mobile` at `12302a7` both use a constellation on the authentication screen and updated Google and plugin branding. Desktop leads on the Account settings menu, composer plugins, and workspace organization. Mobile leads on recent-chat navigation, attachments, touch layouts, and run lifecycle in the background. The website already has web implementations of auth, chat, plan review, agent questions, file vault, usage, scheduled tasks, PDF export, and design preview. Each update should preserve those entry points and apply only the reference differences.
 
@@ -308,6 +310,4 @@ Each row is one work item. Compare the live website state with the relevant refe
 
 ### Rollout status
 
-The Google button and constellation are complete. The button uses the mobile mark at the desktop reference's 24 px badge size. The constellation loads on the signed-out screen, uses a static fallback when needed, and keeps its animation to four seconds.
-
-The Account window now uses a desktop split layout and a phone dropdown with the identity card first. The composer floats in the welcome screen and docks when a conversation starts. Past chats use dated rows, a desktop history sidebar, a phone sheet, and a reader that preserves the draft and live conversation. The auth form, provider catalog parity, and the rest of the workspace rollout are pending.
+The React flow brings the desktop sign-in and signup forms, animated constellation, six-step onboarding, and signed-in home to the website. Browser-supported home actions open the existing workspace. System tray controls, startup registration, and desktop computer control require the desktop app.
