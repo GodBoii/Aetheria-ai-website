@@ -1,6 +1,8 @@
 // js/notification-service.js
 // Web-friendly notification manager with glassmorphism styling.
 
+import { readBrowserDevicePreferences } from './browser-device-preferences.js';
+
 const ICON_MAP = {
   success: '<i class="fas fa-check-circle"></i>',
   error: '<i class="fas fa-exclamation-circle"></i>',
@@ -40,6 +42,7 @@ class NotificationService {
 
   show(message, type = 'info', duration = this.defaultDuration) {
     if (!message) return null;
+    if (type !== 'error' && type !== 'warning' && readBrowserDevicePreferences().inAppNotifications === false) return null;
 
     this.ensureContainer();
     const id = `notification-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -67,12 +70,13 @@ class NotificationService {
     element.innerHTML = `
       <div class="notification-icon">${ICONS_BY_TYPE(type)}</div>
       <div class="notification-content">
-        <div class="notification-message">${message}</div>
+        <div class="notification-message"></div>
       </div>
       <button class="notification-close" aria-label="Dismiss notification">
         <i class="fas fa-times"></i>
       </button>
     `;
+    element.querySelector('.notification-message').textContent = message;
 
     const closeBtn = element.querySelector('.notification-close');
     closeBtn.addEventListener('click', () => this.remove(id));
