@@ -5,15 +5,14 @@ const crypto = require('node:crypto');
 const distDir = path.join(__dirname, '../dist');
 const rootDir = path.join(__dirname, '..');
 
-// Clean and recreate dist to avoid stale assets between builds.
-if (fs.existsSync(distDir)) {
-    fs.rmSync(distDir, { recursive: true, force: true });
+// Vite clears dist and builds the React entry before the workspace files are copied.
+if (!fs.existsSync(path.join(distDir, 'index.html'))) {
+    throw new Error('Run the Vite build before copying the workspace.');
 }
-fs.mkdirSync(distDir, { recursive: true });
 
 // Files and directories to copy
 const itemsToCopy = [
-    'index.html',
+    'workspace.html',
     'robots.txt',
     'sitemap.xml',
     'manifest.json',
@@ -56,7 +55,7 @@ itemsToCopy.forEach(item => {
 });
 
 // Preserve the stylesheet order, but deliver workspace CSS in one request.
-const indexPath = path.join(distDir, 'index.html');
+const indexPath = path.join(distDir, 'workspace.html');
 let indexHtml = fs.readFileSync(indexPath, 'utf8');
 const deferredStyle = /<link\b[^>]*data-workspace-href="(css\/[^\"]+)"[^>]*>/g;
 const styleTags = Array.from(indexHtml.matchAll(deferredStyle));
@@ -91,19 +90,16 @@ hashFrontend(distDir);
 const publicConfigHash = sourceHash.digest('hex').slice(0, 16);
 const serviceWorkerPath = path.join(distDir, 'sw.js');
 const serviceWorkerSource = fs.readFileSync(serviceWorkerPath, 'utf8');
-if (!/^const CACHE_VERSION = '[^']+';/m.test(serviceWorkerSource)) {
-    throw new Error('Service worker cache version declaration is missing.');
+const versionDeclaration = /^const CACHE_VERSION = '[^']+';/m;
+const reactAssetsDeclaration = /^const REACT_ASSETS = \[\];/m;
+if (!versionDeclaration.test(serviceWorkerSource) || !reactAssetsDeclaration.test(serviceWorkerSource)) {
+    throw new Error('Service worker cache declarations are missing.');
 }
+const reactAssets = fs.readdirSync(path.join(distDir, 'assets/react'))
+    .filter(name => /\.(js|css|woff2)$/.test(name)).sort().map(name => `/assets/react/${name}`);
 fs.writeFileSync(serviceWorkerPath,
-    serviceWorkerSource.replace(/^const CACHE_VERSION = '[^']+';/m,
-        `const CACHE_VERSION = 'aetheria-frontend-${publicConfigHash}';`));
-
-// Copy icon.ico as favicon.ico to handle browser fallback requests
-const iconIcoSrc = path.join(rootDir, 'icon.ico');
-const faviconIcoDest = path.join(distDir, 'favicon.ico');
-if (fs.existsSync(iconIcoSrc)) {
-    console.log('Copying icon.ico as favicon.ico...');
-    fs.copyFileSync(iconIcoSrc, faviconIcoDest);
-}
+    serviceWorkerSource
+        .replace(versionDeclaration, `const CACHE_VERSION = 'aetheria-frontend-${publicConfigHash}';`)
+        .replace(reactAssetsDeclaration, `const REACT_ASSETS = ${JSON.stringify(reactAssets)};`));
 
 console.log('Build complete!');
