@@ -8,8 +8,8 @@ const REACT_ASSETS = [];
 // Assets to cache immediately on install
 const STATIC_ASSETS = [
   '/', '/index.html', '/workspace.html', '/manifest.json', '/assets/icon.png',
-  '/css/design-system.css', '/css/style.css', '/css/auth-gate.css', '/css/web-parity.css',
-  '/js/app-bootstrap.js', '/js/auth-gate.js', '/js/auth-constellation.js', '/js/auth-service.js', '/js/supabase-client.js',
+  '/css/design-system.css', '/css/style.css', '/css/web-parity.css',
+  '/js/app-bootstrap.js', '/js/auth-service.js', '/js/supabase-client.js',
   '/js/config.js', '/js/runtime-config.js', '/js/pwa.js', '/assets/vendor/supabase.js',
   ...REACT_ASSETS,
 ];
@@ -122,7 +122,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate' && url.origin === self.location.origin) {
     const params = url.searchParams;
     const authCallback = params.has('code') || params.has('error') || params.has('error_description');
-    event.respondWith(authCallback ? fetch(request, { cache: 'no-store' }) : networkFirst(request, RUNTIME_CACHE));
+    event.respondWith(authCallback ? fetch(request, { cache: 'no-store' }) : networkFirst(request, RUNTIME_CACHE, { cache: 'reload' }));
     return;
   }
 
@@ -183,9 +183,9 @@ async function cacheFirst(request, cacheName, matchOptions) {
 }
 
 // Network-first: Try network, fallback to cache
-async function networkFirst(request, cacheName) {
+async function networkFirst(request, cacheName, fetchOptions) {
   try {
-    const response = await fetch(request);
+    const response = await fetch(request, fetchOptions);
     if (response.ok) {
       const cache = await caches.open(cacheName);
       cache.put(request, response.clone());
