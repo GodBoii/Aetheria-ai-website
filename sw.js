@@ -1,15 +1,17 @@
-// sw.js - Production Service Worker fo5 Aetheria AI PWA
+// Production service worker for the Aetheria AI PWA.
 const CACHE_VERSION = 'aetheria-web-parity-v3';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
+const REACT_ASSETS = [];
 
 // Assets to cache immediately on install
 const STATIC_ASSETS = [
-  '/', '/index.html', '/manifest.json', '/favicon.ico', '/assets/icon.png',
+  '/', '/index.html', '/workspace.html', '/manifest.json', '/assets/icon.png',
   '/css/design-system.css', '/css/style.css', '/css/auth-gate.css', '/css/web-parity.css',
   '/js/app-bootstrap.js', '/js/auth-gate.js', '/js/auth-constellation.js', '/js/auth-service.js', '/js/supabase-client.js',
-  '/js/config.js', '/js/runtime-config.js', '/js/pwa.js', '/assets/vendor/supabase.js'
+  '/js/config.js', '/js/runtime-config.js', '/js/pwa.js', '/assets/vendor/supabase.js',
+  ...REACT_ASSETS,
 ];
 
 // CDN resources (cache but don't block install)
@@ -82,6 +84,14 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(clients => {
+    const app = clients.find(client => new URL(client.url).pathname === '/');
+    return app ? app.focus() : self.clients.openWindow('/');
+  }));
+});
+
 // Fetch event - implement caching strategies
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -109,6 +119,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (request.mode === 'navigate' && url.origin === self.location.origin) {
+    const params = url.searchParams;
+    const authCallback = params.has('code') || params.has('error') || params.has('error_description');
+    event.respondWith(authCallback ? fetch(request, { cache: 'no-store' }) : networkFirst(request, RUNTIME_CACHE));
+    return;
+  }
+
   // Strategy 1: Network-first for other API calls (with timeout)
   if (url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/login/') ||
@@ -120,7 +137,12 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Strategy 2: Cache-first for static assets
-  if (STATIC_ASSETS.some(asset => url.pathname === asset || url.pathname.endsWith(asset))) {
+  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/react/')) {
+    // These immutable files are identical for preloads and crossorigin module requests.
+    event.respondWith(cacheFirst(request, STATIC_CACHE, { ignoreVary: true }));
+    return;
+  }
+  if (STATIC_ASSETS.includes(url.pathname)) {
     event.respondWith(cacheFirst(request, STATIC_CACHE));
     return;
   }
@@ -141,8 +163,9 @@ self.addEventListener('fetch', (event) => {
 // Caching Strategies
 
 // Cache-first: Check cache, fallback to network
-async function cacheFirst(request, cacheName) {
-  const cached = await caches.match(request);
+async function cacheFirst(request, cacheName, matchOptions) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request, matchOptions);
   if (cached) {
     return cached;
   }
@@ -150,7 +173,6 @@ async function cacheFirst(request, cacheName) {
   try {
     const response = await fetch(request);
     if (response.ok) {
-      const cache = await caches.open(cacheName);
       cache.put(request, response.clone());
     }
     return response;
@@ -231,9 +253,9 @@ async function staleWhileRevalidate(request, cacheName) {
 async function offlineFallback(request) {
   const url = new URL(request.url);
 
-  // For navigation requests, return cached index.html
+  // Serve the cached entry point that owns the requested view.
   if (request.mode === 'navigate' || request.destination === 'document') {
-    const cached = await caches.match('/index.html');
+    const cached = await caches.match(url.pathname === '/workspace.html' ? '/workspace.html' : '/index.html');
     if (cached) {
       return cached;
     }
