@@ -71,4 +71,3 @@ export function unavailableReason(option: DeviceOption): string | undefined {
   }
   return undefined
 }
-
