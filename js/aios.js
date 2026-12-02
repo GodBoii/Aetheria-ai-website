@@ -10,7 +10,6 @@ import { UsageHistory } from './usage-history.js';
 import { config } from './config.js';
 import { DeploySettingsManager } from './deploy-settings-manager.js';
 
-import { authGate } from './auth-gate.js';
 import { IdempotencyKeyGenerator } from './security-utils.js';
 import { loadLibrary } from './workspace-assets.js';
 
@@ -634,7 +633,7 @@ export class AIOS {
             if (window.todo) { window.todo.tasks = []; window.todo.renderTasks(); }
             this.showNotification('Logged out successfully.', 'success');
             this.closeProfileMenu();
-            authGate.reinit();
+            if (window.parent === window) window.location.replace('/');
         }
     }
 
