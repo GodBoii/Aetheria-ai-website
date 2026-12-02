@@ -59,6 +59,7 @@ body.dark-mode {
 .workspace-toolbar .top-bar-btn { border-radius: 10px; }
 .workspace-toolbar .top-bar-btn,
 .workspace-nav-button { transition: background-color 150ms, border-color 150ms; }
+[data-return-home] { text-decoration: none; }
 .workspace-status-layer { top: calc(var(--web-toolbar-height) + 8px); left: calc(var(--web-rail-width) + 18px); }
 @media (min-width: 1024px) {
     :root { --web-rail-width: 220px; }
