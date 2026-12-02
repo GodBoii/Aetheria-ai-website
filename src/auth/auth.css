@@ -270,6 +270,35 @@
   .aetheria-auth-screen .auth-form-pane h1 { margin-bottom: 18px; }
 }
 
+@media (max-height: 760px) {
+  .aetheria-auth-screen .auth-split-layout {
+    padding-block: 16px 20px;
+    row-gap: 14px;
+  }
+
+  .aetheria-auth-screen .auth-form-pane h1 { margin-bottom: 16px; }
+  .aetheria-auth-screen .auth-form-panel:where(:not([hidden])) { gap: 9px; }
+  .aetheria-auth-screen .auth-form-error:empty { margin-top: -9px; }
+  .aetheria-auth-screen .auth-switch { margin-top: 4px; }
+}
+
+@media (max-width: 720px) and (max-height: 760px) {
+  .aetheria-auth-screen .auth-split-layout { row-gap: 8px; }
+  .aetheria-auth-screen .auth-artwork { height: clamp(84px, 17dvh, 132px); }
+}
+
+@media (max-width: 720px) and (max-height: 660px) {
+  .aetheria-auth-screen[data-mode="signup"] .auth-split-layout { padding-block: 10px 12px; }
+  .aetheria-auth-screen[data-mode="signup"] .auth-artwork { height: clamp(58px, 12dvh, 80px); }
+  .aetheria-auth-screen[data-mode="signup"] .auth-input-group { gap: 3px; }
+  .aetheria-auth-screen[data-mode="signup"] .auth-input-group input { min-height: 44px; padding-block: 7px; }
+  .aetheria-auth-screen[data-mode="signup"] .auth-form-pane h1 { margin-bottom: 12px; }
+}
+
+@media (min-width: 721px) and (max-height: 560px) {
+  .aetheria-auth-screen .auth-artwork { min-height: 180px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aetheria-auth-screen .auth-split-layout { animation: none; }
   .aetheria-auth-screen .auth-btn,
