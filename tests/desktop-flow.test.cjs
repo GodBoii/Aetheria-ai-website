@@ -240,5 +240,15 @@ test('returning accounts open the home composer and send through the existing wo
     assert.equal(sent.files[0].name, 'notes.txt');
     await workspace.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).click();
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '');
+    await page.getByRole('button', { name: 'Past Chats', exact: true }).click();
+    await page.getByRole('button', { name: /Saved conversation/ }).click();
+    await workspace.getByText('Saved answer', { exact: true }).waitFor();
+    await workspace.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    page.once('dialog', dialog => dialog.accept());
+    await workspace.getByRole('button', { name: 'Logout', exact: true }).click();
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
     assert.deepEqual(errors, []);
 });
