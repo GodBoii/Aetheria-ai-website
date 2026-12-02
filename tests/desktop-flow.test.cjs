@@ -1,0 +1,244 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const root = path.join(__dirname, '..');
+const browserServices = fs.readFileSync(path.join(__dirname, 'fixtures/browser-services.js'), 'utf8');
+const config = fs.readFileSync(path.join(root, 'js/runtime-config.js'), 'utf8');
+const supabaseOrigin = JSON.parse(config.match(/supabaseSettings = (\{[^\n]+\});/)[1]).url;
+const backendOrigin = JSON.parse(config.match(/backendUrl = ("[^"]+");/)[1]);
+const screenshots = path.join(os.tmpdir(), 'aetheria-desktop-flow');
+const user = {
+    id: '00000000-0000-4000-8000-000000000001',
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: 'robin@example.test',
+    app_metadata: { provider: 'email' },
+    user_metadata: { name: 'Robin' },
+};
+const token = [
+    Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url'),
+    Buffer.from(JSON.stringify({ sub: user.id, role: 'authenticated' })).toString('base64url'),
+    'fixture',
+].join('.');
+const authSession = { access_token: token, refresh_token: 'fixture-refresh-token', expires_in: 3600, token_type: 'bearer', user };
+let origin = process.env.TEST_DESKTOP_FLOW_URL;
+let server;
+let browser;
+
+before(async () => {
+    fs.mkdirSync(screenshots, { recursive: true });
+    if (!origin) {
+        const { createServer } = await import('vite');
+        server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: null } });
+        await server.listen();
+        origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+    }
+    browser = await chromium.launch({ channel: process.env.TEST_BROWSER_CHANNEL || 'msedge' });
+});
+
+after(async () => {
+    await browser?.close();
+    await server?.close();
+});
+
+async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false } = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    t.after(() => context.close());
+    await context.addInitScript({ content: browserServices });
+    const page = await context.newPage();
+    page.setDefaultTimeout(12_000);
+    const errors = [];
+    const calls = [];
+    const setup = {
+        preferences: { goals: [], start: 'chat', responseStyle: 'default' },
+        terms: { version: '1.0.0', url: 'https://aetheriaai.online/terms', privacyUrl: 'https://aetheriaai.online/privacy-policy', acceptedAt: finished ? '2026-10-01T00:00:00Z' : null },
+        finished,
+        plans: [
+            { type: 'free', name: 'Core', price_inr: 0, token_limit_label: '50,000 tokens/day' },
+            { type: 'pro', name: 'Pro', price_inr: 499, token_limit_label: '250,000 tokens/day' },
+            { type: 'elite', name: 'Elite', price_inr: 999, token_limit_label: '500,000 tokens/day' },
+        ],
+    };
+    page.on('pageerror', error => errors.push(error.message));
+    await context.route(`${supabaseOrigin}/**`, async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.pathname === '/auth/v1/authorize') {
+            calls.push({ type: 'oauth', url });
+            return route.fulfill({ contentType: 'text/html', body: '<h1>Google authorization reached</h1>' });
+        }
+        if (url.pathname === '/auth/v1/token') {
+            calls.push({ type: 'sign-in', body: request.postDataJSON() });
+            return route.fulfill({ json: authSession });
+        }
+        if (url.pathname === '/auth/v1/signup') {
+            calls.push({ type: 'sign-up', body: request.postDataJSON(), url });
+            return route.fulfill({ json: user });
+        }
+        if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204 });
+        if (url.pathname === '/auth/v1/user') return route.fulfill({ json: user });
+        if (url.pathname === '/rest/v1/profiles') return route.fulfill({ json: { id: user.id, full_name: 'Robin' } });
+        return route.fulfill({ json: [] });
+    });
+    await context.route(`${backendOrigin}/**`, async route => {
+        const request = route.request();
+        const { pathname } = new URL(request.url());
+        if (pathname === '/api/onboarding') {
+            const body = request.postDataJSON();
+            calls.push({ type: 'onboarding', body, authorization: request.headers().authorization });
+            if (failedSetup) {
+                failedSetup = false;
+                return route.fulfill({ status: 503, json: { error: 'Workspace is temporarily unavailable' } });
+            }
+            if (body?.action === 'accept') {
+                setup.preferences = body.preferences;
+                setup.terms.acceptedAt = '2026-10-01T00:00:00Z';
+            }
+            if (body?.action === 'finish') setup.finished = true;
+            return route.fulfill({ json: setup });
+        }
+        if (pathname === '/api/subscription/status') return route.fulfill({ json: { ok: true, summary: { plan_type: 'free', plan_name: 'Core', usage: {} } } });
+        if (pathname === '/api/sessions') return route.fulfill({ json: [{ session_id: 'saved-chat', session_title: 'Saved conversation', created_at: 1780000000 }] });
+        if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [{ run_id: 'saved-run', input: { input_content: 'Saved question' }, content: 'Saved answer' }] } });
+        return route.fulfill({ json: { ok: true } });
+    });
+    return { page, calls, errors };
+}
+
+async function signIn(page) {
+    const form = page.locator('#auth-panel-login');
+    await form.getByLabel('Email', { exact: true }).fill(user.email);
+    await form.getByLabel('Password', { exact: true }).fill('fixture-password');
+    await form.getByRole('button', { name: 'Sign in', exact: true }).click();
+}
+
+async function capture(page, name) {
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name);
+    await page.screenshot({ path: path.join(screenshots, `${name}.png`) });
+}
+
+test('first sign-in completes all desktop onboarding steps and persists the account setup', async t => {
+    const { page, calls, errors } = await fixture(t, { failedSetup: true });
+    await page.goto(origin);
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    await capture(page, 'sign-in-desktop');
+    await signIn(page);
+
+    await page.getByRole('heading', { name: 'Your workspace couldn’t load' }).waitFor();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByRole('heading', { name: 'What brings you to Aetheria?' }).waitFor();
+    await capture(page, 'onboarding-goals-desktop');
+    await page.locator('.setup-current').getByText('Build with code', { exact: true }).click();
+    assert.equal(await page.getByRole('checkbox', { name: /Build with code/ }).isChecked(), true);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+
+    await page.getByRole('heading', { name: 'Where should we start?' }).waitFor();
+    await capture(page, 'onboarding-workspace-desktop');
+    await page.getByRole('radio', { name: /Presentations/ }).press('Space');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('heading', { name: 'How should Aetheria respond?' }).waitFor();
+    await capture(page, 'onboarding-response-desktop');
+    await page.getByRole('radio', { name: /Keep it concise/ }).press('Space');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+
+    await page.getByRole('heading', { name: 'Set up this device' }).waitFor();
+    assert.equal(await page.getByRole('switch', { name: 'Launch at startup' }).isDisabled(), true);
+    await capture(page, 'onboarding-device-desktop');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('heading', { name: 'Review the terms' }).waitFor();
+    const agree = page.getByRole('button', { name: 'Agree and continue' });
+    assert.equal(await agree.isDisabled(), true);
+    await capture(page, 'onboarding-terms-desktop');
+    await page.getByRole('checkbox', { name: 'I agree to the Terms of Service.' }).check();
+    await agree.click();
+
+    await page.getByRole('heading', { name: 'Choose your plan' }).waitFor();
+    await page.getByRole('button', { name: 'Continue with Core' }).waitFor();
+    await capture(page, 'onboarding-plan-desktop');
+    await page.getByRole('button', { name: 'Continue with Core' }).click();
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    await capture(page, 'home-desktop');
+    assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
+
+    const setupCalls = calls.filter(call => call.type === 'onboarding');
+    assert.ok(setupCalls.every(call => call.authorization === `Bearer ${token}`));
+    assert.deepEqual(setupCalls.filter(call => call.body).map(call => call.body), [
+        { action: 'accept', accepted: true, version: '1.0.0', preferences: { goals: ['coding'], start: 'slides', responseStyle: 'concise' } },
+        { action: 'finish' },
+    ]);
+    await page.reload();
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('phone signup validates mobile numbers and requests email confirmation', async t => {
+    const { page, calls, errors } = await fixture(t, { width: 390, height: 844 });
+    await page.goto(origin);
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    await capture(page, 'sign-in-phone');
+    await page.getByRole('button', { name: 'Create an account' }).click();
+    await capture(page, 'sign-up-phone');
+    const form = page.locator('#auth-panel-signup');
+    await form.getByLabel('Full name', { exact: true }).fill('Robin');
+    await form.getByLabel('Email', { exact: true }).fill(user.email);
+    await form.getByLabel('Password', { exact: true }).fill('fixture-password');
+    await form.getByLabel('Mobile number', { exact: true }).fill('9876543210');
+    await form.getByRole('button', { name: 'Sign up', exact: true }).click();
+    await page.getByText(/Enter a valid mobile number/).waitFor();
+    assert.equal(calls.some(call => call.type === 'sign-up'), false);
+
+    await form.getByLabel('Mobile number', { exact: true }).fill('+91 98765 43210');
+    await form.getByRole('button', { name: 'Sign up', exact: true }).click();
+    await page.getByText('Check your email to verify your account.').waitFor();
+    const signup = calls.find(call => call.type === 'sign-up');
+    assert.deepEqual(signup.body.data, { name: 'Robin', phone_number: '+919876543210' });
+    assert.equal(signup.url.searchParams.get('redirect_to'), `${origin}/`);
+    assert.equal(calls.some(call => call.type === 'onboarding'), false);
+    assert.deepEqual(errors, []);
+});
+
+test('Google OAuth starts at the configured Supabase project with PKCE', async t => {
+    const { page, calls, errors } = await fixture(t);
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    await page.getByRole('heading', { name: 'Google authorization reached' }).waitFor();
+    const { url } = calls.find(call => call.type === 'oauth');
+    assert.equal(url.origin, supabaseOrigin);
+    assert.equal(url.searchParams.get('provider'), 'google');
+    assert.equal(url.searchParams.get('redirect_to'), `${origin}/`);
+    assert.equal(url.searchParams.get('code_challenge_method'), 's256');
+    assert.ok(url.searchParams.get('code_challenge').length > 20);
+    assert.deepEqual(errors, []);
+});
+
+test('returning accounts open the home composer and send through the existing workspace', async t => {
+    const { page, errors } = await fixture(t, { width: 390, height: 844, finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    await capture(page, 'home-phone');
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Explain this file');
+    await page.locator('.home-composer input[type=file]').setInputFiles({
+        name: 'notes.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('Fixture notes'),
+    });
+    await page.getByRole('button', { name: 'Ultra Think', exact: true }).click();
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+
+    const workspace = page.frameLocator('iframe[title="Aetheria workspace"]');
+    const frame = await page.locator('iframe[title="Aetheria workspace"]').elementHandle().then(element => element.contentFrame());
+    await frame.waitForFunction(() => window.__testSocket.emitted.some(event => event.name === 'send_message'));
+    const sent = await frame.evaluate(() => JSON.parse(window.__testSocket.emitted.find(event => event.name === 'send_message').payload));
+    assert.equal(sent.accessToken, token);
+    assert.equal(sent.thinking_mode, 'ultra');
+    assert.equal(sent.files[0].name, 'notes.txt');
+    await workspace.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    assert.deepEqual(errors, []);
+});
