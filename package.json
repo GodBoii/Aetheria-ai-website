@@ -16,6 +16,7 @@
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.0",
     "@supabase/supabase-js": "^2.49.10",
+    "border-beam": "^1.4.1",
     "jspdf": "^4.2.1",
     "mermaid": "^12.4.1",
     "metal-fx": "2.0.11",
