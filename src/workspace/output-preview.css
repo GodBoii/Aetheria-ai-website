@@ -1,0 +1,60 @@
+.conversation-markdown { min-width: 0; font-size: 15px; }
+.history-turn .conversation-markdown { font-size: 16px; }
+.conversation-markdown > :first-child { margin-block-start: 0; }
+.message-table { max-inline-size: 100%; overflow-x: auto; }
+
+.output-preview {
+  min-inline-size: 0;
+  margin-block: 12px;
+  border: 1px solid var(--history-border, var(--home-line, #7775));
+  border-radius: 10px;
+  overflow: clip;
+}
+.output-preview-switch {
+  display: flex;
+  padding: 6px;
+  gap: 4px;
+  background: var(--history-surface, var(--home-secondary, #7772));
+}
+.output-preview .output-preview-switch button {
+  min-block-size: 36px;
+  padding-inline: 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.output-preview .output-preview-switch button[aria-pressed='true'] {
+  border-color: var(--history-border, var(--home-line, #7775));
+  background: var(--history-hover, var(--home-hover, #7773));
+}
+.output-preview-switch button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+.output-preview .output-preview-body > :is(pre, p, img) { margin: 0; }
+.output-preview .output-preview-body > :is(pre, p) { padding: 12px; }
+.output-preview .output-preview-body > pre {
+  border: 0;
+  border-radius: 0;
+  max-block-size: 55dvh;
+  overflow: auto;
+  white-space: pre;
+}
+.output-preview .output-preview-body > img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 65dvh;
+  object-fit: contain;
+  margin-inline: auto;
+}
+.output-preview-body iframe {
+  display: block;
+  inline-size: 100%;
+  block-size: clamp(240px, 50dvh, 540px);
+  border: 0;
+  background: white;
+}
+.output-generated-media video { display: block; max-inline-size: 100%; max-block-size: 65dvh; }
+.output-image-error { display: block; padding: 8px; }
