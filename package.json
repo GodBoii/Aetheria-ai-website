@@ -17,6 +17,7 @@
     "@fontsource-variable/outfit": "^5.3.0",
     "@supabase/supabase-js": "^2.49.10",
     "border-beam": "^1.4.1",
+    "distortion-waves": "^0.1.0",
     "jspdf": "^4.2.1",
     "mermaid": "^12.4.1",
     "metal-fx": "2.0.11",
