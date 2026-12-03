@@ -332,6 +332,7 @@
   --reply-resize-duration: 300ms;
   --reply-resize-ease: cubic-bezier(.22, 1, .36, 1);
   position: relative;
+  isolation: isolate;
   width: min(260px, 100%);
   padding: 4px;
   border: 1px solid var(--history-border);
@@ -346,6 +347,68 @@
   border-radius: 24px;
   box-shadow: inset 0 1px 0 var(--history-border), 0 8px 28px #0003;
 }
+
+.history-reply-particles {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.history-reply-particles::before,
+.history-reply-particles::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px -144px;
+  height: 53px;
+  background-repeat: repeat-x;
+  animation: history-reply-drift var(--particle-speed) linear infinite,
+    history-reply-float var(--particle-float) ease-in-out infinite alternate;
+}
+
+.history-reply-particles::before {
+  --particle-tile: 96px;
+  --particle-speed: 11s;
+  --particle-float: 4.2s;
+  --particle-ink: color-mix(in srgb, var(--history-text) 36%, transparent);
+  background-image:
+    radial-gradient(circle at 12px 17px, var(--particle-ink) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 33px 37px, var(--particle-ink) 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 55px 10px, var(--particle-ink) 0 .7px, transparent 1.4px),
+    radial-gradient(circle at 74px 28px, var(--particle-ink) 0 .8px, transparent 1.5px),
+    radial-gradient(circle at 91px 45px, var(--particle-ink) 0 .9px, transparent 1.6px);
+  background-size: var(--particle-tile) 53px;
+}
+
+.history-reply-particles::after {
+  --particle-tile: 144px;
+  --particle-speed: 17s;
+  --particle-float: 5.7s;
+  --particle-ink: color-mix(in srgb, var(--history-text) 25%, transparent);
+  background-image:
+    radial-gradient(circle at 24px 36px, var(--particle-ink) 0 .7px, transparent 1.4px),
+    radial-gradient(circle at 48px 19px, var(--particle-ink) 0 1.1px, transparent 1.9px),
+    radial-gradient(circle at 77px 13px, var(--particle-ink) 0 .6px, transparent 1.4px),
+    radial-gradient(circle at 103px 40px, var(--particle-ink) 0 1.2px, transparent 2px),
+    radial-gradient(circle at 133px 24px, var(--particle-ink) 0 .9px, transparent 1.6px);
+  background-size: var(--particle-tile) 53px;
+  animation-delay: -3s, -1s;
+  animation-direction: reverse, alternate-reverse;
+}
+
+@keyframes history-reply-drift {
+  to { transform: translateX(var(--particle-tile)); }
+}
+
+@keyframes history-reply-float {
+  from { translate: 0 -3px; opacity: .65; }
+  to { translate: 0 3px; opacity: .95; }
+}
+
+.history-reply[inert] .history-reply-particles::before,
+.history-reply[inert] .history-reply-particles::after { animation-play-state: paused; }
 
 .history-reply-pill :is(button, textarea) { color: inherit; }
 .history-reply-pill button { border: 0; background: transparent; }
@@ -378,6 +441,7 @@
 .history-reply-pill > p { margin: 6px 10px; max-height: 90px; overflow: auto; color: var(--history-danger); }
 @media (prefers-reduced-motion: reduce) {
   .history-reply-pill { transition: none; }
+  .history-reply-particles::before, .history-reply-particles::after { animation: none; }
 }
 .history-turn a, .history-content-sidebar a { color: var(--history-text); text-decoration: underline; text-underline-offset: 3px; }
 .history-turn pre { margin: 10px 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--history-border); border-radius: 10px; background: var(--history-surface); }
