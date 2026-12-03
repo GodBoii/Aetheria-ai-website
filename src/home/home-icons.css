@@ -85,3 +85,52 @@
   70% { transform: scale(1.08) rotate(12deg); opacity: 1; }
   82% { transform: scale(.82); opacity: .62; }
 }
+
+[data-icon-motion="dim"] { --icon-animation: aetheria-icon-dim; }
+@keyframes aetheria-icon-dim {
+        0%, 28%, 100% { opacity: 1; }
+        14% { opacity: 0.34; }
+    }
+
+[data-icon-motion="down"] { --icon-animation: aetheria-icon-down; }
+@keyframes aetheria-icon-down {
+        0%, 28%, 100% { transform: translateY(0); }
+        14% { transform: translateY(1.8px); }
+    }
+
+[data-icon-motion="drop"] { --icon-animation: aetheria-icon-drop; }
+@keyframes aetheria-icon-drop {
+        0% { transform: translateY(-2.5px); opacity: 0; }
+        17%, 28%, 100% { transform: translateY(0); opacity: 1; }
+    }
+
+[data-icon-motion="flick"] { --icon-animation: aetheria-icon-flick; }
+@keyframes aetheria-icon-flick {
+        0%, 28%, 100% { transform: scale(1); opacity: 1; }
+        10% { transform: scale(0.6); opacity: 0.5; }
+        20% { transform: scale(1.12); opacity: 1; }
+    }
+
+[data-icon-motion="hinge"] { --icon-animation: aetheria-icon-hinge; }
+@keyframes aetheria-icon-hinge {
+        0%, 28%, 100% { transform: translateY(0) rotate(0deg); }
+        14% { transform: translateY(-1.6px) rotate(-4deg); }
+    }
+
+[data-icon-motion="lift"] { --icon-animation: aetheria-icon-lift; }
+@keyframes aetheria-icon-lift {
+        0%, 28%, 100% { transform: translate(0, 0); }
+        14% { transform: translate(1.4px, -1.8px); }
+    }
+
+[data-icon-motion="press"] { --icon-animation: aetheria-icon-press; }
+@keyframes aetheria-icon-press {
+        0%, 28%, 100% { transform: translateY(0); }
+        14% { transform: translateY(1.4px); }
+    }
+
+[data-icon-motion="up"] { --icon-animation: aetheria-icon-up; }
+@keyframes aetheria-icon-up {
+        0%, 28%, 100% { transform: translateY(0); }
+        14% { transform: translateY(-2px); }
+    }
