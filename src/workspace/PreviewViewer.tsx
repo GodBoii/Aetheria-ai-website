@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { HomeIcon } from '../home/HomeIcon';
 import './preview-viewer.css';
 
 type Point = { x: number; y: number };
@@ -33,6 +34,8 @@ export function PreviewViewer({ title, children, toolbar, panByDefault = false, 
   const [expanded, setExpanded] = useState(false);
   const [pan, setPan] = useState(panByDefault);
   const panEnabled = pan && allowPan;
+  const expandLabel = expanded ? 'Exit full screen' : 'Full screen';
+  const resetLabel = `Reset zoom, currently ${Math.round(zoom * 100)}%`;
 
   function zoomAt(requested: number, anchor?: Point, destination = anchor) {
     const area = viewport.current;
@@ -60,12 +63,14 @@ export function PreviewViewer({ title, children, toolbar, panByDefault = false, 
     if (!area || !layer) return;
     const observer = new ResizeObserver(() => { layer.style.inlineSize = `${area.clientWidth}px`; });
     observer.observe(area);
-    function wheel(event: WheelEvent) {
-      if (!event.ctrlKey && !event.metaKey) return;
+    const wheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
+      const directZoom = dialog.current?.hasAttribute('data-pan') && !event.shiftKey;
+      if (!directZoom && !event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      const delta = event.deltaY * (event.deltaMode === 0 ? 1 : 16);
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? area.clientHeight : 1);
       zoomAt(currentZoom.current * Math.exp(-delta / 240), { x: event.clientX, y: event.clientY });
-    }
+    };
     area.addEventListener('wheel', wheel, { passive: false });
     return () => {
       observer.disconnect();
@@ -140,13 +145,15 @@ export function PreviewViewer({ title, children, toolbar, panByDefault = false, 
         {toolbar}
         <div className="preview-viewer-controls" role="group" aria-label={`${title} viewing controls`}>
           <button type="button" aria-label="Zoom out" title="Zoom out" disabled={zoom <= minZoom}
-            onClick={() => zoomAt(currentZoom.current / step)}>−</button>
-          <button type="button" aria-label={`Reset zoom, currently ${Math.round(zoom * 100)}%`} title="Reset zoom" onClick={reset}>{Math.round(zoom * 100)}%</button>
+            onClick={() => zoomAt(currentZoom.current / step)}><HomeIcon name="zoomOut" /></button>
+          <button type="button" aria-label={resetLabel} title={resetLabel} onClick={reset}><HomeIcon name="refresh" /></button>
           <button type="button" aria-label="Zoom in" title="Zoom in" disabled={zoom >= maxZoom}
-            onClick={() => zoomAt(currentZoom.current * step)}>+</button>
-          <button type="button" aria-pressed={panEnabled} disabled={!allowPan} aria-controls={id} title="Drag or pinch to move around the preview"
-            onClick={() => setPan(current => !current)}>Pan</button>
-          <button type="button" ref={expandButton} onClick={toggleExpanded}>{expanded ? 'Exit full screen' : 'Full screen'}</button>
+            onClick={() => zoomAt(currentZoom.current * step)}><HomeIcon name="zoomIn" /></button>
+          <button type="button" aria-label="Pan" aria-pressed={panEnabled} disabled={!allowPan} aria-controls={id}
+            title="Pan: drag, pinch, or scroll to zoom" onClick={() => setPan(current => !current)}><HomeIcon name="move" /></button>
+          <button type="button" ref={expandButton} aria-label={expandLabel} title={expandLabel} onClick={toggleExpanded}>
+            <HomeIcon name={expanded ? 'exitFullscreen' : 'fullscreen'} />
+          </button>
         </div>
       </div>
       <div id={id} ref={viewport} className="preview-viewer-viewport" tabIndex={0} role="region" aria-label={`${title} viewport`}
