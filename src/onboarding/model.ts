@@ -81,6 +81,18 @@ function isPlanType(value: unknown): value is PlanType {
   return value === 'free' || value === 'pro' || value === 'elite'
 }
 
+export function parsePlans(rows: unknown[]): Plan[] {
+  const plans: Plan[] = []
+  for (const plan of rows) {
+    if (isRecord(plan) && isPlanType(plan.type) && typeof plan.name === 'string'
+        && typeof plan.price_inr === 'number' && Number.isFinite(plan.price_inr)
+        && typeof plan.token_limit_label === 'string') {
+      plans.push({ type: plan.type, name: plan.name, price: plan.price_inr, allowance: plan.token_limit_label })
+    }
+  }
+  return plans
+}
+
 export function parseSetup(value: unknown): OnboardingSetup {
   if (!isRecord(value) || !isRecord(value.preferences) || !isRecord(value.terms)
       || typeof value.finished !== 'boolean' || !Array.isArray(value.plans)) {
@@ -96,20 +108,11 @@ export function parseSetup(value: unknown): OnboardingSetup {
   }
   const requestedGoals: unknown[] = preferences.goals
 
-  const plans: Plan[] = []
-  for (const plan of value.plans) {
-    if (isRecord(plan) && isPlanType(plan.type) && typeof plan.name === 'string'
-        && typeof plan.price_inr === 'number' && Number.isFinite(plan.price_inr)
-        && typeof plan.token_limit_label === 'string') {
-      plans.push({ type: plan.type, name: plan.name, price: plan.price_inr, allowance: plan.token_limit_label })
-    }
-  }
-
   return {
     preferences: { goals: goals.filter(goal => requestedGoals.includes(goal.value)).map(goal => goal.value), start, responseStyle },
     terms: { version: terms.version, acceptedAt: terms.acceptedAt, url: documentUrl(terms.url), privacyUrl: documentUrl(terms.privacyUrl) },
     finished: value.finished,
-    plans,
+    plans: parsePlans(value.plans),
   }
 }
 
