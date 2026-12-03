@@ -32,10 +32,8 @@ const secondary = [
   ['files', 'Files', 'archive'],
   ['memory', 'Memory', 'brain'],
   ['capabilities', 'Capabilities', 'chip'],
-  ['computer', 'Computer Use', 'computer'],
   ['browser', 'Browser', 'browser'],
   ['shortcuts', 'Keyboard Shortcuts', 'keyboard'],
-  ['desktop', 'Desktop Integration', 'computer'],
   ['about', 'About', 'info'],
   ['support', 'Support', 'headphones'],
   ['updates', 'Updates', 'refresh'],
@@ -81,8 +79,8 @@ export function AccountWindow({
 
   const services = active === 'plugins' || active === 'deployments' || active === 'files' || active === 'memory' ? active : null;
   const information = active === 'capabilities' || active === 'about' || active === 'support' || active === 'updates' ? active : null;
-  const device = active === 'general' || active === 'appearance' || active === 'notifications' || active === 'computer'
-    || active === 'browser' || active === 'shortcuts' || active === 'desktop' ? active : null;
+  const device = active === 'general' || active === 'appearance' || active === 'notifications'
+    || active === 'browser' || active === 'shortcuts' ? active : null;
 
   return (
     <dialog ref={dialog} className="account-window" data-theme={theme} data-animated-icons={deviceSettings.animatedIcons} aria-labelledby="account-window-title"
