@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { DistortionWave } from 'distortion-waves';
+import { ComputerWorkspaceArtwork } from './ComputerWorkspaceArtwork';
 import { HomeIcon } from './HomeIcon';
 import './computer-workspace-shortcut.css';
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const waveStyle = {
   anticipation: 0.08,
   travel: 0.5,
@@ -18,24 +18,6 @@ const waveStyle = {
   particleCount: 0,
   particleLife: 0,
 };
-
-function LocalTime({ active }: { active: boolean }) {
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    if (!active) return;
-    let timer: number;
-    function tick() {
-      const current = new Date();
-      setNow(current);
-      timer = window.setTimeout(tick, 60_000 - current.getTime() % 60_000);
-    }
-    tick();
-    return () => window.clearTimeout(timer);
-  }, [active]);
-
-  return <time dateTime={now.toISOString()} aria-label={`Local time: ${timeFormat.format(now)}`}>{timeFormat.format(now)}</time>;
-}
 
 export function ComputerWorkspaceShortcut() {
   const id = useId();
@@ -91,20 +73,12 @@ export function ComputerWorkspaceShortcut() {
       <div className="home-computer-card" id={id} data-open={open} inert={!open}>
         <DistortionWave className="home-computer-wave" type="horizontal" source={trigger}
           revealed={open} palette="colorful" waveStyle={waveStyle} resolution={1.5}
-          revealedContent={
-            <div className="home-computer-face">
-              <div className="home-computer-heading">
-                <strong>Computer Workspace</strong>
-                <LocalTime active={open} />
-              </div>
-              <p>Control your computer with Aetheria.</p>
-            </div>
-          }
+          revealedContent={<ComputerWorkspaceArtwork />}
           overlay={
-            <a className="home-computer-download" href="https://aetheriaai.online/download" target="_blank" rel="noopener noreferrer">
+            <a className="home-computer-download" aria-label="Computer Workspace desktop download"
+              href="https://aetheriaai.online/download" target="_blank" rel="noopener noreferrer">
+              <strong>Computer Workspace</strong>
               <HomeIcon name="file-download" />
-              Get the desktop app
-              <HomeIcon name="right" />
             </a>
           }>
           <div className="home-computer-backdrop" />
