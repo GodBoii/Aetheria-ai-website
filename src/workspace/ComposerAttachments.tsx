@@ -84,7 +84,7 @@ function PreviewBody({ file, url }: { file: File; url?: string }) {
   return <video src={url} controls playsInline onError={() => setFailed(true)} />;
 }
 
-function AttachmentPreview({ file, theme, onClose }: { file: File; theme: 'dark' | 'light'; onClose: () => void }) {
+export function AttachmentPreview({ file, theme, onClose }: { file: File; theme: 'dark' | 'light'; onClose: () => void }) {
   const title = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const url = useFileUrl(file);
