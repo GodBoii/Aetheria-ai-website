@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ThinkingOrb } from 'thinking-orbs';
+import { useMotionPaused } from '../useMotionPaused';
 import type { ApiRequest } from '../account-api';
 import { HomeIcon } from '../home/HomeIcon';
 import type { ActivityEntry } from './conversation-activity';
@@ -12,7 +13,7 @@ interface Props {
   theme: 'dark' | 'light';
   request: ApiRequest;
   active?: boolean;
-  pendingLabel?: string;
+  status?: string;
 }
 
 function countLabel(count: number, noun: string) {
@@ -41,20 +42,25 @@ function ToolDetails({ label, name, preview, request }: { label: ReactNode; name
   </details>;
 }
 
-export function ReasoningDisclosure({ entries, theme, request, active = false, pendingLabel }: Props) {
+export function ReasoningDisclosure({ entries, theme, request, active = false, status }: Props) {
+  const motionPaused = useMotionPaused();
   const hasEntries = entries.length > 0;
-  if (!hasEntries && !pendingLabel) return null;
+  if (!hasEntries && !active) return null;
   const thoughts = entries.filter(entry => entry.kind === 'reasoning').length;
   const tools = entries.filter(entry => entry.kind === 'tool').length;
-  const agents = new Set(entries.map(entry => entry.owner)).size;
+  const agents = new Set(entries.map(entry => entry.scope || entry.owner)).size;
   const counts = [countLabel(thoughts, 'thought'), countLabel(agents, 'agent'), countLabel(tools, 'tool')].filter(Boolean);
 
   return (
     <details className="reasoning-disclosure">
       <summary className="reasoning-summary" aria-disabled={!hasEntries || undefined} tabIndex={hasEntries ? undefined : -1}
         onClick={hasEntries ? undefined : event => event.preventDefault()}>
-        <ThinkingOrb state="solving" size={64} theme={theme} speed={0.25} paused={!active} aria-hidden="true" />
-        {hasEntries ? <span>Reasoning <small>{counts.join(' · ')}</small></span> : <span role="status">{pendingLabel}</span>}
+        <ThinkingOrb state="solving" size={64} theme={theme} speed={0.25} paused={!active || motionPaused} aria-hidden="true" />
+        <span className="reasoning-label">
+          <span className="reasoning-title" data-shimmer={active && !motionPaused ? 'Reasoning' : undefined}>Reasoning</span>
+          {counts.length > 0 && <small>{counts.join(' · ')}</small>}
+          {status && <small role="status">{status}</small>}
+        </span>
         {hasEntries && <Chevron />}
       </summary>
       <div className="reasoning-entries">
