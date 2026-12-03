@@ -24,6 +24,9 @@ const token = [
     'fixture',
 ].join('.');
 const authSession = { access_token: token, refresh_token: 'fixture-refresh-token', expires_in: 3600, token_type: 'bearer', user };
+const mediaId = '06bae805-0556-49e3-aece-494a54a0b403';
+const mediaUrl = 'https://preview.example.test/generated-image.png';
+const mediaReference = ['Generated image description', '', '```image', mediaId, '```'].join('\n');
 let origin = process.env.TEST_DESKTOP_FLOW_URL ? new URL(process.env.TEST_DESKTOP_FLOW_URL).origin : undefined;
 let server;
 let browser;
@@ -45,8 +48,8 @@ after(async () => {
 });
 
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
-    reportGate = Promise.resolve(), historyStream } = {}) {
-    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion, hasTouch });
+    reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, serviceWorkers = 'block', savedMedia = false } = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch });
     t.after(() => context.close());
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
@@ -60,6 +63,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         socket.onMessage(async message => {
             if (typeof message !== 'string') return;
             if (message.startsWith('40')) {
+                await socketGate;
                 socket.send('40{"sid":"fixture-socket"}');
                 return;
             }
@@ -92,6 +96,23 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                     emit('agent_step', { id: body.id, type: 'tool_end', name: 'inspect_report', tool_call_id: 'inspect-1', tool: { result: 'Report checked.' } });
                     emit('browser_screenshot', { session_id: body.conversationId, message_id: body.id, screenshot_url: 'https://preview.example.test/report.png' });
                     emit('sandbox-artifacts-created', { id: body.id, artifacts: [{ artifact_id: 'fixture-artifact', file_path: '/output/report.md' }] });
+                }
+                if (body.message === 'Generate a raster image') {
+                    emit('media_generated', { id: body.id, conversationId: body.conversationId, artifactId: mediaId, mediaType: 'image', mediaUrl });
+                    emit('response', { id: body.id, content: mediaReference, streaming: true });
+                    emit('response', { id: body.id, done: true });
+                    return;
+                }
+                if (body.message === 'Build preview examples') {
+                    const content = [
+                        '```html', '<h1>Generated site</h1>',
+                        '<script>try { parent.document.body.dataset.previewEscaped = "yes"; } catch { document.body.dataset.isolated = "yes"; }</script>',
+                        '```', '', '```svg', '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect width="60" height="40" fill="blue"/></svg>',
+                        '```', '', '```mermaid', 'invalid diagram source', '```', '', '![Missing image](https://preview.example.test/missing.png)',
+                    ].join('\n');
+                    emit('response', { id: body.id, content, streaming: true });
+                    emit('response', { id: body.id, done: true });
+                    return;
                 }
                 if (body.message === 'Draw a diagram') {
                     emit('response', { id: body.id, content: '```mermaid\ngraph TD\n A[Start] --> B[Finish]\n```', streaming: true });
@@ -176,9 +197,11 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         const sessionRows = [{ session_id: 'saved-chat', session_title: 'Saved conversation', created_at: 1780000000 }];
         if (pathname === '/api/sessions') return route.fulfill({ json: sessionRows });
         if (pathname === '/api/sessions/page') return route.fulfill({ json: { sessions: sessionRows, next_cursor: null } });
-        if (pathname === '/api/sessions/saved-chat/content') return route.fulfill({ json: { content: [] } });
+        if (pathname === '/api/sessions/saved-chat/content') return route.fulfill({ json: { content: savedMedia
+            ? [{ content_type: 'upload', reference_id: mediaId, signed_url: mediaUrl, metadata: { filename: 'generated-image.png' } }]
+            : [] } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [
-            { run_id: 'saved-run', input: { input_content: 'ACCOUNT RESPONSE PREFERENCE: Prefer concise replies that lead with the result.\n\nCURRENT QUESTION:\nhello' }, content: 'Saved answer', metadata: { activity_events: [
+            { run_id: 'saved-run', input: { input_content: 'ACCOUNT RESPONSE PREFERENCE: Prefer concise replies that lead with the result.\n\nCURRENT QUESTION:\nhello' }, content: savedMedia ? mediaReference : 'Saved answer', metadata: { activity_events: [
                 { channel: 'agent_step', type: 'tool_start', name: 'web_search', invocation_id: 'saved-search', sequence: 2 },
                 { channel: 'reasoning_step', step: '<think>Checking saved posts.</think>', sequence: 1 },
                 { channel: 'agent_step', type: 'tool_end', name: 'web_search', invocation_id: 'saved-search', sequence: 3, tool: {
@@ -936,7 +959,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await pill.getByText('posts.txt', { exact: true }).waitFor();
     await draft.press('Enter');
     const newTurn = history.locator('.history-turn').filter({ hasText: 'How did those posts perform?' });
-    await newTurn.getByText('Thinking…', { exact: true }).waitFor();
+    await newTurn.getByText('Reasoning', { exact: true }).waitFor();
     const orb = await newTurn.locator('canvas').elementHandle();
     assert.equal(await history.getByText('Saved answer', { exact: true }).count(), 1);
     assert.equal(await page.getByRole('main', { name: 'Aetheria conversation' }).count(), 0);
@@ -1052,6 +1075,105 @@ test('Coder design preview selects an element and keeps project binding in the R
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
 });
 
+test('first send shows one pending prompt and moves the composer before the socket connects', async t => {
+    for (const [width, reducedMotion] of [[1440, 'no-preference'], [390, 'reduce']]) {
+        const socket = Promise.withResolvers();
+        t.after(() => socket.resolve());
+        const { page, calls, errors } = await fixture(t, { width, finished: true, reducedMotion, socketGate: socket.promise });
+        await page.addInitScript(() => {
+            window.firstSendMotion = [];
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function (...args) {
+                if (this.matches('.conversation-workspace .home-composer, .conversation-user-message')) {
+                    window.firstSendMotion.push(this.className);
+                }
+                return animate.apply(this, args);
+            };
+        });
+        await page.goto(origin);
+        await signIn(page);
+        const home = page.getByRole('main', { name: 'Aetheria home' });
+        await home.getByRole('textbox', { name: 'Message' }).fill('First send under a slow connection');
+        await home.getByRole('button', { name: 'Send message' }).click();
+        const chat = page.getByRole('main', { name: 'Aetheria conversation' });
+        const messages = chat.getByLabel('Messages');
+        const prompt = messages.getByText('First send under a slow connection', { exact: true });
+        await prompt.waitFor();
+        await messages.getByText('Reasoning', { exact: true }).waitFor();
+        assert.equal(await chat.getByRole('textbox', { name: 'Message' }).count(), 1);
+        assert.equal(await page.getByText('Opening conversation…', { exact: true }).count(), 0);
+        assert.equal(calls.filter(call => call.event === 'send_message').length, 0);
+        const shimmer = chat.locator('.reasoning-title');
+        const activeMotion = reducedMotion === 'no-preference';
+        assert.equal(await shimmer.evaluate(label => getComputedStyle(label, '::after').animationName), activeMotion ? 'reasoning-shimmer' : 'none');
+        const effects = await page.evaluate(() => window.firstSendMotion);
+        assert.equal(effects.some(name => name.includes('home-composer')), activeMotion);
+        assert.equal(effects.includes('conversation-user-message'), activeMotion);
+        const optimisticPrompt = await prompt.elementHandle();
+        await capture(page, `pending-first-send-${width}`);
+        socket.resolve();
+        await messages.getByText('Fixture answer.', { exact: true }).waitFor();
+        assert.equal(await prompt.evaluate((element, first) => element === first, optimisticPrompt), true);
+        assert.equal(calls.filter(call => call.event === 'send_message').length, 1);
+        assert.equal(await messages.locator('.conversation-markdown').evaluate(el => getComputedStyle(el).fontSize), '15px');
+        assert.deepEqual(errors, []);
+    }
+});
+
+test('generated HTML, SVG, invalid diagrams, and broken images have usable previews', async t => {
+    const { page, errors } = await fixture(t, { finished: true, width: 390, serviceWorkers: 'allow' });
+    await page.route('https://preview.example.test/missing.png', route => route.fulfill({ status: 404 }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Build preview examples');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    const frame = page.frameLocator('iframe[title="HTML preview"]');
+    await frame.getByRole('heading', { name: 'Generated site' }).waitFor();
+    await frame.locator('body[data-isolated="yes"]').waitFor();
+    await page.getByRole('group', { name: 'HTML preview display' }).scrollIntoViewIfNeeded();
+    await capture(page, 'html-preview-mobile');
+    assert.equal(await page.locator('body').getAttribute('data-preview-escaped'), null);
+    await page.getByRole('group', { name: 'HTML preview display' }).getByRole('button', { name: 'Code' }).click();
+    await page.locator('code.language-html').getByText('<h1>Generated site</h1>', { exact: false }).waitFor();
+    const svg = page.getByAltText('SVG preview', { exact: true });
+    await svg.waitFor();
+    await page.waitForFunction(() => document.querySelector('img[alt="SVG preview"]').naturalWidth > 0);
+    await page.getByText('Could not render this diagram.', { exact: false }).waitFor();
+    await page.getByRole('group', { name: 'Generated diagram display' }).getByRole('button', { name: 'Code' }).click();
+    await page.getByText('invalid diagram source', { exact: true }).waitFor();
+    await page.getByText('Missing image could not be displayed.', { exact: true }).waitFor();
+    assert.equal(await page.locator('.conversation-scroll').evaluate(node => node.scrollWidth > node.clientWidth), false);
+    assert.deepEqual(errors, []);
+});
+
+test('generated raster media shows once in live chat and resolves its saved reference', async t => {
+    const { page, errors } = await fixture(t, { finished: true, savedMedia: true });
+    await page.route(mediaUrl, route => route.fulfill({ contentType: 'image/png', body: fs.readFileSync(path.join(root, 'assets', 'icon.png')) }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message' }).fill('Generate a raster image');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    const chat = page.getByRole('main', { name: 'Aetheria conversation' });
+    const openImage = chat.getByRole('button', { name: /Open generated image/i });
+    await openImage.waitFor();
+    await page.waitForFunction(() => document.querySelector('.conversation-media img')?.naturalWidth > 0);
+    await chat.getByRole('button', { name: 'Export conversation PDF' }).waitFor();
+    assert.equal(await chat.getByAltText('Generated Image', { exact: true }).count(), 1);
+    await openImage.click();
+    await chat.getByRole('dialog', { name: 'Generated Image' }).getByRole('link', { name: 'Download image' }).waitFor();
+    await chat.getByRole('button', { name: 'Close Generated Image' }).click();
+    assert.equal(await chat.getByText(mediaId, { exact: true }).count(), 0);
+
+    await chat.getByRole('button', { name: 'Start new conversation' }).click();
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    const saved = page.getByRole('region', { name: 'Aetheria’s response' }).filter({ hasText: 'Generated image description' });
+    await saved.getByRole('link', { name: 'Open generated image' }).waitFor();
+    assert.equal(await saved.getByAltText('Generated Image', { exact: true }).count(), 1);
+    assert.equal(await saved.locator('.conversation-markdown').evaluate(el => getComputedStyle(el).fontSize), '16px');
+    assert.deepEqual(errors, []);
+});
+
 test('conversation diagrams render and PDF downloads through the React workspace', async t => {
     const { page, errors } = await fixture(t, { finished: true });
     await page.goto(origin);
@@ -1061,6 +1183,13 @@ test('conversation diagrams render and PDF downloads through the React workspace
     const diagram = page.getByAltText('Generated diagram');
     await diagram.waitFor();
     await page.waitForFunction(() => document.querySelector('img[alt="Generated diagram"]').naturalWidth > 0);
+    const controls = page.getByRole('group', { name: 'Generated diagram display' });
+    await capture(page, 'diagram-preview-desktop');
+    assert.equal(await controls.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed'), 'true');
+    await controls.getByRole('button', { name: 'Code' }).press('Enter');
+    await page.locator('.output-preview code').getByText('A[Start] --> B[Finish]', { exact: false }).waitFor();
+    await controls.getByRole('button', { name: 'Preview' }).click();
+    await diagram.waitFor();
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export conversation PDF' }).click();
     assert.match((await download).suggestedFilename(), /\.pdf$/);
@@ -1140,8 +1269,9 @@ test('the vault grid shows large images, first PDF pages and text snippets', asy
     assert.deepEqual(previewRequests, []);
     await page.getByRole('button', { name: 'Preview view' }).click();
 
-    for (const kind of ['image', 'pdf']) {
-        const preview = page.locator(`.service-file-thumbnail[data-kind="${kind}"] img`);
+    for (const [kind, filename] of [['image', 'photo.png'], ['pdf', 'report.pdf']]) {
+        const file = page.locator('.service-file').filter({ has: page.getByRole('heading', { name: filename, exact: true }) });
+        const preview = file.locator(`.service-file-thumbnail[data-kind="${kind}"] img`);
         await preview.waitFor();
         await page.waitForFunction(node => node.naturalWidth > 0, await preview.elementHandle());
     }
@@ -1203,11 +1333,11 @@ test('desktop tools, search, file drop, and streamed conversation controls', asy
     await page.getByRole('button', { name: 'Send message' }).click();
     await page.getByRole('heading', { name: 'Report inspection' }).waitFor();
     const reasoning = page.locator('.reasoning-disclosure');
-    await reasoning.getByText('Thinking…').waitFor();
+    await reasoning.getByText('Reasoning', { exact: true }).waitFor();
     const orb = await reasoning.locator('canvas').elementHandle();
     report.resolve();
     const summary = reasoning.locator(':scope > summary');
-    await summary.filter({ hasText: 'Reasoning' }).waitFor();
+    await summary.getByText('1 thought · 1 agent · 1 tool', { exact: true }).waitFor();
     assert.equal(await reasoning.locator('canvas').evaluate((node, initial) => node === initial, orb), true);
     await summary.click();
     await page.getByText('Checking the report.').waitFor();
