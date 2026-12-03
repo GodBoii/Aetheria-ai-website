@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
+import { ToolsSubmenu } from './ToolSettings';
 import { ComposerAttachments } from './ComposerAttachments';
 import { DictationWave, SmartVoiceBeam, SmartVoiceRing } from './ComposerVoice';
 import { useComposerVoice } from './useDictation';
@@ -31,7 +32,6 @@ interface ChatComposerProps {
   context?: readonly { id: string; title: string }[];
   onRemoveContext?: (id: string) => void;
   onOpenHistory: () => void;
-  onOpenTools: () => void;
   onOpenContent?: () => void;
   onNewChat: () => void;
   initialPlan?: boolean;
@@ -43,7 +43,7 @@ interface ChatComposerProps {
 
 export function ChatComposer({
   request, active, surface = 'conversation', inputRef, template, draft, onDraftChange, onSend, onStop,
-  stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenTools, onOpenContent, onNewChat,
+  stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenContent, onNewChat,
   initialPlan = false, initialUltra = false, initialMemory = true, initialFiles, theme = 'dark',
 }: ChatComposerProps) {
   const [files, setFiles] = useState<File[]>(initialFiles ?? []);
@@ -61,6 +61,9 @@ export function ChatComposer({
   const [ultra, setUltra] = useState(initialUltra);
   const [memory, setMemory] = useState(initialMemory);
   const [showTools, setShowTools] = useState(false);
+  const [submenu, setSubmenu] = useState(false);
+  const submenuTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!showTools) setSubmenu(false); }, [showTools]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [draggingFiles, setDraggingFiles] = useState(false);
@@ -88,6 +91,45 @@ export function ChatComposer({
   const dictation = voiceStatus?.mode === 'dictation' ? voiceStatus : undefined;
   const smart = voiceStatus?.mode === 'smart' ? voiceStatus : undefined;
   const busy = stage !== 'ready' || pending;
+
+  const receiveDrop = useRef<(files: FileList) => void>(() => {});
+  useEffect(() => { receiveDrop.current = addFiles; });
+  useEffect(() => {
+    if (!active) return;
+    function enter(event: DragEvent) {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      dragDepth.current++;
+      setDraggingFiles(true);
+    }
+    function leave(event: DragEvent) {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (!dragDepth.current) setDraggingFiles(false);
+    }
+    function over(event: DragEvent) {
+      if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }
+    }
+    function drop(event: DragEvent) {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      dragDepth.current = 0;
+      setDraggingFiles(false);
+      if (event.dataTransfer.files.length) receiveDrop.current(event.dataTransfer.files);
+    }
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+      dragDepth.current = 0;
+      setDraggingFiles(false);
+    };
+  }, [active]);
 
   function newChat() {
     if (surface === 'home') {
@@ -185,24 +227,8 @@ export function ChatComposer({
       aria-label={surface === 'home' ? 'New conversation' : 'Conversation composer'} data-theme={theme} data-mode={mode}
       data-attachments={files.length > 0} data-drag-over={draggingFiles}
       data-mic-phase={voiceStatus?.phase} aria-busy={pending || stage === 'stopping'} onSubmit={event => { void send(event); }}
-      onDragEnter={event => {
-        if (!event.dataTransfer.types.includes('Files')) return;
-        event.preventDefault();
-        dragDepth.current++;
-        setDraggingFiles(true);
-      }}
-      onDragLeave={() => {
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (!dragDepth.current) setDraggingFiles(false);
-      }}
-      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
-      onDrop={event => {
-        dragDepth.current = 0;
-        setDraggingFiles(false);
-        if (!event.dataTransfer.files.length) return;
-        event.preventDefault();
-        addFiles(event.dataTransfer.files);
-      }}>
+    >
+      {draggingFiles && <div className="composer-drop-overlay" role="status"><HomeIcon name="attach" /><strong>Drop files to attach</strong></div>}
       <ComposerAttachments files={files} theme={theme} onRemove={file => {
         setFiles(current => current.filter(item => item !== file));
         setError('');
@@ -250,16 +276,15 @@ export function ChatComposer({
           }} onKeyDown={event => {
             if (event.key !== 'Escape' || !showTools) return;
             event.stopPropagation();
+            if (submenu) { setSubmenu(false); submenuTrigger.current?.focus(); return; }
             setShowTools(false);
             toolsTrigger.current?.focus();
           }}>
             <button ref={toolsTrigger} type="button" aria-label="Configure memory and tools" title="Configure memory and tools" aria-expanded={showTools} aria-controls={menuId} onClick={() => setShowTools(!showTools)}><HomeIcon name="shuffle" /></button>
             <div className="home-composer-tools" id={menuId} hidden={!showTools}>
               <button type="button" role="switch" aria-checked={memory} onClick={() => setMemory(!memory)}><HomeIcon name="brain" /> Memory <span className="home-memory-switch" /></button>
-              <button type="button" onClick={() => {
-                setShowTools(false);
-                onOpenTools();
-              }}><HomeIcon name="wrench" /> Tools <HomeIcon name="right" /></button>
+              <button type="button" ref={submenuTrigger} aria-expanded={submenu} onClick={() => setSubmenu(!submenu)}><HomeIcon name="wrench" /> Tools <HomeIcon name="right" /></button>
+              {showTools && submenu && <ToolsSubmenu />}
             </div>
           </div>
           <button type="button" aria-label="View chat history" title="View chat history" onClick={onOpenHistory}><HomeIcon name="chats" /></button>
