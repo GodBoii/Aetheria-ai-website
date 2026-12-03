@@ -1,5 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
+import { ComposerAttachments } from './ComposerAttachments';
+import { DictationWave, SmartVoiceBeam, SmartVoiceRing } from './ComposerVoice';
+import { useComposerVoice } from './useDictation';
+import { attachmentError, fileKey, isVideo, maxAttachments } from './attachment-files';
+import type { ApiRequest } from '../account-api';
 import '../home/home.css';
 import './chat-composer.css';
 import '../home/composer-motion.css';
@@ -12,22 +17,23 @@ export interface ComposerSubmission {
   memory: boolean;
 }
 
-type VoiceMode = 'dictation' | 'smart';
-
 interface ChatComposerProps {
+  request: ApiRequest;
+  active: boolean;
+  surface?: 'home' | 'conversation';
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
+  template?: { name: string; remove: () => void };
   draft: string;
   onDraftChange: (draft: string) => void;
   onSend: (input: ComposerSubmission) => void | Promise<void>;
-  onStop: () => void;
-  stage: 'ready' | 'running' | 'stopping';
+  onStop?: () => void;
+  stage?: 'ready' | 'running' | 'stopping';
   context?: readonly { id: string; title: string }[];
   onRemoveContext?: (id: string) => void;
   onOpenHistory: () => void;
   onOpenTools: () => void;
   onOpenContent?: () => void;
-  onVoice: (mode: VoiceMode) => void;
   onNewChat: () => void;
-  voiceStatus?: { mode: VoiceMode; phase: 'listening' | 'transcribing' };
   initialPlan?: boolean;
   initialUltra?: boolean;
   initialMemory?: boolean;
@@ -35,83 +41,9 @@ interface ChatComposerProps {
   theme?: 'dark' | 'light';
 }
 
-const maxFiles = 20;
-const maxSize = 10 * 1024 * 1024;
-const maxPreviewBytes = 256 * 1024;
-const videoExtension = /\.(mp4|webm|avi|mov|mkv|flv|wmv)$/i;
-const plainTextExtension = /\.(txt|md|csv|json|xml|html?|css|js|jsx|ts|tsx|py|java|c|h|cpp|cs|php|rb|go|rs|swift|kt|scala|sh|bat|ps1|ya?ml|sql|log)$/i;
-
-function isVideo(file: File) {
-  return file.type.startsWith('video/') || videoExtension.test(file.name);
-}
-
-function fileKey(file: File) {
-  return JSON.stringify([file.name, file.size, file.lastModified]);
-}
-
-function AttachmentPreview({ file, onClose }: { file: File; onClose: () => void }) {
-  const titleId = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [url, setUrl] = useState<string>();
-  const [text, setText] = useState<string>();
-  const [error, setError] = useState('');
-  const inlineText = file.type.startsWith('text/') || plainTextExtension.test(file.name);
-
-  useEffect(() => {
-    const element = dialog.current;
-    const opener = document.activeElement;
-    element?.showModal();
-    return () => {
-      element?.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, []);
-
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-    let active = true;
-    setUrl(url);
-    if (inlineText) {
-      void file.slice(0, maxPreviewBytes).text().then(
-        value => { if (active) setText(value); },
-        () => { if (active) setError('Could not read this file.'); },
-      );
-    }
-    return () => {
-      active = false;
-      URL.revokeObjectURL(url);
-    };
-  }, [file, inlineText]);
-
-  return (
-    <dialog ref={dialog} className="chat-composer-preview" aria-labelledby={titleId}
-      onCancel={event => { event.preventDefault(); onClose(); }}>
-      <header>
-        <h2 id={titleId}>{file.name}</h2>
-        <button type="button" aria-label="Close attachment preview" onClick={onClose} autoFocus><HomeIcon name="close" /></button>
-      </header>
-      <div className="chat-composer-preview-body">
-        {error ? <p role="alert">{error}</p> : !url ? <p role="status">Loading attachment…</p>
-          : file.type.startsWith('image/') ? <img src={url} alt={file.name} />
-          : file.type.startsWith('audio/') ? <audio src={url} controls />
-          : isVideo(file) ? <video src={url} controls />
-          : inlineText ? (
-            text === undefined ? <p role="status">Reading attachment…</p> : (
-              <>
-                <pre>{text}</pre>
-                {file.size > maxPreviewBytes && <p>Preview shows the first 256 KB.</p>}
-              </>
-            )
-          ) : <p>Download to view this attachment.</p>}
-      </div>
-      {url && <a href={url} download={file.name}>Download</a>}
-    </dialog>
-  );
-}
-
 export function ChatComposer({
-  draft, onDraftChange, onSend, onStop, stage, context = [], onRemoveContext,
-  onOpenHistory, onOpenTools, onOpenContent, onVoice, onNewChat, voiceStatus,
+  request, active, surface = 'conversation', inputRef, template, draft, onDraftChange, onSend, onStop,
+  stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenTools, onOpenContent, onNewChat,
   initialPlan = false, initialUltra = false, initialMemory = true, initialFiles, theme = 'dark',
 }: ChatComposerProps) {
   const [files, setFiles] = useState<File[]>(initialFiles ?? []);
@@ -120,27 +52,53 @@ export function ChatComposer({
   useEffect(() => {
     if (!initialFiles?.length || incomingFiles.current === initialFiles) return;
     incomingFiles.current = initialFiles;
-    setFiles(current => [...current, ...initialFiles].slice(0, maxFiles));
+    setFiles(current => {
+      const existing = new Set(current.map(fileKey));
+      return [...current, ...initialFiles.filter(file => !existing.has(fileKey(file)))].slice(0, maxAttachments);
+    });
   }, [initialFiles]);
   const [plan, setPlan] = useState(initialPlan);
   const [ultra, setUltra] = useState(initialUltra);
   const [memory, setMemory] = useState(initialMemory);
   const [showTools, setShowTools] = useState(false);
-  const [preview, setPreview] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const menuId = useId();
   const filePicker = useRef<HTMLInputElement>(null);
+  const localInput = useRef<HTMLTextAreaElement>(null);
+  const textarea = inputRef ?? localInput;
   const tools = useRef<HTMLDivElement>(null);
   const toolsTrigger = useRef<HTMLButtonElement>(null);
   const submission = useRef<object | null>(null);
+  const dragDepth = useRef(0);
   const latestDraft = useRef(draft);
   const canSend = Boolean(draft.trim() || files.length || context.length);
   const mode = ultra ? (plan ? 'plan-ultra' : 'ultra') : plan ? 'plan' : 'standard';
-  const listening = voiceStatus?.phase === 'listening';
-  const transcribing = voiceStatus?.phase === 'transcribing';
-  const dictating = listening && voiceStatus.mode === 'dictation';
-  const smartListening = listening && voiceStatus.mode === 'smart';
+  const voice = useComposerVoice({
+    request, active, onError: setError,
+    onText: (text, mode) => {
+      const next = [latestDraft.current.trimEnd(), text].filter(Boolean).join(' ');
+      latestDraft.current = next;
+      onDraftChange(next);
+      if (mode === 'smart') textarea.current?.focus({ preventScroll: true });
+    },
+  });
+  const voiceStatus = voice.status;
+  const dictation = voiceStatus?.mode === 'dictation' ? voiceStatus : undefined;
+  const smart = voiceStatus?.mode === 'smart' ? voiceStatus : undefined;
+  const busy = stage !== 'ready' || pending;
+
+  function newChat() {
+    if (surface === 'home') {
+      setFiles([]);
+      setPlan(false);
+      setUltra(false);
+      setMemory(true);
+      setError('');
+    }
+    onNewChat();
+  }
 
   useEffect(() => {
     latestDraft.current = draft;
@@ -165,11 +123,10 @@ export function ChatComposer({
     for (const file of incoming) {
       const key = fileKey(file);
       if (existing.has(key)) continue;
-      if (file.size > maxSize) {
-        rejected.push(`${file.name} exceeds the 10 MB attachment limit.`);
-      } else if (ultra && isVideo(file)) {
-        rejected.push(`Remove Ultra Think to attach ${file.name}.`);
-      } else if (next.length >= maxFiles) {
+      const reason = attachmentError(file, ultra);
+      if (reason) {
+        rejected.push(reason);
+      } else if (next.length >= maxAttachments) {
         limitReached = true;
       } else {
         next.push(file);
@@ -198,6 +155,11 @@ export function ChatComposer({
       await onSend(outgoing);
       if (submission.current !== transaction) return;
       setFiles(current => current.filter(file => !outgoing.files.includes(file)));
+      if (surface === 'home') {
+        setPlan(false);
+        setUltra(false);
+        setMemory(true);
+      }
       if (latestDraft.current === draft) onDraftChange('');
     } catch (cause) {
       if (submission.current === transaction) setError(cause instanceof Error ? cause.message : 'Could not send the message. Try again.');
@@ -219,101 +181,119 @@ export function ChatComposer({
   }
 
   return (
-    <>
-      <form className="home-composer chat-composer" aria-label="Conversation composer" data-theme={theme} data-mode={mode}
-        aria-busy={pending || stage === 'stopping'} onSubmit={event => { void send(event); }}
-        onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
-        onDrop={event => {
-          if (!event.dataTransfer.files.length) return;
-          event.preventDefault();
-          addFiles(event.dataTransfer.files);
-        }}>
-        {(context.length > 0 || files.length > 0) && (
-          <div className="home-composer-attachments chat-composer-attachments" aria-label="Composer context and attachments">
+    <form className="home-composer chat-composer" data-surface={surface}
+      aria-label={surface === 'home' ? 'New conversation' : 'Conversation composer'} data-theme={theme} data-mode={mode}
+      data-attachments={files.length > 0} data-drag-over={draggingFiles}
+      data-mic-phase={voiceStatus?.phase} aria-busy={pending || stage === 'stopping'} onSubmit={event => { void send(event); }}
+      onDragEnter={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        dragDepth.current++;
+        setDraggingFiles(true);
+      }}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (!dragDepth.current) setDraggingFiles(false);
+      }}
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+      onDrop={event => {
+        dragDepth.current = 0;
+        setDraggingFiles(false);
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        addFiles(event.dataTransfer.files);
+      }}>
+      <ComposerAttachments files={files} theme={theme} onRemove={file => {
+        setFiles(current => current.filter(item => item !== file));
+        setError('');
+      }}>
+        {(context.length > 0 || template) && (
+          <>
+            {template && <button type="button" aria-label={`Remove ${template.name} template`} onClick={template.remove}>
+              <HomeIcon name="presentation" /><span>{template.name}</span><HomeIcon name="close" />
+            </button>}
             {context.map(item => (
               <div className="chat-composer-chip" key={item.id}>
                 <HomeIcon name="chats" /><span title={item.title}>{item.title}</span>
                 {onRemoveContext && <button type="button" aria-label={`Remove ${item.title} from context`} onClick={() => onRemoveContext(item.id)}><HomeIcon name="close" /></button>}
               </div>
             ))}
-            {files.map(file => (
-              <div className="chat-composer-chip" key={fileKey(file)}>
-                <button className="chat-composer-chip-name" type="button" aria-label={`Preview ${file.name}`} onClick={() => setPreview(file)}><HomeIcon name="attach" /><span title={file.name}>{file.name}</span></button>
-                <button type="button" aria-label={`Remove ${file.name}`} onClick={() => {
-                  setFiles(current => current.filter(item => item !== file));
-                  setError('');
-                }}><HomeIcon name="close" /></button>
-              </div>
-            ))}
-          </div>
+          </>
         )}
-        <textarea aria-label="Message" placeholder="Ask anything" rows={1} spellCheck value={draft} onChange={event => {
-          latestDraft.current = event.target.value;
-          onDraftChange(event.target.value);
+      </ComposerAttachments>
+      {smart && smart.phase !== 'starting' && <SmartVoiceBeam status={smart} theme={theme} />}
+      <textarea ref={textarea} aria-label="Message" placeholder="Ask anything" rows={1} spellCheck value={draft} onChange={event => {
+        latestDraft.current = event.target.value;
+        onDraftChange(event.target.value);
+      }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
         }}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }
-          }}
-          onPaste={event => { if (event.clipboardData.files.length) addFiles(event.clipboardData.files); }} />
-        {error && <p className="chat-composer-error" role="alert">{error}</p>}
-        {voiceStatus && <p className="chat-composer-voice-status" role="status">{transcribing ? 'Transcribing…' : 'Listening…'}</p>}
-        <div className="home-composer-toolbar">
-          <div className="home-toolbar-group">
-            <button type="button" aria-label="Start new conversation" title="Start new conversation" disabled={pending || stage === 'stopping'} onClick={onNewChat}><HomeIcon name="plus" /></button>
-            <input type="file" multiple hidden ref={filePicker} onChange={({ currentTarget }) => {
-              if (currentTarget.files) addFiles(currentTarget.files);
-              currentTarget.value = '';
-            }} />
-            <button type="button" aria-label="Attach files" title="Attach files" onClick={() => filePicker.current?.click()}><HomeIcon name="attach" /></button>
-            <div className="home-tools-anchor" ref={tools} onBlur={event => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setShowTools(false);
-            }} onKeyDown={event => {
-              if (event.key !== 'Escape' || !showTools) return;
-              event.stopPropagation();
-              setShowTools(false);
-              toolsTrigger.current?.focus();
-            }}>
-              <button ref={toolsTrigger} type="button" aria-label="Configure memory and tools" title="Configure memory and tools" aria-expanded={showTools} aria-controls={menuId} onClick={() => setShowTools(!showTools)}><HomeIcon name="shuffle" /></button>
-              <div className="home-composer-tools" id={menuId} hidden={!showTools}>
-                <button type="button" role="switch" aria-checked={memory} onClick={() => setMemory(!memory)}><HomeIcon name="brain" /> Memory <span className="home-memory-switch" /></button>
-                <button type="button" onClick={() => {
-                  setShowTools(false);
-                  onOpenTools();
-                }}><HomeIcon name="sliders" /> Tools <HomeIcon name="right" /></button>
-              </div>
+        onPaste={event => { if (event.clipboardData.files.length) addFiles(event.clipboardData.files); }} />
+      {error && <p className="chat-composer-error" role="alert">{error}</p>}
+      <p className="app-sr-only" role="status">{voiceStatus && (
+        voiceStatus.phase === 'starting' ? 'Opening microphone…' : voiceStatus.phase === 'transcribing' ? 'Finishing transcription…' : 'Listening…'
+      )}</p>
+      <div className="home-composer-toolbar">
+        <div className="home-toolbar-group">
+          <button type="button" aria-label="Start new conversation" title="Start new conversation" disabled={pending || stage === 'stopping' || Boolean(voiceStatus)} onClick={newChat}><HomeIcon name="plus" /></button>
+          <input type="file" multiple hidden ref={filePicker} onChange={({ currentTarget }) => {
+            if (currentTarget.files) addFiles(currentTarget.files);
+            currentTarget.value = '';
+          }} />
+          <button type="button" aria-label="Attach files" title="Attach files" onClick={() => filePicker.current?.click()}><HomeIcon name="attach" /></button>
+          <div className="home-tools-anchor" ref={tools} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setShowTools(false);
+          }} onKeyDown={event => {
+            if (event.key !== 'Escape' || !showTools) return;
+            event.stopPropagation();
+            setShowTools(false);
+            toolsTrigger.current?.focus();
+          }}>
+            <button ref={toolsTrigger} type="button" aria-label="Configure memory and tools" title="Configure memory and tools" aria-expanded={showTools} aria-controls={menuId} onClick={() => setShowTools(!showTools)}><HomeIcon name="shuffle" /></button>
+            <div className="home-composer-tools" id={menuId} hidden={!showTools}>
+              <button type="button" role="switch" aria-checked={memory} onClick={() => setMemory(!memory)}><HomeIcon name="brain" /> Memory <span className="home-memory-switch" /></button>
+              <button type="button" onClick={() => {
+                setShowTools(false);
+                onOpenTools();
+              }}><HomeIcon name="wrench" /> Tools <HomeIcon name="right" /></button>
             </div>
-            <button type="button" aria-label="View chat history" title="View chat history" onClick={onOpenHistory}><HomeIcon name="chats" /></button>
-            {onOpenContent && (
-              <button type="button" aria-label="View session content" title="View session content" onClick={onOpenContent}>
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 18V6h6l2 2h10v10z" strokeLinejoin="round" /></svg>
-              </button>
-            )}
           </div>
-          <div className="home-toolbar-group">
-            <button type="button" className="home-mode-button home-ultra-button" aria-label="Ultra Think" aria-pressed={ultra} title="Use Ultra Think for this conversation" onClick={toggleUltra}><HomeIcon name="brain" /><span>ULTRA THINK</span></button>
-            <button type="button" className="home-mode-button" aria-label="Plan Mode" aria-pressed={plan} title="Plan mode" onClick={() => setPlan(!plan)}><HomeIcon name="plan" /><span>Plan</span></button>
-            <button type="button" aria-pressed={dictating} aria-label={dictating ? 'Stop normal voice dictation' : 'Normal voice dictation'}
-              title={dictating ? 'Stop dictation' : 'Normal voice dictation'} disabled={stage !== 'ready' || pending || transcribing || smartListening} onClick={() => onVoice('dictation')}><HomeIcon name="mic" /></button>
-            {stage !== 'ready' ? (
-              <button type="button" className="home-send-button chat-composer-stop" aria-label={stage === 'stopping' ? 'Stopping response' : 'Stop response'}
-                title={stage === 'stopping' ? 'Stopping…' : 'Stop response'} disabled={stage === 'stopping'} onClick={onStop}><span aria-hidden="true" /></button>
-            ) : canSend && !smartListening ? (
-              <button type="submit" className="home-send-button" aria-label="Send message" title="Send message" disabled={pending || Boolean(voiceStatus)}><HomeIcon name="send" /></button>
-            ) : (
-              <button type="button" className="home-send-button" aria-pressed={smartListening} aria-label={smartListening ? 'Stop intelligent voice input' : 'Start intelligent voice input'}
-                title={smartListening ? 'Stop intelligent voice input' : 'Intelligent voice input'} disabled={transcribing || dictating || pending} onClick={() => onVoice('smart')}><HomeIcon name="smart-voice" /></button>
-            )}
-          </div>
+          <button type="button" aria-label="View chat history" title="View chat history" onClick={onOpenHistory}><HomeIcon name="chats" /></button>
+          {onOpenContent && (
+            <button type="button" aria-label="View session content" title="View session content" onClick={onOpenContent}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 18V6h6l2 2h10v10z" strokeLinejoin="round" /></svg>
+            </button>
+          )}
         </div>
-      </form>
-      {preview && (
-        <div className="chat-composer-preview-theme" data-theme={theme}>
-          <AttachmentPreview file={preview} onClose={() => setPreview(null)} />
+        <div className="home-toolbar-group">
+          <button type="button" className="home-mode-button home-ultra-button" aria-label="Ultra Think" aria-pressed={ultra} title="Use Ultra Think for this conversation" onClick={toggleUltra}><HomeIcon name="brain" /><span>ULTRA THINK</span></button>
+          <button type="button" className="home-mode-button" aria-label="Plan Mode" aria-pressed={plan} title="Plan mode" onClick={() => setPlan(!plan)}><HomeIcon name="plan" /><span>Plan</span></button>
+          <button type="button" className="composer-normal-voice" aria-pressed={dictation?.phase === 'listening'}
+            aria-label={dictation?.phase === 'listening' ? 'Stop normal voice dictation' : 'Normal voice dictation'}
+            title={dictation?.phase === 'listening' ? 'Stop dictation' : 'Normal voice dictation'}
+            disabled={busy || Boolean(smart) || Boolean(dictation && dictation.phase !== 'listening')} onClick={() => voice.toggle('dictation')}>
+            {dictation?.phase === 'listening' ? <DictationWave speaking={dictation.speaking} /> : <HomeIcon name="mic" />}
+          </button>
+          {stage !== 'ready' ? (
+            <button type="button" className="home-send-button chat-composer-stop" aria-label={stage === 'stopping' ? 'Stopping response' : 'Stop response'}
+              title={stage === 'stopping' ? 'Stopping…' : 'Stop response'} disabled={stage === 'stopping'} onClick={onStop}><span aria-hidden="true" /></button>
+          ) : canSend && !smart ? (
+            <button type="submit" className="home-send-button" aria-label="Send message" title="Send message" disabled={pending || Boolean(voiceStatus)}><HomeIcon name="send" /></button>
+          ) : (
+            <button type="button" className="home-send-button composer-smart-voice" aria-pressed={smart?.phase === 'listening'}
+              data-voice-active={Boolean(smart && smart.phase !== 'starting')}
+              aria-label={smart?.phase === 'listening' ? 'Stop intelligent voice input' : smart?.phase === 'transcribing' ? 'Transcribing smart voice input' : 'Start intelligent voice input'}
+              title={smart?.phase === 'listening' ? 'Stop intelligent voice input' : 'Intelligent voice input'}
+              disabled={busy || Boolean(dictation) || Boolean(smart && smart.phase !== 'listening')} onClick={() => voice.toggle('smart')}>
+              {smart && smart.phase !== 'starting' ? <SmartVoiceRing status={smart} theme={theme} /> : <HomeIcon name="smart-voice" />}
+            </button>
+          )}
         </div>
-      )}
-    </>
+      </div>
+    </form>
   );
 }
