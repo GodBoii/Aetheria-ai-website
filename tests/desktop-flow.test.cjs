@@ -1230,6 +1230,11 @@ test('saved generated files open in the shared preview viewer', async t => {
     await sidebar.getByRole('button', { name: 'Preview', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'table.csv' });
     await dialog.getByRole('cell', { name: 'CPU' }).waitFor();
+    await dialog.getByRole('button', { name: 'Full screen', exact: true }).click();
+    const expanded = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Exit full screen' }) }).last();
+    await expanded.getByRole('button', { name: 'Exit full screen' }).waitFor();
+    await page.keyboard.press('Escape');
+    await expanded.getByRole('button', { name: 'Exit full screen' }).waitFor({ state: 'hidden' });
     await dialog.getByRole('button', { name: 'Code' }).click();
     await dialog.locator('code.language-csv').getByText('Component,Quantity', { exact: false }).waitFor();
     await dialog.getByRole('button', { name: 'Close attachment preview' }).click();
@@ -1262,6 +1267,81 @@ test('generated raster media shows once in live chat and resolves its saved refe
     assert.equal(await saved.getByAltText('Generated Image', { exact: true }).count(), 1);
     assert.equal(await saved.locator('.conversation-markdown').evaluate(el => getComputedStyle(el).fontSize), '16px');
     assert.deepEqual(errors, []);
+});
+
+test('preview zoom, mouse and touch pan, and fullscreen preserve the diagram', async t => {
+    for (const hasTouch of [false, true]) {
+        const { page, errors } = await fixture(t, { finished: true, hasTouch, width: hasTouch ? 390 : 1440 });
+        await page.goto(origin);
+        await signIn(page);
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Draw a diagram');
+        await page.getByRole('button', { name: 'Send message' }).click();
+        const controls = page.getByRole('group', { name: 'Generated diagram viewing controls' });
+        const area = page.getByRole('region', { name: 'Generated diagram viewport' });
+        const zoomIn = controls.getByRole('button', { name: 'Zoom in', exact: true });
+        const expand = controls.getByRole('button', { name: 'Full screen', exact: true });
+        await page.waitForFunction(() => document.querySelector('img[alt="Generated diagram"]')?.naturalWidth > 0);
+        await zoomIn.click();
+        await controls.getByRole('button', { name: 'Reset zoom, currently 125%' }).waitFor();
+        await area.evaluate(element => element.scrollTo(0, 0));
+        const box = await area.boundingBox();
+        const x = Math.round(box.x + box.width / 2);
+        const y = Math.round(box.y + 125);
+        if (hasTouch) {
+            const cdp = await page.context().newCDPSession(page);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x - 25, y, id: 0 }, { x: x + 25, y, id: 1 }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 60, y, id: 0 }, { x: x + 60, y, id: 1 }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await page.waitForFunction(() => Number(document.querySelector('.preview-viewer-content').style.zoom) > 1.25);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+            const left = await area.evaluate(element => element.scrollLeft);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 65, y, id: 0 }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            assert.ok(await area.evaluate(element => element.scrollLeft) > left);
+        } else {
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x - 65, y, { steps: 5 });
+            await page.mouse.up();
+            assert.ok(await area.evaluate(element => element.scrollLeft) > 0);
+        }
+
+        const zoomLabel = await controls.getByRole('button', { name: /^Reset zoom/ }).textContent();
+        await expand.click();
+        const fullscreen = page.getByRole('dialog', { name: 'Generated diagram', exact: true });
+        await fullscreen.waitFor();
+        assert.ok(await fullscreen.evaluate(el => el.getBoundingClientRect().width >= innerWidth - 1));
+        assert.equal(await fullscreen.getByRole('button', { name: /^Reset zoom/ }).textContent(), zoomLabel);
+        const expandedArea = fullscreen.getByRole('region', { name: 'Generated diagram viewport' });
+        await expandedArea.evaluate(element => element.scrollTo(0, 0));
+        const expandedBox = await expandedArea.boundingBox();
+        const startX = Math.round(expandedBox.x + expandedBox.width / 2);
+        const startY = Math.round(expandedBox.y + 100);
+        if (hasTouch) {
+            const cdp = await page.context().newCDPSession(page);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y: startY }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: startX - 60, y: startY }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+            await page.mouse.move(startX, startY);
+            await page.mouse.down();
+            await page.mouse.move(startX - 60, startY, { steps: 5 });
+            await page.mouse.up();
+        }
+        assert.ok(await expandedArea.evaluate(element => element.scrollLeft) > 0);
+        await fullscreen.getByRole('button', { name: 'Zoom out', exact: true }).click();
+        const zoomedOut = await fullscreen.getByRole('button', { name: /^Reset zoom/ }).textContent();
+        assert.notEqual(zoomedOut, zoomLabel);
+        await capture(page, hasTouch ? 'preview-fullscreen-mobile' : 'preview-fullscreen-desktop');
+        if (hasTouch) await fullscreen.getByRole('button', { name: 'Exit full screen' }).click();
+        else await page.keyboard.press('Escape');
+        await fullscreen.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => document.activeElement?.textContent === 'Full screen');
+        assert.equal(await controls.getByRole('button', { name: /^Reset zoom/ }).textContent(), zoomedOut);
+        await area.press('0');
+        await controls.getByRole('button', { name: 'Reset zoom, currently 100%' }).waitFor();
+        assert.deepEqual(errors, []);
+    }
 });
 
 test('conversation diagrams render and PDF downloads through the React workspace', async t => {
