@@ -5,6 +5,7 @@ import type { ApiRequest } from '../account-api';
 import { HomeIcon } from '../home/HomeIcon';
 import { ReasoningDisclosure } from '../workspace/ReasoningDisclosure';
 import { MessageMarkdown } from '../workspace/MessageMarkdown';
+import { PreviewViewer } from '../workspace/PreviewViewer';
 import { OutputImage } from '../workspace/OutputPreview';
 import { useConversation, type SelectedChat } from '../workspace/useConversation';
 import { ToolPreferences } from '../workspace/ToolSettings';
@@ -207,8 +208,10 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                     status={active && run.state === 'stopping' ? 'Stopping response…' : undefined} />
                   {turn.answer && <MessageMarkdown text={turn.answer} complete={!active} media={turn.media} session={{ id: sessionId, request }} />}
                   {turn.media.map(({ src, title, kind }) => (
-                    kind === 'video' ? <video className="conversation-media" key={src} src={src} controls playsInline preload="metadata" aria-label={title} />
-                      : <a key={src} href={src} target="_blank" rel="noreferrer"><OutputImage src={src} alt={title} /></a>
+                    <PreviewViewer key={src} title={title} panByDefault={kind !== 'video'}>
+                      {kind === 'video' ? <video className="conversation-media" src={src} controls playsInline preload="metadata" aria-label={title} />
+                        : <OutputImage src={src} alt={title} />}
+                    </PreviewViewer>
                   ))}
                   {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                   {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
