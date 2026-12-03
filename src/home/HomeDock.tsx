@@ -1,0 +1,167 @@
+import { useEffect, useRef, useState } from 'react';
+import { HomeIcon, type HomeIconName } from './HomeIcon';
+
+const shortcuts = [
+  { label: 'Profile', icon: 'settings', panel: 'profile' },
+  { label: 'Tasks', icon: 'tasks', panel: 'tasks' },
+  { label: 'Coder Workspace', icon: 'code', panel: 'coder' },
+  { label: 'Computer Workspace · Desktop app', icon: 'computer', panel: null },
+] as const satisfies readonly { label: string; icon: HomeIconName; panel: string | null }[];
+
+type DockPanel = NonNullable<typeof shortcuts[number]['panel']>;
+
+const magnification = 0.42;
+const reach = 12;
+
+function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
+  const buttons = Array.from(rail.querySelectorAll('button'));
+  const icons = buttons.map((button) => ({ button, scale: 1, velocity: 0, center: 0, width: 0, edge: 0 }));
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  let pointer: number | null = null;
+  let focused = -1;
+  let highlighted = -1;
+  let frame: number | undefined;
+  let lastFrame = 0;
+  let pitch = 42;
+  let tooltipY = 0;
+  let tooltipVelocity = 0;
+
+  function wake() {
+    frame ??= requestAnimationFrame(paint);
+  }
+
+  function measure() {
+    if (!rail.offsetWidth) return;
+    for (const icon of icons) {
+      const { button } = icon;
+      icon.center = button.offsetTop + button.offsetHeight / 2;
+      icon.width = button.offsetWidth;
+      icon.edge = button.offsetLeft + icon.width;
+    }
+    const [first, second] = icons;
+    if (first && second) pitch = second.center - first.center || pitch;
+    wake();
+  }
+
+  function paint(now: number) {
+    frame = undefined;
+    const dt = lastFrame ? Math.min((now - lastFrame) / 1000, 0.025) : 1 / 60;
+    const y = pointer ?? icons[focused]?.center;
+    let index = -1;
+    let nearest = 20 + pitch / 2;
+    let moving = false;
+    icons.forEach((icon, position) => {
+      const distance = y === undefined ? Infinity : Math.abs(y - icon.center);
+      if (distance < nearest) {
+        nearest = distance;
+        index = position;
+      }
+      const target = motion.matches || distance > pitch * 2 ? 1 : 1 + magnification * Math.exp(-0.5 * (distance / (pitch * 0.62)) ** 2);
+      icon.velocity += ((target - icon.scale) * 210 - icon.velocity * 26) * dt;
+      icon.scale += icon.velocity * dt;
+      if (motion.matches || (Math.abs(icon.scale - target) < 0.001 && Math.abs(icon.velocity) < 0.01)) {
+        icon.scale = target;
+        icon.velocity = 0;
+      } else {
+        moving = true;
+      }
+      icon.button.style.setProperty('--dock-scale', icon.scale.toFixed(4));
+      icon.button.style.setProperty('--dock-offset', `${((icon.scale - 1) * reach / magnification).toFixed(2)}px`);
+    });
+
+    const active = icons[index];
+    if (index !== highlighted) {
+      icons[highlighted]?.button.removeAttribute('data-dock-focused');
+      if (active) {
+        active.button.setAttribute('data-dock-focused', '');
+        tooltip.textContent = active.button.dataset.label ?? '';
+      }
+      tooltip.toggleAttribute('data-visible', Boolean(active));
+      tooltipVelocity = highlighted === -1 || !active ? 0 : tooltipVelocity;
+      if (highlighted === -1 && active) tooltipY = active.center;
+      highlighted = index;
+    }
+    if (active) {
+      tooltipVelocity += ((active.center - tooltipY) * 210 - tooltipVelocity * 26) * dt;
+      tooltipY += tooltipVelocity * dt;
+      if (motion.matches || Math.abs(active.center - tooltipY) + Math.abs(tooltipVelocity) < 0.05) {
+        tooltipY = active.center;
+        tooltipVelocity = 0;
+      } else {
+        moving = true;
+      }
+      const x = active.edge + 10 + (active.scale - 1) * (active.width + reach / magnification);
+      tooltip.style.transform = `translate3d(${x.toFixed(2)}px, ${tooltipY.toFixed(2)}px, 0) translateY(-50%)`;
+    }
+
+    rail.toggleAttribute('data-moving', moving);
+    lastFrame = moving ? now : 0;
+    if (moving) wake();
+  }
+
+  function release() {
+    pointer = null;
+    wake();
+  }
+
+  rail.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    pointer = event.clientY - rail.getBoundingClientRect().top;
+    wake();
+  }, options);
+  rail.addEventListener('pointerleave', release, options);
+  rail.addEventListener('pointercancel', release, options);
+  rail.addEventListener('focusin', (event) => {
+    focused = buttons.findIndex(button => button === event.target && button.matches(':focus-visible'));
+    wake();
+  }, options);
+  rail.addEventListener('focusout', () => { focused = -1; wake(); }, options);
+  window.addEventListener('blur', () => { focused = -1; release(); }, options);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { focused = -1; release(); }
+  }, options);
+  motion.addEventListener('change', wake, options);
+  const observer = new ResizeObserver(measure);
+  observer.observe(rail);
+  measure();
+
+  return () => {
+    listeners.abort();
+    observer.disconnect();
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    rail.removeAttribute('data-moving');
+    tooltip.removeAttribute('data-visible');
+    for (const { button } of icons) {
+      button.removeAttribute('data-dock-focused');
+      button.style.removeProperty('--dock-scale');
+      button.style.removeProperty('--dock-offset');
+    }
+  };
+}
+
+export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onOpen: (panel: DockPanel) => void }) {
+  const rail = useRef<HTMLElement>(null);
+  const tooltip = useRef<HTMLSpanElement>(null);
+  const [invalidAvatar, setInvalidAvatar] = useState<string>();
+
+  useEffect(() => {
+    if (rail.current && tooltip.current) return animateDock(rail.current, tooltip.current);
+  }, []);
+
+  return (
+    <nav className="home-dock" ref={rail} aria-label="Workspace shortcuts">
+      {shortcuts.map(({ label, panel, icon }) => (
+        <button key={icon} className="home-icon-button" type="button"
+          aria-label={panel ? label : 'Computer Workspace, available in the desktop app'}
+          aria-disabled={!panel || undefined} data-label={label} onClick={() => { if (panel) onOpen(panel); }}>
+          {panel === 'profile' && avatarUrl && avatarUrl !== invalidAvatar
+            ? <img src={avatarUrl} alt="" width="22" height="22" onError={() => setInvalidAvatar(avatarUrl)} />
+            : <HomeIcon name={icon} />}
+        </button>
+      ))}
+      <span className="home-dock-tooltip" ref={tooltip} aria-hidden="true" />
+    </nav>
+  );
+}
