@@ -13,7 +13,7 @@ import './account.css';
 
 type Theme = 'light' | 'dark';
 type ServicePanel = 'plugins' | 'deployments' | 'files' | 'memory';
-type InformationPanel = 'capabilities' | 'about' | 'support' | 'updates';
+type InformationPanel = 'capabilities' | 'about' | 'support';
 type Section = 'account' | 'personalization' | ServicePanel | InformationPanel | DevicePanel;
 type NavigationItem = readonly [Section, string, HomeIconName];
 
@@ -36,7 +36,6 @@ const secondary = [
   ['shortcuts', 'Keyboard Shortcuts', 'keyboard'],
   ['about', 'About', 'info'],
   ['support', 'Support', 'headphones'],
-  ['updates', 'Updates', 'refresh'],
 ] as const satisfies readonly NavigationItem[];
 
 interface Props {
@@ -78,7 +77,7 @@ export function AccountWindow({
   }
 
   const services = active === 'plugins' || active === 'deployments' || active === 'files' || active === 'memory' ? active : null;
-  const information = active === 'capabilities' || active === 'about' || active === 'support' || active === 'updates' ? active : null;
+  const information = active === 'capabilities' || active === 'about' || active === 'support' ? active : null;
   const device = active === 'general' || active === 'appearance' || active === 'notifications'
     || active === 'browser' || active === 'shortcuts' ? active : null;
 
