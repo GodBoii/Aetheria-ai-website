@@ -54,7 +54,7 @@ export function ReasoningDisclosure({ entries, theme, request, active = false, p
           // Entries keep their original slot as a stream appends text or updates a tool.
           if (entry.kind === 'tool') {
             const status = entry.status === 'running' && !active ? 'Started' : entry.status;
-            const label = <><span className="reasoning-tool-icon" aria-hidden="true">◇</span>
+            const label = <><span className="reasoning-tool-icon" aria-hidden="true"><HomeIcon name="brain" /></span>
               <span>Used tool: <strong>{entry.name.replaceAll('_', ' ')}</strong></span>
               <small className="reasoning-tool-status">{status}</small></>;
             return entry.preview
