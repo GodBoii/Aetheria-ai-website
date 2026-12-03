@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { startAuthParticles } from '../auth/authParticles'
 import { startCheckout } from './checkout'
@@ -74,10 +74,12 @@ function DeviceOptions({ settings, disabled, onChange, onRecommended }: {
   onChange: (key: keyof DeviceSettings, checked: boolean) => void
   onRecommended: () => void
 }) {
+  const id = useId()
+
   function renderOptions(options: typeof deviceOptions) {
     return options.map(option => {
       const reason = unavailableReason(option)
-      const hintId = `setup-device-${option.key}-hint`
+      const hintId = `${id}-${option.key}-hint`
       return (
         <label key={option.key} className="setup-device-option" title={reason}>
           <span><strong>{option.label}</strong><small id={hintId}>{option.hint}{reason && <span className="setup-visually-hidden"> {reason}</span>}</small></span>
@@ -100,10 +102,10 @@ function DeviceOptions({ settings, disabled, onChange, onRecommended }: {
         <button type="button" className="setup-quiet" disabled={disabled} onClick={onRecommended}>Use recommended</button>
       </div>
       <div className="setup-device-list">{renderOptions(deviceOptions)}</div>
-      <button type="button" className="setup-quiet setup-device-more" popoverTarget="setup-device-popover" disabled={disabled}>
+      <button type="button" className="setup-quiet setup-device-more" popoverTarget={`${id}-extra`} disabled={disabled}>
         <span className="setup-device-chevron" aria-hidden="true" />More desktop settings
       </button>
-      <div className="setup-device-popover" id="setup-device-popover" popover="auto" role="group" aria-label="More desktop settings">
+      <div className="setup-device-popover" id={`${id}-extra`} popover="auto" role="group" aria-label="More desktop settings">
         <div className="setup-device-list">{renderOptions(extraDeviceOptions)}</div>
       </div>
     </>
@@ -116,6 +118,8 @@ function Terms({ terms, agreed, disabled, onChange }: {
   disabled: boolean
   onChange: (value: boolean) => void
 }) {
+  const hintId = useId()
+
   return (
     <>
       <div className="setup-documents">
@@ -123,10 +127,10 @@ function Terms({ terms, agreed, disabled, onChange }: {
         <a href={terms.privacyUrl ?? undefined} target="_blank" rel="noopener">Privacy Policy <span aria-hidden="true">↗</span></a>
       </div>
       <label className="setup-consent">
-        <input type="checkbox" aria-describedby="setup-consent-hint" checked={agreed} disabled={disabled} onChange={event => onChange(event.target.checked)} />
+        <input type="checkbox" aria-describedby={hintId} checked={agreed} disabled={disabled} onChange={event => onChange(event.target.checked)} />
         <span>I agree to the Terms of Service.</span>
       </label>
-      <p className="setup-consent-hint" id="setup-consent-hint">Your acceptance is saved to your account.</p>
+      <p className="setup-consent-hint" id={hintId}>Your acceptance is saved to your account.</p>
     </>
   )
 }
@@ -218,7 +222,10 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
   function moveTo(next: Step, setup?: OnboardingSetup) {
     setError('')
     if (next === 'terms') setAgreed(false)
-    setScreen(current => current.kind === 'setup' ? { kind: 'setup', setup: setup ?? current.setup, step: next, previous: current.step } : current)
+    const transition = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    setScreen(current => current.kind === 'setup'
+      ? { kind: 'setup', setup: setup ?? current.setup, step: next, previous: transition ? current.step : undefined }
+      : current)
   }
 
   async function run(action: (signal: AbortSignal) => Promise<void>, fallback: string) {
@@ -413,7 +420,7 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
             {screen.kind === 'loading' ? <p role="status">Preparing your workspace…</p> : (
               <div className="setup-pages" data-direction={direction}>
                 {previous && screen.kind === 'setup' && (
-                  <section key={`previous-${previous}-${view}`} className="setup-page setup-previous" inert onAnimationEnd={event => {
+                  <section key={previous} className="setup-page setup-previous" inert onAnimationEnd={event => {
                     if (event.target !== event.currentTarget) return
                     setScreen(current => current.kind === 'setup' && current.step === step && current.previous === previous
                       ? { kind: 'setup', setup: current.setup, step: current.step } : current)
