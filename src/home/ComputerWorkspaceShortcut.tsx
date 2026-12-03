@@ -75,10 +75,13 @@ export function ComputerWorkspaceShortcut() {
           revealed={open} palette="colorful" waveStyle={waveStyle} resolution={1.5}
           revealedContent={<ComputerWorkspaceArtwork />}
           overlay={
-            <a className="home-computer-download" aria-label="Computer Workspace desktop download"
+            <a className="home-computer-download"
               href="https://aetheriaai.online/download" target="_blank" rel="noopener noreferrer">
               <strong>Computer Workspace</strong>
-              <HomeIcon name="download" />
+              <span className="home-computer-download-label">
+                <HomeIcon name="download" />
+                Get app
+              </span>
             </a>
           }>
           <div className="home-computer-backdrop" />
