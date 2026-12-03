@@ -459,7 +459,7 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     const home = page.getByRole('main', { name: 'Aetheria home' });
     const trigger = home.getByRole('button', { name: 'Computer Workspace' });
     const card = home.locator('.home-computer-card');
-    const download = card.getByRole('link', { name: 'Computer Workspace desktop download' });
+    const download = card.getByRole('link', { name: 'Computer Workspace Get app' });
     assert.equal(await download.count(), 0);
     await trigger.hover();
     await page.waitForFunction(() => document.querySelector('.home-computer-card')?.dataset.open === 'true');
@@ -506,7 +506,7 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     const mobileTrigger = mobileHome.getByRole('button', { name: 'Computer Workspace' });
     const mobileCard = mobileHome.locator('.home-computer-card');
     await mobileTrigger.tap();
-    await mobileCard.getByRole('link', { name: 'Computer Workspace desktop download' }).waitFor();
+    await mobileCard.getByRole('link', { name: 'Computer Workspace Get app' }).waitFor();
     assert.equal(await mobileTrigger.getAttribute('aria-expanded'), 'true');
     await mobileCard.locator('.home-computer-artwork').waitFor();
     await touch.page.waitForFunction(() => {
