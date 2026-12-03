@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { HomeScreen, type HomeRequest } from './home/HomeScreen';
+import './workspace/workspace-shell.css';
 import { ConversationWindow } from './workspace/ConversationWindow';
 import type { OnboardingPreferences } from './onboarding/model';
 import { signOut } from './auth/session';
