@@ -1,7 +1,5 @@
 import { useRef, useState } from 'react';
 
-const releasesUrl = 'https://github.com/GodBoii/AI-OS-website/releases/latest';
-
 type UpdateState = {
   kind: 'idle' | 'checking' | 'current' | 'unsupported' | 'error';
 } | {
@@ -129,9 +127,6 @@ export function UpdatesPanel({ version, active }: { version: string; active: boo
               Reload Aetheria
             </button>
           )}
-        </div>
-        <div className="account-update-releases">
-          <a href={releasesUrl} target="_blank" rel="noopener noreferrer">Desktop releases <span aria-hidden="true">↗</span></a>
         </div>
       </div>
     </section>
