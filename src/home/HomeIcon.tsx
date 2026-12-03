@@ -9,6 +9,7 @@ const paths = {
   archive: 'M3 4h18v4H3zm2 4v12h14V8m-10 4h6',
   copy: 'M8 8h12v12H8zM16 4H4v12',
   share: 'M12 15V3m-4 4 4-4 4 4M7 11H4v10h16V11h-3',
+  download: 'M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4',
   'file-download': 'M13 3H5v18h14V9l-6-6zm0 0v6h6m-7 2v6m-3-3 3 3 3-3',
   chip: 'M6 6h12v12H6zm4 4h4v4h-4zm0-8v4m4-4v4m-4 12v4m4-4v4M2 10h4m-4 4h4m12-4h4m-4 4h4',
   keyboard: 'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm2 4h.01m4 0h.01m4 0h.01m4 0h.01M7 14h10',
