@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChatComposer } from '../workspace/ChatComposer';
 import type { ApiRequest } from '../account-api';
 import { startAuthParticles } from '../auth/authParticles';
@@ -33,11 +33,7 @@ interface HomeScreenProps {
   recentTasks?: readonly HomeRecentItem[];
 }
 
-type WindowControlsProps = Pick<HomeScreenProps, 'theme' | 'onToggleTheme'> & {
-  particleToggle: RefObject<HTMLButtonElement | null>;
-};
-
-function WindowControls({ theme, onToggleTheme, particleToggle }: WindowControlsProps) {
+function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, 'theme' | 'onToggleTheme'>) {
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [fullscreenError, setFullscreenError] = useState('');
@@ -69,12 +65,6 @@ function WindowControls({ theme, onToggleTheme, particleToggle }: WindowControls
         <HomeIcon name="down" />
       </button>
       <div className="home-window-actions" id="home-window-actions">
-        <button ref={particleToggle} type="button" className="home-particle-toggle" aria-label="Pause particle animation" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path className="home-particle-pause" d="M9 5v14m6-14v14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            <path className="home-particle-play" d="m8 5 11 7-11 7z" fill="currentColor" />
-          </svg>
-        </button>
         <button type="button" aria-label="Toggle Theme" title={theme === 'dark' ? 'Light appearance' : 'Dark appearance'} onClick={onToggleTheme}>
           <HomeIcon name={theme === 'dark' ? 'sun' : 'moon'} />
         </button>
@@ -98,19 +88,16 @@ export function HomeScreen({
   const space = useRef<HTMLDivElement>(null);
   const starfield = useRef<HTMLCanvasElement>(null);
   const mark = useRef<HTMLDivElement>(null);
-  const particleToggle = useRef<HTMLButtonElement>(null);
   const template = presentationTemplates.find(item => item.id === templateId);
 
   useEffect(() => {
-    if (!space.current || !starfield.current || !mark.current || !particleToggle.current) return;
+    if (!space.current || !starfield.current || !mark.current) return;
     return startAuthParticles({
       layout: space.current,
       canvas: starfield.current,
       artwork: mark.current,
-      toggle: particleToggle.current,
       space: true,
       compactScene: true,
-      focusFallback: () => promptInput.current?.focus({ preventScroll: true }),
     });
   }, []);
 
@@ -138,7 +125,7 @@ export function HomeScreen({
         <div className="home-particle-mark" ref={mark}><span>✦</span></div>
       </div>
       <HomeDock avatarUrl={avatarUrl} onOpen={openPanel} />
-      <WindowControls theme={theme} onToggleTheme={onToggleTheme} particleToggle={particleToggle} />
+      <WindowControls theme={theme} onToggleTheme={onToggleTheme} />
       <div className="home-stage">
         <header className="home-welcome">
           <div className="home-welcome-copy">
