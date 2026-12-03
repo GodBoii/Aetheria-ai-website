@@ -834,10 +834,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     }), true);
     const toolbar = history.locator('.history-reader-actions');
     assert.deepEqual(await toolbar.getByRole('button').allTextContents(), ['', '', '']);
-    const plainControls = history.locator('.history-reader-header .history-back, .reasoning-disclosure summary');
-    assert.equal(await plainControls.evaluateAll(controls =>
-        controls.length > 1 && controls.every(control => getComputedStyle(control).backdropFilter === 'none')), true);
-    await capture(page, 'history-glass-desktop');
+    await capture(page, 'history-reader-desktop');
     const rename = toolbar.getByRole('button', { name: 'Rename' });
     await rename.press('Enter');
     const renameDialog = page.getByRole('dialog', { name: 'Rename chat' });
@@ -872,7 +869,6 @@ test('saved chats show selected tool previews and can continue from the reply pi
         assert.match(entries[2], /Deep reasoning.*Reviewing search results\./);
         await journal.locator('[data-tool-icon="search"]').waitFor();
         await journal.getByText('web search', { exact: true }).click();
-        assert.equal(await journal.locator('.reasoning-tool summary').evaluate(node => getComputedStyle(node).backdropFilter), 'none');
         const preview = journal.getByRole('region', { name: 'web search preview' });
         await preview.getByRole('link', { name: 'https://example.test/posts' }).waitFor();
         assert.equal(await preview.getByRole('link').count(), 1);
@@ -891,7 +887,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     assert.deepEqual(await savedActions.getByRole('button').allTextContents(), ['', '', '']);
     assert.equal(await savedActions.getByRole('button').evaluateAll(buttons => buttons.every(button => {
         const style = getComputedStyle(button);
-        return style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '1px';
+        return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '0px';
     })), true);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await savedActions.getByRole('button', { name: 'Copy response' }).click();
@@ -950,7 +946,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await capture(page, 'history-reply');
     await page.setViewportSize({ width: 390, height: 760 });
     assert.equal(await history.locator('.history-reader-body').evaluate(node => node.scrollWidth <= node.clientWidth), true);
-    await capture(page, 'history-glass-mobile');
+    await capture(page, 'history-reader-mobile');
     await history.locator('.reasoning-disclosure').first().scrollIntoViewIfNeeded();
     await capture(page, 'history-reasoning-mobile');
     await draft.fill('How did those posts perform?');
