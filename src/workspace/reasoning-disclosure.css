@@ -95,3 +95,9 @@
 .reasoning-tool-icon, .reasoning-tool-status { color: var(--reasoning-muted); }
 .reasoning-tool-status { margin-inline-start: auto; text-transform: capitalize; }
 .reasoning-tool > .reasoning-text { margin: 0 10px 8px; padding-inline-start: 10px; border-inline-start: 1px solid var(--reasoning-line); }
+.reasoning-preview > :where(p, ul) { margin-block: 0 6px; }
+.reasoning-preview img { display: block; max-width: 100%; max-height: 220px; object-fit: contain; }
+.reasoning-preview-table { overflow: auto; margin-block: 6px; }
+.reasoning-preview-table table { border-collapse: collapse; }
+.reasoning-preview-table :is(th, td) { padding: 4px 8px; border: 1px solid var(--reasoning-line); text-align: start; }
+.reasoning-preview .reasoning-preview-links { padding-inline-start: 1.4em; list-style: disc; }
