@@ -89,9 +89,17 @@
 }
 
 .home-computer-download strong { font-weight: 600; }
-.home-computer-download svg { flex: none; width: 17px; height: 17px; color: #dceafb; }
-.home-computer-download:hover svg,
-.home-computer-download:focus-visible svg { color: #fff; }
+.home-computer-download-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #dceafb;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.home-computer-download-label svg { flex: none; width: 17px; height: 17px; }
+.home-computer-download:is(:hover, :focus-visible) .home-computer-download-label { color: #fff; }
 .home-computer-card .home-computer-download:focus-visible {
   outline: 2px solid #f3f7ff;
   outline-offset: -4px;
@@ -106,6 +114,7 @@
 @media (forced-colors: active) {
   .home-computer-wave { border-color: CanvasText; }
   .home-computer-download { background: Canvas; color: LinkText; }
-  .home-computer-download svg { color: LinkText; }
+  .home-computer-download-label,
+  .home-computer-download:is(:hover, :focus-visible) .home-computer-download-label { color: LinkText; }
   .home-computer-card .home-computer-download:focus-visible { outline-color: Highlight; }
 }
