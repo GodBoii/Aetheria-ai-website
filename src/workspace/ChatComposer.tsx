@@ -229,12 +229,14 @@ export function ChatComposer({
     <form className="home-composer chat-composer" data-surface={surface}
       aria-label={surface === 'home' ? 'New conversation' : 'Conversation composer'} data-theme={theme} data-mode={mode}
       data-attachments={files.length > 0} data-drag-over={draggingFiles}
+      data-motion-paused={!active || motionPaused || undefined}
       data-mic-phase={voiceStatus?.phase} aria-busy={pending || stage === 'stopping'} onSubmit={event => { void send(event); }}
     >
-      <BorderBeam className="composer-border-beam" aria-hidden="true" size="md" theme={theme}
-        colorVariant={mode === 'plan' ? 'ocean' : 'colorful'} strength={mode === 'standard' ? .7 : .9}
-        duration={ultra ? 3 : 5} glowSize={.8} borderRadius={16}
-        active={active && !motionPaused && !voiceStatus}>{null}</BorderBeam>
+      {mode === 'standard' && (
+        <BorderBeam className="composer-border-beam" aria-hidden="true" size="md" theme={theme}
+          colorVariant="colorful" strength={.7} duration={5} glowSize={.8} borderRadius={16}
+          active={active && !motionPaused && !voiceStatus}>{null}</BorderBeam>
+      )}
       {draggingFiles && <div className="composer-drop-overlay" role="status"><HomeIcon name="attach" /><strong>Drop files to attach</strong></div>}
       <ComposerAttachments files={files} theme={theme} onRemove={file => {
         setFiles(current => current.filter(item => item !== file));
