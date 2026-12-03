@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { HomeComposer } from './HomeComposer';
+import { HomeDock } from './HomeDock';
 import { HomeIcon } from './HomeIcon';
 import { HomeShortcuts } from './HomeShortcuts';
 import './home.css';
@@ -78,7 +79,6 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const [prompt, setPrompt] = useState('');
   const [templateId, setTemplateId] = useState<string>();
-  const [invalidAvatar, setInvalidAvatar] = useState<string>();
   const promptInput = useRef<HTMLTextAreaElement>(null);
 
   function openPanel(panel: WorkspacePanel) {
@@ -100,23 +100,16 @@ export function HomeScreen({
 
   return (
     <main className="aetheria-home" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria home">
-      <nav className="home-dock" aria-label="Workspace shortcuts">
-        <button className="home-icon-button" type="button" aria-label="Profile" data-label="Profile" onClick={() => openPanel('profile')}>
-          {avatarUrl && avatarUrl !== invalidAvatar
-            ? <img src={avatarUrl} alt="" width="20" height="20" onError={() => setInvalidAvatar(avatarUrl)} />
-            : <HomeIcon name="settings" />}
-        </button>
-        <button className="home-icon-button" type="button" aria-label="Tasks" data-label="Tasks" onClick={() => openPanel('tasks')}><HomeIcon name="tasks" /></button>
-        <button className="home-icon-button" type="button" aria-label="Coder Workspace" data-label="Coder Workspace" onClick={() => openPanel('coder')}><HomeIcon name="code" /></button>
-        <button className="home-icon-button" type="button" aria-label="Computer Workspace, available in the desktop app" data-label="Computer Workspace · Desktop app" aria-disabled="true"><HomeIcon name="computer" /></button>
-      </nav>
+      <HomeDock avatarUrl={avatarUrl} onOpen={openPanel} />
       <WindowControls theme={theme} onToggleTheme={onToggleTheme} />
       <div className="home-stage">
         <header className="home-welcome">
-          <h1>Hello {greeting}</h1>
-          <p>What can I do for you?</p>
+          <div className="home-welcome-copy">
+            <h1>Hello {greeting}</h1>
+            <p>What can I do for you?</p>
+          </div>
         </header>
-        <HomeComposer prompt={prompt} setPrompt={setPrompt} promptInput={promptInput} templateId={templateId} onSelectTemplate={selectTemplate} onOpenWorkspace={onOpenWorkspace} />
+        <HomeComposer prompt={prompt} setPrompt={setPrompt} promptInput={promptInput} templateId={templateId} theme={theme} onSelectTemplate={selectTemplate} onOpenWorkspace={onOpenWorkspace} />
         <HomeShortcuts goals={goals} start={start} templateId={templateId} onSelectTemplate={selectTemplate} onPrefill={prefillPrompt} onOpenWorkspace={onOpenWorkspace} recentSessions={recentSessions} recentTasks={recentTasks} />
       </div>
     </main>
