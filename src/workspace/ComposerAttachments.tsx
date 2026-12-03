@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } fr
 import { HomeIcon } from '../home/HomeIcon';
 import { attachmentIcons } from '../home/solid-icons';
 import { attachmentInfo, fileKey } from './attachment-files';
+import { PreviewViewer } from './PreviewViewer';
 import { OutputPreview, previewLanguage, type PreviewKind } from './OutputPreview';
 import './composer-attachments.css';
 
@@ -84,18 +85,19 @@ function PreviewBody({ file, url, sourcePreview }: { file: File; url?: string; s
   const { kind, type } = attachmentInfo(file);
   const extension = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? '';
   if (extension === 'docx' || extension === 'xlsx' || extension === 'pptx') {
-    return <Suspense fallback={<p role="status">Opening document…</p>}><OfficeAttachmentPreview file={file} kind={extension} /></Suspense>;
+    return <PreviewViewer title={file.name}><Suspense fallback={<p role="status">Opening document…</p>}><OfficeAttachmentPreview file={file} kind={extension} /></Suspense></PreviewViewer>;
   }
   const sourceKind = previewLanguage(extension) ?? previewLanguage(type.split('/')[1] ?? '');
   const preview = sourceKind === 'html' && !sourcePreview ? undefined : sourceKind;
-  if (kind === 'text' || preview) return <TextPreview file={file} preview={preview} />;
-  if (kind === 'pdf') return <Suspense fallback={<p role="status">Opening PDF…</p>}><PdfAttachmentPreview file={file} /></Suspense>;
+  if (preview) return <TextPreview file={file} preview={preview} />;
+  if (kind === 'text') return <PreviewViewer title={file.name}><TextPreview file={file} /></PreviewViewer>;
+  if (kind === 'pdf') return <PreviewViewer title={file.name} panByDefault><Suspense fallback={<p role="status">Opening PDF…</p>}><PdfAttachmentPreview file={file} /></Suspense></PreviewViewer>;
   if (kind === 'binary') return <p>Download this file to open it.</p>;
   if (failed) return <p role="alert">This browser couldn’t display the file. You can download it below.</p>;
   if (!url) return <p role="status">Opening preview…</p>;
-  if (kind === 'image') return <img src={url} alt={file.name} onError={() => setFailed(true)} />;
-  if (kind === 'audio') return <audio src={url} controls onError={() => setFailed(true)} />;
-  return <video src={url} controls playsInline onError={() => setFailed(true)} />;
+  if (kind === 'image') return <PreviewViewer title={file.name} panByDefault><img src={url} alt={file.name} onError={() => setFailed(true)} /></PreviewViewer>;
+  if (kind === 'audio') return <PreviewViewer title={file.name}><audio src={url} controls onError={() => setFailed(true)} /></PreviewViewer>;
+  return <PreviewViewer title={file.name}><video src={url} controls playsInline onError={() => setFailed(true)} /></PreviewViewer>;
 }
 
 export function AttachmentPreview({ file, theme, onClose, sourcePreview }: { file: File; theme: 'dark' | 'light'; onClose: () => void; sourcePreview?: boolean }) {
