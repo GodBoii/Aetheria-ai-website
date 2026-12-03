@@ -43,7 +43,6 @@ type Conversation = {
   project?: DeploymentProject;
   prompt?: TurnRequest;
   files?: File[];
-  voice?: 'dictation' | 'smart';
   selected: readonly SelectedChat[];
 };
 const themeKey = 'theme-preference';
@@ -182,8 +181,6 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     else if (request.kind === 'panel' && request.panel === 'tasks') setOverlay({ kind: 'tasks' });
     else if (request.kind === 'panel' && request.panel === 'coder') setOverlay({ kind: 'coder' });
     else if (request.kind === 'panel' && request.panel === 'tools') setOverlay({ kind: 'tools' });
-    else if (request.kind === 'panel' && request.panel === 'voice') openConversation({ voice: 'dictation' });
-    else if (request.kind === 'panel' && request.panel === 'smart-voice') openConversation({ voice: 'smart' });
   }
 
   function closeOverlay() {
@@ -209,6 +206,8 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     <>
       <div hidden={conversationVisible} inert={overlay !== null}>
         <HomeScreen
+          request={request}
+          composerActive={!conversationVisible && overlay === null}
           displayName={name}
           avatarUrl={avatarUrl}
           goals={preferences.goals}
@@ -224,9 +223,10 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       {conversations.map(conversation => (
         <Suspense key={conversation.key} fallback={visibleChat === conversation.key
           ? <div className="app-overlay-status" role="status">Opening conversation…</div> : null}>
-          <ConversationWindow visible={visibleChat === conversation.key} request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
+          <ConversationWindow visible={visibleChat === conversation.key} composerActive={visibleChat === conversation.key && overlay === null}
+            request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
             id={conversation.id} restore={conversation.restore} coder={conversation.coder} project={conversation.project}
-            initialPrompt={conversation.prompt} initialVoice={conversation.voice} initialFiles={conversation.files} tools={tools}
+            initialPrompt={conversation.prompt} initialFiles={conversation.files} tools={tools}
             selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
             onOpenAccount={() => openWorkspace({ kind: 'panel', panel: 'profile' })}
             onOpenHistory={() => openWorkspace({ kind: 'panel', panel: 'history' })}
