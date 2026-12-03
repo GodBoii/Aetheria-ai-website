@@ -4,7 +4,7 @@ export const deviceDefaults = {
   nativeNotifications: true,
   autoCheckUpdates: true,
   followSystemTheme: false,
-  animatedIcons: false,
+  animatedIcons: true,
   runCompleteNotifications: true,
 }
 
