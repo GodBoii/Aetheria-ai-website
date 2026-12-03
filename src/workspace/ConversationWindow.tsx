@@ -5,11 +5,13 @@ import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
 import { ComposerAttachments } from './ComposerAttachments';
-import { useConversation, type AgentQuestions, type SelectedChat, type TurnRequest } from './useConversation';
+import { useConversation, type Turn, type AgentQuestions, type SelectedChat, type TurnRequest } from './useConversation';
 import { MessageMarkdown } from './MessageMarkdown';
 import { PresentationCard } from './PresentationCard';
 import type { ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
+import { ThinkingOrb } from 'thinking-orbs';
+import { ArtifactCard } from './ArtifactCard';
 import './conversation.css';
 
 interface Props {
@@ -31,7 +33,6 @@ interface Props {
   onOpenAccount: () => void;
   onOpenHistory: () => void;
   onOpenTasks: () => void;
-  onOpenTools: () => void;
   onOpenCoder: (conversationId: string) => void;
   onHome: () => void;
 }
@@ -128,13 +129,14 @@ function QuestionForm({ value, onSubmit, onStop }: {
 
 export function ConversationWindow({
   request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, coder = false, project, initialPrompt, initialFiles,
-  tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenTools, onOpenCoder, onHome,
+  tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenCoder, onHome,
 }: Props) {
   const [draft, setDraft] = useState('');
   const [failedFiles, setFailedFiles] = useState<File[]>();
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
+  const [sharedTurn, setSharedTurn] = useState<Turn>();
   const [clipboardStatus, setClipboardStatus] = useState('');
   const [exporting, setExporting] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
@@ -186,7 +188,7 @@ export function ConversationWindow({
       <HomeDock avatarUrl={avatarUrl} onOpen={panel => dockActions[panel]()} />
       <header className="conversation-topbar">
         <button type="button" onClick={goHome}><HomeIcon name="left" /> Home</button>
-        <h1>{run.title || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
+        <h1>{run.title || run.turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
         <div><button type="button" aria-label="Conversation content" title="Conversation content" onClick={() => setShowContent(true)}><HomeIcon name="archive" /></button>
           <button type="button" aria-label="Export conversation PDF" title="Export conversation as PDF" disabled={!run.turns.length || exporting}
             onClick={() => void exportPdf()}><HomeIcon name="presentation" /></button>
@@ -206,7 +208,8 @@ export function ConversationWindow({
                 <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
               <div className="conversation-response">
-                {turn.activity && <details><summary>Agent activity</summary><pre>{turn.activity}</pre></details>}
+                {turn.reasoning && <details className="conversation-reasoning"><summary><ThinkingOrb state="solving" size={64} theme={theme} paused={turn !== lastTurn || run.state === 'ready'} />Reasoning</summary><pre>{turn.reasoning}</pre></details>}
+                {turn.activity && <details className="conversation-activity"><summary>Agent activity</summary><pre>{turn.activity}</pre></details>}
                 {turn.answer && <div className="conversation-markdown"><MessageMarkdown text={turn.answer} complete={turn !== lastTurn || run.state === 'ready'} /></div>}
                 {turn.media.map(({ title, src }, index) => (
                   <button className="conversation-media" key={`${title}-${index}`} type="button" onClick={() => setSelectedImage({ src, title })}>
@@ -214,19 +217,21 @@ export function ConversationWindow({
                     <span>Open {title.toLowerCase()}</span>
                   </button>
                 ))}
+                {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                 {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
                 {turn.error && <p className="conversation-error" role="alert">{turn.error}</p>}
                 {turn.answer && (turn !== lastTurn || run.state === 'ready') && (
-                  <button type="button" aria-label="Copy response" className="conversation-copy" onClick={() => {
+                  <details className="response-actions"><summary aria-label="Response actions">•••</summary><div><button type="button" aria-label="Copy response" className="conversation-copy" onClick={() => {
                     void navigator.clipboard.writeText(turn.answer).then(() => setClipboardStatus('Response copied.'),
                       () => setClipboardStatus('Could not copy the response.'));
                   }}><HomeIcon name="archive" /> Copy</button>
+                    <button type="button" onClick={() => setSharedTurn(turn)}>Share response</button></div></details>
                 )}
               </div>
             </section>
           ))}
           {run.state !== 'ready' && !run.questions && !run.plan && (
-            <p role="status" className="conversation-thinking"><span />{run.state === 'stopping' ? 'Stopping response…' : 'Aetheria is working…'}</p>
+            <p role="status" className="conversation-thinking"><ThinkingOrb state="working" size={20} theme={theme} />{run.state === 'stopping' ? 'Stopping response…' : 'Aetheria is working…'}</p>
           )}
           {run.questions && <QuestionForm key={run.questions.requestId} value={run.questions}
             onSubmit={answers => run.questions ? run.submitAnswers(run.questions, answers) : Promise.resolve()}
@@ -251,14 +256,35 @@ export function ConversationWindow({
       <footer className="conversation-composer-slot">
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Chat disconnected. Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage} theme={theme} draft={draft} onDraftChange={setDraft} stage={run.state}
+        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage && !sharedTurn} theme={theme} draft={draft} onDraftChange={setDraft} stage={run.state}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async input => { setLocalError(''); await run.send(input); }}
           onStop={() => void run.stop()} onNewChat={goHome} onOpenHistory={onOpenHistory}
-          onOpenTools={onOpenTools} onOpenContent={() => setShowContent(true)} />
+          onOpenContent={() => setShowContent(true)} />
       </footer>
+      {sharedTurn && <SecondaryDialog title="Share response" onClose={() => setSharedTurn(undefined)}>
+        <div className="share-response-options">
+          <button type="button" onClick={async () => {
+            try { await navigator.clipboard.writeText(sharedTurn.answer); setClipboardStatus('Response copied.'); setSharedTurn(undefined); }
+            catch { setClipboardStatus('Could not copy the response.'); }
+          }}>Copy to clipboard</button>
+          {(['txt', 'md'] as const).map(ext => <button key={ext} type="button" onClick={() => {
+            const link = document.createElement('a');
+            const url = URL.createObjectURL(new Blob([sharedTurn.answer], { type: ext === 'md' ? 'text/markdown' : 'text/plain' }));
+            link.href = url;
+            link.download = 'Aetheria-response.' + ext;
+            link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }}>{ext === 'md' ? 'Save as Markdown' : 'Save as text file'}</button>)}
+          <button type="button" onClick={async () => {
+            try { const { exportConversation } = await import('./export-conversation'); await exportConversation(run.title, [{ ...sharedTurn, prompt: '', files: [] }]); }
+            catch { setClipboardStatus('Could not export this response.'); }
+          }}>Export as PDF</button>
+          <p role="status">{clipboardStatus}</p>
+        </div>
+      </SecondaryDialog>}
       {showContent && <Attachments request={request} id={run.conversationId} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
         <img className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
