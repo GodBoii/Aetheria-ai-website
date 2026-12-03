@@ -459,11 +459,11 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     const home = page.getByRole('main', { name: 'Aetheria home' });
     const trigger = home.getByRole('button', { name: 'Computer Workspace' });
     const card = home.locator('.home-computer-card');
-    const download = card.getByRole('link', { name: 'Get the desktop app' });
+    const download = card.getByRole('link', { name: 'Computer Workspace desktop download' });
     assert.equal(await download.count(), 0);
     await trigger.hover();
     await page.waitForFunction(() => document.querySelector('.home-computer-card')?.dataset.open === 'true');
-    await card.locator('time').waitFor();
+    await card.locator('.home-computer-artwork').waitFor();
     assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
     assert.equal(await download.getAttribute('href'), 'https://aetheriaai.online/download');
     const start = await trigger.boundingBox();
@@ -488,6 +488,13 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     await page.keyboard.press('Escape');
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
+    await page.context().route('https://aetheriaai.online/download', route => route.fulfill({ body: 'Desktop download' }));
+    await page.keyboard.press('Enter');
+    const opened = page.waitForEvent('popup');
+    await download.click();
+    const popup = await opened;
+    await popup.waitForURL('https://aetheriaai.online/download');
+    await popup.close();
     assert.deepEqual(errors, []);
 
     const touch = await fixture(t, { width: 320, height: 640, finished: true, hasTouch: true });
@@ -499,9 +506,9 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     const mobileTrigger = mobileHome.getByRole('button', { name: 'Computer Workspace' });
     const mobileCard = mobileHome.locator('.home-computer-card');
     await mobileTrigger.tap();
-    await mobileCard.getByRole('link', { name: 'Get the desktop app' }).waitFor();
+    await mobileCard.getByRole('link', { name: 'Computer Workspace desktop download' }).waitFor();
     assert.equal(await mobileTrigger.getAttribute('aria-expanded'), 'true');
-    await mobileCard.locator('time').waitFor();
+    await mobileCard.locator('.home-computer-artwork').waitFor();
     await touch.page.waitForFunction(() => {
         const layer = document.querySelector('.home-computer-card [data-dw-layer="revealed"]');
         return layer && getComputedStyle(layer).opacity === '1';
@@ -510,7 +517,7 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320);
     assert.equal(await mobileCard.locator('canvas').count(), 0);
     await capture(touch.page, 'computer-workspace-light-mobile');
-    await mobileHome.getByRole('heading', { name: 'Hello Robin' }).tap();
+    await touch.page.touchscreen.tap(315, 300);
     assert.equal(await mobileTrigger.getAttribute('aria-expanded'), 'false');
     assert.deepEqual(touch.errors, []);
 });
