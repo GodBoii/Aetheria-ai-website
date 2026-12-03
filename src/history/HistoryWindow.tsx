@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import type { ApiRequest } from '../account-api';
+import type { TurnRequest } from '../workspace/useConversation';
 import { historyDate, historyError, parseHistoryPage, type HistoryPage, type HistorySession } from './history-data';
 import { HistoryReader } from './HistoryReader';
 import './history.css';
@@ -9,7 +10,7 @@ interface HistoryWindowProps {
   theme: 'dark' | 'light';
   initialSessionId?: string;
   onClose: () => void;
-  onResume: (sessionId: string, coder: boolean) => void;
+  onResume: (sessionId: string, coder: boolean, prompt: TurnRequest) => void;
   onUseContext?: (sessions: readonly { id: string; title: string }[]) => void;
   onHistoryChanged?: () => void;
 }
