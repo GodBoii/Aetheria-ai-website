@@ -207,7 +207,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
 
   return (
     <>
-      <div hidden={conversationVisible}>
+      <div hidden={conversationVisible} inert={overlay !== null}>
         <HomeScreen
           displayName={name}
           avatarUrl={avatarUrl}
@@ -224,7 +224,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       {conversations.map(conversation => (
         <Suspense key={conversation.key} fallback={visibleChat === conversation.key
           ? <div className="app-overlay-status" role="status">Opening conversation…</div> : null}>
-          <ConversationWindow visible={visibleChat === conversation.key} request={request} theme={theme}
+          <ConversationWindow visible={visibleChat === conversation.key} request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
             id={conversation.id} restore={conversation.restore} coder={conversation.coder} project={conversation.project}
             initialPrompt={conversation.prompt} initialVoice={conversation.voice} initialFiles={conversation.files} tools={tools}
             selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
