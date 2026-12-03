@@ -51,8 +51,9 @@ const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => 
     const classes = code.properties.className;
     const language = Array.isArray(classes) ? classes.find(value => typeof value === 'string' && value.startsWith('language-')) : undefined;
     const name = typeof language === 'string' ? language.slice('language-'.length) : '';
-    const kind = previewLanguage(name);
     const source = code.children.flatMap(child => child.type === 'text' ? [child.value] : []).join('');
+    const svgMarkup = /^\s*(?:<\?xml[^?]*\?>\s*)?<svg(?:\s|>)/i.test(source);
+    const kind = previewLanguage(name) ?? (name === 'xml' && svgMarkup ? 'svg' : undefined);
     const artifactId = source.trim();
     if ((name === 'image' || name === 'video') && mediaId.test(artifactId)) {
       if (media.some(item => item.artifactId === artifactId && item.kind === name)) return null;
