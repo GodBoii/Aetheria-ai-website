@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../../account-api';
-import { backendUrl } from '../../../js/runtime-config.js';
+import { backendUrl } from '../../runtime-config';
 import { pluginGlyphs } from './brands/glyphs';
 import googleLogo from './brands/google.svg';
 import slackLogo from './brands/slack.svg';
