@@ -1,3 +1,5 @@
+import { readActivity, type ActivityEntry } from '../workspace/conversation-activity';
+
 export interface HistorySession {
   id: string;
   title: string;
@@ -12,17 +14,11 @@ export interface HistoryPage {
   nextCursor: string | null;
 }
 
-interface Activity {
-  id: string;
-  label: string;
-  text: string;
-}
-
 interface HistoryTurn {
   id: string;
   question: string;
   answer: string;
-  activity: Activity[];
+  activity: ActivityEntry[];
 }
 
 export interface HistoryTranscript {
@@ -103,51 +99,6 @@ export function historyDate(value: Date | null) {
   return value.toLocaleDateString();
 }
 
-function parseActivity(events: unknown): Activity[] {
-  if (!Array.isArray(events)) return [];
-
-  const reasoning = new Map<string, string>();
-  const tools = new Map<string, Activity>();
-  const pendingTools = new Map<string, string[]>();
-  for (const event of events) {
-    const row = record(event);
-    if (!row) continue;
-    const kind = text(row.event) || text(row.type);
-    const label = text(row.agent_name) || text(row.delegated_agent) || text(row.team_name) || 'Assistant';
-    const raw = typeof row.reasoning_content === 'string' ? row.reasoning_content
-      : kind === 'reasoning_step' && typeof row.step === 'string' ? row.step : '';
-    const chunk = raw.replace(/<\/?(?:reasoning|think)>/gi, '').replace(/\r\n?/g, '\n');
-    if (chunk.trim()) {
-      const previous = reasoning.get(label) ?? '';
-      if (chunk.startsWith(previous)) reasoning.set(label, chunk);
-      else if (!previous.endsWith(chunk)) reasoning.set(label, previous + chunk);
-    }
-
-    const tool = record(row.tool);
-    const toolName = text(tool?.tool_name);
-    if (toolName && /ToolCall(?:Started|Completed)$/.test(kind)) {
-      const reportedId = text(tool?.tool_call_id) || text(row.tool_call_id);
-      const fallbackId = `${toolName}-${tools.size}`;
-      const pending = pendingTools.get(toolName) ?? [];
-      const started = kind.endsWith('Started');
-      const id = reportedId || (started ? fallbackId : pending.shift() ?? fallbackId);
-      if (!reportedId) {
-        if (started) pending.push(id);
-        pendingTools.set(toolName, pending);
-      }
-      tools.set(id, {
-        id: `tool-${id}`,
-        label: toolName.replaceAll('_', ' '),
-        text: typeof tool?.result === 'string' ? tool.result : '',
-      });
-    }
-  }
-  return [
-    ...Array.from(reasoning, ([label, value]) => ({ id: `reasoning-${label}`, label, text: value })),
-    ...tools.values(),
-  ];
-}
-
 export function parseHistoryTranscript(value: unknown): HistoryTranscript {
   const payload = record(value);
   const runs = payload?.runs ?? record(payload?.memory)?.runs ?? [];
@@ -160,7 +111,8 @@ export function parseHistoryTranscript(value: unknown): HistoryTranscript {
     const positionOfMessage = raw.lastIndexOf(marker);
     const question = positionOfMessage < 0 ? raw : raw.slice(positionOfMessage + marker.length).trim();
     const answer = markdown(run.content) || markdown(run.assistant_response);
-    const activity = parseActivity(run.events);
+    const recorded = readActivity(record(run.metadata)?.activity_events);
+    const activity = recorded.length ? recorded : readActivity(run.events);
     if (!question && !answer && activity.length === 0) return [];
     return [{ id: text(run.run_id) || `turn-${position}`, question, answer, activity }];
   });
