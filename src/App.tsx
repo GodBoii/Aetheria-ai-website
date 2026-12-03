@@ -79,7 +79,7 @@ function Account({ user }: { user: User }) {
   return (
     <Suspense fallback={<AppLoading label="Checking your workspace…" />}>
       {preferences ? (
-        <SignedInHome user={user} name={name} preferences={preferences} request={request} />
+        <SignedInHome user={user} name={name} preferences={preferences} onPreferencesSaved={setPreferences} request={request} />
       ) : (
         <OnboardingScreen
           request={request}
