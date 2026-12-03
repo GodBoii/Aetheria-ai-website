@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { PreviewViewer } from './PreviewViewer';
 import { StructuredPreview, type StructuredKind } from './StructuredPreview';
 import './output-preview.css';
 
@@ -97,10 +98,10 @@ export function OutputPreview({ kind, source, title = previewTitle[kind] }: { ki
   const tooLarge = source.length > (kind === 'mermaid' ? diagramLimit : markupLimit);
 
   return <div className="output-preview">
-    <div className="output-preview-switch" role="group" aria-label={`${title} display`}>
+    <PreviewViewer title={title} panByDefault={kind === 'mermaid' || kind === 'svg'} allowPan={mode === 'preview'} toolbar={<div className="output-preview-switch" role="group" aria-label={`${title} display`}>
       <button type="button" aria-pressed={mode === 'preview'} aria-controls={contentId} onClick={() => setMode('preview')}>Preview</button>
       <button type="button" aria-pressed={mode === 'code'} aria-controls={contentId} onClick={() => setMode('code')}>Code</button>
-    </div>
+    </div>}>
     <div id={contentId} className="output-preview-body">
       {mode === 'code' ? <pre tabIndex={0}><code className={`language-${kind}`}>{source}</code></pre>
         : tooLarge ? <p role="status">This source is too large to preview. Open Code to view it.</p>
@@ -109,5 +110,6 @@ export function OutputPreview({ kind, source, title = previewTitle[kind] }: { ki
         : kind === 'svg' ? <SvgImage source={source} title={title} />
         : <StructuredPreview kind={kind} source={source} title={title} />}
     </div>
+    </PreviewViewer>
   </div>;
 }
