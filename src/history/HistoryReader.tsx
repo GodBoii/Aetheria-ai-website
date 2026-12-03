@@ -31,7 +31,7 @@ interface HistoryReaderProps {
   onDelete: (sessionId: string, title: string) => void;
 }
 
-function HistoryContent({ sessionId, request, onClose }: { sessionId: string; request: ApiRequest; onClose: () => void }) {
+function HistoryContent({ sessionId, request, theme, onClose }: { sessionId: string; request: ApiRequest; theme: 'dark' | 'light'; onClose: () => void }) {
   const [content, setContent] = useState<LoadState<HistoryFile[]>>({ kind: 'loading' });
   const [retry, setRetry] = useState(0);
   const close = useRef<HTMLButtonElement>(null);
@@ -77,10 +77,13 @@ function HistoryContent({ sessionId, request, onClose }: { sessionId: string; re
         <ul>
           {content.value.map(file => (
             <li key={file.id}>
-              <strong>{file.name}</strong>
-              {file.links.length > 0
-                ? file.links.map(link => <a key={link.label} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>)
-                : <small>No preview available</small>}
+              {file.artifactId
+                ? <ArtifactCard file={{ id: file.artifactId, name: file.name }} request={request} theme={theme} />
+                : <><strong>{file.name}</strong>
+                  {file.links.length > 0
+                    ? file.links.map(link => <a key={link.label} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>)
+                    : <small>No preview available</small>}
+                </>}
             </li>
           ))}
         </ul>
@@ -233,7 +236,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
             return run.send(input);
           }} />
       </>}
-      {showContent && <HistoryContent sessionId={sessionId} request={request} onClose={() => {
+      {showContent && <HistoryContent sessionId={sessionId} request={request} theme={theme} onClose={() => {
         setShowContent(false);
         requestAnimationFrame(() => content.current?.focus());
       }} />}
