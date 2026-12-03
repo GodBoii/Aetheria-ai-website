@@ -54,6 +54,58 @@ export type HomeIconName = keyof typeof paths | keyof typeof desktopSolidIcons |
 const solidIcons: Partial<Record<HomeIconName, { viewBox: string; path: string }>> = desktopSolidIcons;
 
 const animatedParts: Partial<Record<keyof typeof paths, ReactNode>> = {
+  user: <>
+    <circle data-icon-motion="swell" cx="12" cy="12" r="10"/>
+    <circle data-icon-motion="up" cx="12" cy="10" r="3"/>
+    <path data-icon-motion="press" d="M7 20.66V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.66"/>
+  </>,
+  sliders: <>
+    <path d="M3 5h18M3 12h18M3 19h18"/>
+    <path data-icon-motion="right" d="M8 2.5v5"/>
+    <path data-icon-motion="left" data-icon-beat="1" d="M16 9.5v5"/>
+    <path data-icon-motion="right" data-icon-beat="2" d="M9 16.5v5"/>
+  </>,
+  plug: <>
+    <path data-icon-motion="draw" pathLength="1" d="M12 22v-5"/>
+    <path data-icon-motion="up" d="M9 8V2"/>
+    <path data-icon-motion="up" data-icon-beat="1" d="M15 8V2"/>
+    <path data-icon-motion="down" d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>
+  </>,
+  rocket: <>
+    <path data-icon-motion="flick" d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" style={{ transformOrigin: "5px 19px" }}/>
+    <g data-icon-motion="lift"><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>
+    <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/>
+    <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></g>
+  </>,
+  archive: <>
+    <rect data-icon-motion="hinge" width="20" height="5" x="2" y="3" rx="1" style={{ transformOrigin: "3px 8px" }}/>
+    <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/>
+    <path data-icon-motion="draw" data-icon-beat="1" pathLength="1" d="M10 12h4"/>
+  </>,
+  chip: <>
+    <rect width="16" height="16" x="4" y="4" rx="2"/>
+    <rect data-icon-motion="pulse" width="6" height="6" x="9" y="9" rx="1"/>
+    <g data-icon-motion="dim"><path d="M9 2v2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M15 20v2"/></g>
+    <g data-icon-motion="dim" data-icon-beat="2"><path d="M15 2v2"/><path d="M2 15h2"/><path d="M20 9h2"/><path d="M9 20v2"/></g>
+  </>,
+  info: <>
+    <circle data-icon-motion="swell" cx="12" cy="12" r="10"/>
+    <path data-icon-motion="draw" data-icon-beat="1" pathLength="1" d="M12 16v-4"/>
+    <path data-icon-motion="drop" d="M12 8h.01" style={{ transformOrigin: "12px 8px" }}/>
+  </>,
+  keyboard: <>
+    <rect width="20" height="16" x="2" y="4" rx="2"/>
+    <g data-icon-motion="press"><path d="M6 8h.01"/><path d="M12 12h.01"/><path d="M18 8h.01"/></g>
+    <g data-icon-motion="press" data-icon-beat="1"><path d="M10 8h.01"/><path d="M16 12h.01"/><path d="M8 12h.01"/></g>
+    <g data-icon-motion="press" data-icon-beat="2"><path d="M14 8h.01"/></g>
+    <path data-icon-motion="draw" data-icon-beat="3" pathLength="1" d="M7 16h10"/>
+  </>,
+  refresh: <>
+    <g data-icon-motion="spin"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+    <path d="M21 3v5h-5"/>
+    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+    <path d="M8 16H3v5"/></g>
+  </>,
   settings: <>
     <path data-icon-motion="spin" d={paths.settings} />
     <circle data-icon-motion="pulse" cx="12" cy="12" r="3" />
