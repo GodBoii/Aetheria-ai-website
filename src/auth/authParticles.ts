@@ -70,7 +70,7 @@ interface ParticleOptions {
   layout: HTMLElement;
   canvas: HTMLCanvasElement;
   artwork: HTMLElement;
-  toggle: HTMLButtonElement;
+  toggle?: HTMLButtonElement;
   space?: boolean;
   compactScene?: boolean;
   focusFallback?: () => void;
@@ -100,7 +100,7 @@ export function startAuthParticles({
   const markSparks = space ? SPACE_MARK_PALETTE.map((color) => makeSprite(color, true)) : sparks;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const compact = window.matchMedia('(max-width: 720px)');
-  const starSpeed = space ? 0.18 : 1;
+  const starSpeed = compactScene ? 0.34 : space ? 0.18 : 1;
   const backdropOpacity = compactScene ? 0.66 : space ? 0.76 : 1;
   const compactMarkSize = compactScene ? 0.73 : 0.58;
   const listeners = new AbortController();
@@ -211,13 +211,15 @@ export function startAuthParticles({
   function syncMotion() {
     cancelAnimationFrame(frame);
     lastPaint = null;
-    const hideToggle = reducedMotion.matches || contextLost;
-    if (hideToggle && document.activeElement === toggle) focusFallback?.();
-    toggle.hidden = hideToggle;
-    if (scene && !paused && !hideToggle && !document.hidden) frame = requestAnimationFrame(animate);
+    const motionDisabled = reducedMotion.matches || contextLost;
+    if (toggle) {
+      if (motionDisabled && document.activeElement === toggle) focusFallback?.();
+      toggle.hidden = motionDisabled;
+    }
+    if (scene && !paused && !motionDisabled && !document.hidden) frame = requestAnimationFrame(animate);
   }
 
-  toggle.addEventListener('click', () => {
+  toggle?.addEventListener('click', () => {
     paused = !paused;
     toggle.toggleAttribute('data-paused', paused);
     toggle.setAttribute('aria-label', paused ? 'Resume particle animation' : 'Pause particle animation');
@@ -247,8 +249,10 @@ export function startAuthParticles({
     observer.disconnect();
     listeners.abort();
     delete layout.dataset.particles;
-    toggle.hidden = true;
-    toggle.removeAttribute('data-paused');
-    toggle.setAttribute('aria-label', 'Pause particle animation');
+    if (toggle) {
+      toggle.hidden = true;
+      toggle.removeAttribute('data-paused');
+      toggle.setAttribute('aria-label', 'Pause particle animation');
+    }
   };
 }
