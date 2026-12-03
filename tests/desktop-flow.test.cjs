@@ -44,7 +44,8 @@ after(async () => {
     await server?.close();
 });
 
-async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', reportGate = Promise.resolve() } = {}) {
+async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce',
+    reportGate = Promise.resolve(), historyStream } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion });
     t.after(() => context.close());
     const page = await context.newPage();
@@ -67,10 +68,22 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             const body = typeof data === 'string' ? JSON.parse(data) : data;
             if (!body) return;
             calls.push({ type: 'socket', event, body });
+            if (event === 'join_conversation' && body.conversationId === 'saved-chat') {
+                emit('run_catchup', { conversationId: 'saved-chat', messageId: 'old-wire-message', content: 'Saved answer' });
+            }
             if (event === 'plan_request') {
                 emit('plan_response', { success: true, requestId: body.requestId, messageId: body.messageId, done: true, plan: 'Draft plan' });
             }
             if (event === 'send_message' && body.type !== 'terminate_session') {
+                if (body.conversationId === 'saved-chat' && historyStream) {
+                    await historyStream.reasoning;
+                    emit('reasoning_step', { id: body.id, step: 'Comparing the saved posts.' });
+                    emit('response', { id: body.id, content: 'The posts ', streaming: true });
+                    await historyStream.finish;
+                    emit('response', { id: body.id, content: 'performed well.', streaming: true });
+                    emit('response', { id: body.id, done: true });
+                    return;
+                }
                 if (body.message.startsWith('Inspect the report')) {
                     emit('conversation_title', { conversationId: body.conversationId, title: 'Report inspection' });
                     await reportGate;
@@ -704,7 +717,10 @@ test('returning accounts send an attachment, review a plan and open saved chats 
 });
 
 test('saved chats show selected tool previews and can continue from the reply pill', async t => {
-    const { page, errors, calls } = await fixture(t, { finished: true });
+    const reasoning = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    t.after(() => { reasoning.resolve(); finish.resolve(); });
+    const { page, errors, calls } = await fixture(t, { finished: true, historyStream: { reasoning: reasoning.promise, finish: finish.promise } });
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('button', { name: 'Past Chats', exact: true }).click();
@@ -768,15 +784,31 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await (await fileChooser).setFiles({ name: 'posts.txt', mimeType: 'text/plain', buffer: Buffer.from('post notes') });
     await pill.getByText('posts.txt', { exact: true }).waitFor();
     await draft.press('Enter');
-    const resumed = page.getByRole('main', { name: 'Aetheria conversation' });
-    await resumed.getByText('Saved answer', { exact: true }).waitFor();
-    await resumed.getByText('Fixture answer.', { exact: true }).waitFor();
+    const newTurn = history.locator('.history-turn').filter({ hasText: 'How did those posts perform?' });
+    await newTurn.getByText('Thinking…', { exact: true }).waitFor();
+    const orb = await newTurn.locator('canvas').elementHandle();
+    assert.equal(await history.getByText('Saved answer', { exact: true }).count(), 1);
+    assert.equal(await page.getByRole('main', { name: 'Aetheria conversation' }).count(), 0);
+    await pill.getByRole('button', { name: 'Stop response' }).waitFor();
+    reasoning.resolve();
+    await newTurn.getByText('The posts', { exact: true }).waitFor();
+    const summary = newTurn.locator('.reasoning-summary');
+    assert.equal(await summary.locator('canvas').evaluate((node, initial) => node === initial, orb), true);
+    await summary.press('Enter');
+    await newTurn.getByText('Comparing the saved posts.', { exact: true }).waitFor();
+    await capture(page, 'history-stream-mobile');
+    finish.resolve();
+    await newTurn.getByText('The posts performed well.', { exact: true }).waitFor();
+    await pill.getByRole('button', { name: 'Send message' }).waitFor();
+    assert.equal(await draft.inputValue(), '');
     const sent = calls.filter(call => call.event === 'send_message');
     assert.equal(sent.length, 1);
     assert.equal(sent[0].body.conversationId, 'saved-chat');
     assert.equal(sent[0].body.message, 'How did those posts perform?');
     assert.equal(sent[0].body.files[0].name, 'posts.txt');
-    await checkTimeline(resumed);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await capture(page, 'history-stream-desktop');
+    assert.equal(await history.isVisible(), true);
     assert.deepEqual(errors, []);
 });
 
