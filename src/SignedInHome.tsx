@@ -6,9 +6,17 @@ import { signOut, supabase } from './auth/session';
 import type { ApiRequest } from './account-api';
 import { getBrowserDeviceSettings, saveBrowserDeviceSettings, type DeviceSettings } from './onboarding/deviceSettings';
 import type { DeploymentProject } from './account/services/AccountServices';
+import type { CoderAdvancedAction, CoderChatAction } from './coder/coder-model';
+import type { SelectedChat, TurnRequest } from './workspace/useConversation';
+import type { ToolSettings as ToolValues } from './workspace/tool-config';
 
 const AccountWindow = lazy(() => import('./account/AccountWindow').then(module => ({ default: module.AccountWindow })));
 const HistoryWindow = lazy(() => import('./history/HistoryWindow').then(module => ({ default: module.HistoryWindow })));
+const TasksWindow = lazy(() => import('./tasks/TasksWindow').then(module => ({ default: module.TasksWindow })));
+const ConversationWindow = lazy(() => import('./workspace/ConversationWindow').then(module => ({ default: module.ConversationWindow })));
+const CoderWindow = lazy(() => import('./coder/CoderWindow').then(module => ({ default: module.CoderWindow })));
+const DesignPreview = lazy(() => import('./workspace/DesignPreview').then(module => ({ default: module.DesignPreview })));
+const ToolSettings = lazy(() => import('./workspace/ToolSettings').then(module => ({ default: module.ToolSettings })));
 
 interface Props {
   user: User;
@@ -25,11 +33,19 @@ interface RecentItem {
 }
 
 type Theme = 'light' | 'dark';
-type Overlay = { kind: 'account' } | { kind: 'history'; sessionId?: string };
-type WorkspaceAction = HomeRequest
-  | { kind: 'resume'; id: string }
-  | { kind: 'context'; sessions: readonly { id: string; title: string }[] }
-  | { kind: 'deployment'; project: DeploymentProject };
+type Overlay = { kind: 'account' } | { kind: 'history'; sessionId?: string } | { kind: 'tasks'; taskId?: string }
+  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string } | { kind: 'design'; source: CoderAdvancedAction } | { kind: 'tools' };
+type Conversation = {
+  key: string;
+  id: string;
+  restore?: boolean;
+  coder?: boolean;
+  project?: DeploymentProject;
+  prompt?: TurnRequest;
+  files?: File[];
+  voice?: 'dictation' | 'smart';
+  selected: readonly SelectedChat[];
+};
 const themeKey = 'theme-preference';
 const schemeQuery = '(prefers-color-scheme: light)';
 
@@ -61,50 +77,22 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const followSystem = device.followSystemTheme;
   const [theme, setTheme] = useState<Theme>(() => followSystem ? matchMedia(schemeQuery).matches ? 'light' : 'dark' : readTheme());
   const startsInTasks = preferences.start === 'tasks';
-  const [workspaceOpened, setWorkspaceOpened] = useState(startsInTasks);
-  const [workspaceVisible, setWorkspaceVisible] = useState(startsInTasks);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [visibleChat, setVisibleChat] = useState<string | null>(null);
+  const conversationVisible = visibleChat !== null;
   const [recentSessions, setRecentSessions] = useState<RecentItem[]>([]);
   const [recentTasks, setRecentTasks] = useState<RecentItem[]>([]);
-  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [overlay, setOverlay] = useState<Overlay | null>(startsInTasks ? { kind: 'tasks' } : null);
   const [historyRevision, setHistoryRevision] = useState(0);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const ready = useRef(false);
-  const pending = useRef<WorkspaceAction | null>(startsInTasks ? { kind: 'panel', panel: 'tasks' } : null);
+  const [tasksRevision, setTasksRevision] = useState(0);
+  const [tools, setTools] = useState<ToolValues>({});
   const homeFocus = useRef<HTMLElement | null>(null);
   const overlayFocus = useRef<HTMLElement | null>(null);
-  const currentTheme = useRef(theme);
-
-  function dispatchRequest() {
-    if (!ready.current || !pending.current || !frame.current?.contentWindow) return;
-    frame.current.contentWindow.postMessage({ type: 'aetheria:open-workspace', request: pending.current }, window.location.origin);
-    pending.current = null;
-  }
-
-  useEffect(() => {
-    function onWorkspaceMessage(event: MessageEvent<unknown>) {
-      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
-      const { data } = event;
-      if (!data || typeof data !== 'object' || !('type' in data)) return;
-      if (data.type === 'aetheria:workspace-ready') {
-        ready.current = true;
-        frame.current?.contentWindow?.postMessage({ type: 'aetheria:workspace-theme', theme: currentTheme.current }, window.location.origin);
-        dispatchRequest();
-      } else if (data.type === 'aetheria:go-home') {
-        setWorkspaceVisible(false);
-        window.requestAnimationFrame(() => homeFocus.current?.focus());
-      } else if (data.type === 'aetheria:show-account' || data.type === 'aetheria:show-history') {
-        overlayFocus.current = frame.current;
-        setOverlay({ kind: data.type === 'aetheria:show-account' ? 'account' : 'history' });
-      }
-    }
-    window.addEventListener('message', onWorkspaceMessage);
-    return () => window.removeEventListener('message', onWorkspaceMessage);
-  }, []);
 
   useEffect(() => {
     function accountShortcut(event: KeyboardEvent) {
       if (event.key !== ',' || (!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat) return;
-      if (overlay?.kind === 'history') return;
+      if (overlay && overlay.kind !== 'account') return;
       event.preventDefault();
       if (overlay) closeOverlay();
       else {
@@ -134,12 +122,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   }, [followSystem]);
 
   useEffect(() => {
-    currentTheme.current = theme;
-    frame.current?.contentWindow?.postMessage({ type: 'aetheria:workspace-theme', theme }, window.location.origin);
-  }, [theme]);
-
-  useEffect(() => {
-    if (workspaceVisible) return;
+    if (conversationVisible) return;
     const controller = new AbortController();
     const { signal } = controller;
     void request('/api/sessions?limit=6&offset=0', { signal }).then(
@@ -152,40 +135,61 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
         () => { /* The Tasks panel handles its own loading errors. */ },
       );
     return () => controller.abort();
-  }, [request, user.id, workspaceVisible, historyRevision]);
+  }, [request, user.id, conversationVisible, historyRevision, tasksRevision]);
 
-  function enterWorkspace(request: WorkspaceAction) {
-    if (document.activeElement instanceof HTMLElement) homeFocus.current = document.activeElement;
-    pending.current = request;
-    setOverlay(null);
-    if (workspaceVisible && ready.current) {
-      frame.current?.focus();
-      dispatchRequest();
-      return;
+  function openConversation(next: Partial<Omit<Conversation, 'key' | 'selected'>> = {}, selection: readonly SelectedChat[] = []) {
+    if (!conversationVisible) homeFocus.current = overlayFocus.current;
+    const existing = next.id && conversations.find(chat => chat.id === next.id);
+    const key = existing ? existing.key : crypto.randomUUID();
+    if (!existing || next.files?.length || next.prompt) {
+      const entry = { ...next, key, id: next.id ?? crypto.randomUUID(), selected: existing ? existing.selected : selection };
+      setConversations(current => existing
+        ? current.map(chat => chat.key === key ? { ...chat, ...entry } : chat)
+        : [...current, entry]);
     }
-    setWorkspaceOpened(true);
-    setWorkspaceVisible(true);
+    setOverlay(null);
+    setVisibleChat(key);
+  }
+
+  function returnHome() {
+    setVisibleChat(null);
+    requestAnimationFrame(() => homeFocus.current?.focus());
+  }
+
+  function startCoding(action: CoderChatAction) {
+    const files = action.file ? [new File([action.file.content], action.file.path.split('/').at(-1) || 'workspace.txt', { type: 'text/plain' })] : [];
+    openConversation({
+      id: action.conversationId,
+      coder: true,
+      project: action.project,
+      files: action.prompt ? undefined : files,
+      prompt: action.prompt ? { prompt: action.prompt, files, plan: false, ultra: false, memory: true } : undefined,
+    });
+  }
+
+  function selectChats(key: string, selected: readonly SelectedChat[]) {
+    setConversations(current => current.map(chat => chat.key === key ? { ...chat, selected } : chat));
   }
 
   function openWorkspace(request: HomeRequest) {
     const source = document.activeElement;
     overlayFocus.current = source instanceof HTMLElement ? source : null;
     if (request.kind === 'session') setOverlay({ kind: 'history', sessionId: request.id });
+    else if (request.kind === 'task') setOverlay({ kind: 'tasks', taskId: request.id });
+    else if (request.kind === 'prompt') openConversation({ prompt: request });
     else if (request.kind === 'panel' && request.panel === 'history') setOverlay({ kind: 'history' });
     else if (request.kind === 'panel' && request.panel === 'profile') setOverlay({ kind: 'account' });
-    else enterWorkspace(request);
+    else if (request.kind === 'panel' && request.panel === 'tasks') setOverlay({ kind: 'tasks' });
+    else if (request.kind === 'panel' && request.panel === 'coder') setOverlay({ kind: 'coder' });
+    else if (request.kind === 'panel' && request.panel === 'tools') setOverlay({ kind: 'tools' });
+    else if (request.kind === 'panel' && request.panel === 'voice') openConversation({ voice: 'dictation' });
+    else if (request.kind === 'panel' && request.panel === 'smart-voice') openConversation({ voice: 'smart' });
   }
 
   function closeOverlay() {
     setOverlay(null);
     requestAnimationFrame(() => overlayFocus.current?.focus());
   }
-
-  useEffect(() => {
-    if (!workspaceVisible) return;
-    frame.current?.focus();
-    dispatchRequest();
-  }, [workspaceVisible]);
 
   function updateDevice(settings: DeviceSettings) {
     saveBrowserDeviceSettings(settings);
@@ -203,7 +207,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
 
   return (
     <>
-      <div hidden={workspaceVisible}>
+      <div hidden={conversationVisible}>
         <HomeScreen
           displayName={name}
           avatarUrl={avatarUrl}
@@ -217,27 +221,53 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           recentTasks={recentTasks}
         />
       </div>
-      {workspaceOpened && (
-        <iframe
-          className="app-workspace-frame"
-          title="Aetheria workspace"
-          src="/workspace.html"
-          allow="microphone; clipboard-read; clipboard-write; fullscreen"
-          hidden={!workspaceVisible}
-          ref={frame}
-        />
-      )}
+      {conversations.map(conversation => (
+        <Suspense key={conversation.key} fallback={visibleChat === conversation.key
+          ? <div className="app-overlay-status" role="status">Opening conversation…</div> : null}>
+          <ConversationWindow visible={visibleChat === conversation.key} request={request} theme={theme}
+            id={conversation.id} restore={conversation.restore} coder={conversation.coder} project={conversation.project}
+            initialPrompt={conversation.prompt} initialVoice={conversation.voice} initialFiles={conversation.files} tools={tools}
+            selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
+            onOpenAccount={() => openWorkspace({ kind: 'panel', panel: 'profile' })}
+            onOpenHistory={() => openWorkspace({ kind: 'panel', panel: 'history' })}
+            onOpenTasks={() => openWorkspace({ kind: 'panel', panel: 'tasks' })}
+            onOpenTools={() => openWorkspace({ kind: 'panel', panel: 'tools' })}
+            onOpenCoder={id => {
+              overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project });
+            }} />
+        </Suspense>
+      ))}
       {overlay && (
-        <Suspense fallback={<div className="app-overlay-status" role="status">Opening {overlay.kind === 'account' ? 'Account' : 'Past Chats'}…</div>}>
+        <Suspense fallback={<div className="app-overlay-status" role="status">Opening workspace…</div>}>
           {overlay.kind === 'account' ? (
             <AccountWindow user={{ id: user.id, name, email: user.email, avatarUrl }} request={request}
               preferences={preferences} theme={theme} settings={device} onPreferencesSaved={onPreferencesSaved}
               onSettingsChanged={updateDevice} onThemeChanged={chooseTheme} onSignOut={signOut} onClose={closeOverlay}
-              onStartCoding={project => enterWorkspace({ kind: 'deployment', project })} />
+              onStartCoding={project => setOverlay({ kind: 'coder', project })} />
+          ) : overlay.kind === 'tasks' ? (
+            <TasksWindow theme={theme} userId={user.id} initialTaskId={overlay.taskId} onClose={closeOverlay}
+              onTasksChanged={() => setTasksRevision(value => value + 1)} />
+          ) : overlay.kind === 'coder' ? (
+            <CoderWindow request={request} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
+              conversationId={overlay.conversationId} onOpenChat={startCoding}
+              onOpenAdvanced={source => setOverlay({ kind: 'design', source })} />
+          ) : overlay.kind === 'design' ? (
+            <DesignPreview source={overlay.source} theme={theme}
+              onClose={() => setOverlay({ kind: 'coder', conversationId: overlay.source.conversationId, project: overlay.source.project })}
+              onSubmit={prompt => startCoding({ project: overlay.source.project, conversationId: overlay.source.conversationId, prompt })} />
+          ) : overlay.kind === 'tools' ? (
+            <ToolSettings theme={theme} values={tools} onClose={closeOverlay}
+              onToggle={(key, enabled) => setTools(previous => ({ ...previous, [key]: enabled }))} />
           ) : (
             <HistoryWindow request={request} theme={theme} initialSessionId={overlay.sessionId} onClose={closeOverlay}
-              onResume={id => enterWorkspace({ kind: 'resume', id })}
-              onUseContext={sessions => enterWorkspace({ kind: 'context', sessions })}
+              onResume={(id, coder) => openConversation({ id, coder, restore: true })}
+              onUseContext={sessions => {
+                if (visibleChat) {
+                  selectChats(visibleChat, sessions);
+                  closeOverlay();
+                } else openConversation({}, sessions);
+              }}
               onHistoryChanged={() => setHistoryRevision(value => value + 1)} />
           )}
         </Suspense>
