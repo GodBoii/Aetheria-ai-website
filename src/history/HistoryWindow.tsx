@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
 import type { ApiRequest } from '../account-api';
-import { makeRefractionMap } from '../refraction-map';
+import { makeGlassReflection, makeRefractionMap } from '../refraction-map';
 import { historyDate, historyError, parseHistoryPage, type HistoryPage, type HistorySession } from './history-data';
 import { HistoryReader } from './HistoryReader';
 import './history.css';
@@ -23,11 +23,34 @@ type EditAction = { kind: 'rename' | 'delete'; id: string; title: string };
 const firstPage = { kind: 'loading', page: null } satisfies PageState;
 const limit = 20;
 
-function GlassFilter({ id, map, scale }: { id: string; map: string; scale: number }) {
+const glassChannels = [
+  { name: 'red', dispersion: 0.82, matrix: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0' },
+  { name: 'green', dispersion: 1, matrix: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0' },
+  { name: 'blue', dispersion: 1.21, matrix: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0' },
+];
+
+function createGlassMaps(width: number, height: number, radius: number, shoulder: number) {
+  const refraction = makeRefractionMap(width, height, radius, shoulder);
+  const reflection = makeGlassReflection(width, height, radius, shoulder);
+  return refraction && reflection ? { refraction, reflection } : undefined;
+}
+
+type GlassMaps = NonNullable<ReturnType<typeof createGlassMaps>>;
+
+function GlassFilter({ id, maps, scale }: { id: string; maps: GlassMaps; scale: number }) {
   return (
     <filter id={id} x="0" y="0" width="100%" height="100%" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
-      <feImage href={map} x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="rim" />
-      <feDisplacementMap in="SourceGraphic" in2="rim" scale={scale} xChannelSelector="R" yChannelSelector="G" />
+      <feImage href={maps.refraction} x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="rim" />
+      {glassChannels.map(({ name, dispersion, matrix }) => (
+        <Fragment key={name}>
+          <feDisplacementMap in="SourceGraphic" in2="rim" scale={scale * dispersion} xChannelSelector="R" yChannelSelector="G" />
+          <feColorMatrix type="matrix" values={matrix} result={name} />
+        </Fragment>
+      ))}
+      <feComposite in="red" in2="green" operator="arithmetic" k2="1" k3="1" result="redGreen" />
+      <feComposite in="redGreen" in2="blue" operator="arithmetic" k2="1" k3="1" result="refracted" />
+      <feImage href={maps.reflection} x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="reflection" />
+      <feComposite in="reflection" in2="refracted" operator="over" />
     </filter>
   );
 }
@@ -193,7 +216,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onHistory
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const searchFilter = `history-search-${useId()}`;
   const glassFilter = `history-glass-${useId()}`;
-  const [glassMaps, setGlassMaps] = useState<{ control?: string; pill?: string }>();
+  const [glassMaps, setGlassMaps] = useState<{ control?: GlassMaps; pill?: GlassMaps }>();
   const isReader = Boolean(reader);
   const glassStyle: CSSProperties & Record<`--history-${string}-lens`, string | undefined> = {
     '--history-control-lens': glassMaps?.control && `url(#${glassFilter}-control)`,
@@ -202,8 +225,8 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onHistory
 
   useEffect(() => {
     if (isReader && !glassMaps) setGlassMaps({
-      control: makeRefractionMap(44, 44, 22, 8),
-      pill: makeRefractionMap(288, 54, 27, 11),
+      control: createGlassMaps(64, 64, 32, 15),
+      pill: createGlassMaps(288, 64, 32, 16),
     });
   }, [isReader, glassMaps]);
   const activeRequest = useRef<AbortController>(null);
@@ -329,8 +352,8 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onHistory
       {reader ? <>
         <svg className="history-glass-filters" aria-hidden="true" width="0" height="0">
           <defs>
-            {glassMaps?.control && <GlassFilter id={`${glassFilter}-control`} map={glassMaps.control} scale={0.24} />}
-            {glassMaps?.pill && <GlassFilter id={`${glassFilter}-pill`} map={glassMaps.pill} scale={0.11} />}
+            {glassMaps?.control && <GlassFilter id={`${glassFilter}-control`} maps={glassMaps.control} scale={0.36} />}
+            {glassMaps?.pill && <GlassFilter id={`${glassFilter}-pill`} maps={glassMaps.pill} scale={0.17} />}
           </defs>
         </svg>
         <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
