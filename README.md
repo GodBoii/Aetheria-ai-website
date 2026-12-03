@@ -29,7 +29,7 @@ Aetheria AI is a comprehensive **AI-Operating System (AI-OS)** designed to act a
 Aetheria AI uses a Flask backend and a React + TypeScript frontend built with Vite.
 
 ### High-Level Overview
-1.  **Frontend (Client)**: The React entry point owns sign-in, onboarding, and the desktop-style home screen. Home opens the existing web workspace for conversations, tasks, and settings. The workspace uses Socket.IO for streaming and authenticated REST APIs for account and workspace data.
+1.  **Frontend (Client)**: The React entry point owns sign-in, onboarding, and the desktop-style home screen. React also renders conversations, Tasks, Coder Workspace, and Account. Socket.IO streams agent events, and the existing authenticated APIs supply account and workspace data.
 2.  **Backend (Server)**: A Python Flask application serving as the central orchestrator. It manages authentication, session state, and dispatches AI tasks.
 3.  **Task Execution Engine**:
     *   **Agent Runner**: Orchestrates AI agents (powered by **Agno/Phidata**) to plan and execute tasks.
@@ -188,7 +188,7 @@ HEADLESS=true
     ```
     *Runs on http://127.0.0.1:3000*
 
-    `npm run build` builds the React entry and copies the existing workspace into `dist/`. `npm run preview` serves that production build locally. The frontend uses the configured public Supabase project and backend URL. Onboarding requires the backend's authenticated `/api/onboarding` endpoint. Add the web app origin to the Supabase redirect allowlist for Google sign-in and email confirmation.
+    `npm run build` builds the React app and its installable PWA assets into `dist/`. `npm run preview` serves that production build locally. The frontend uses the configured public Supabase project and backend URL. Onboarding requires the backend's authenticated `/api/onboarding` endpoint. Add the web app origin to the Supabase redirect allowlist for Google sign-in and email confirmation.
 
 ### Docker (Full Stack)
 The project includes a `docker-compose.yml` for orchestrating the Web, Redis, and Flower services.
@@ -239,7 +239,7 @@ This project uses **CodeRabbit AI** for automated code review and quality assura
 @coderabbitai summary
 
 # Focus on specific files
-@coderabbitai review files:python-backend/api.py,js/chat.js
+@coderabbitai review files:python-backend/api.py,src/workspace/useConversation.ts
 ```
 
 ---
@@ -275,39 +275,8 @@ This project uses **CodeRabbit AI** for automated code review and quality assura
 
 ## Desktop and mobile parity for the website
 
-### Analysis
+The website uses one React entry across desktop browsers, mobile browsers, and installed PWAs. Account, Past Chats, Tasks, and Coder Workspace open over the current view. The web workspace uses the same authenticated data and streaming endpoints. The production build ships the React frontend and redirects bookmarks for the old workspace pages.
 
-The website has one responsive browser app. Vercel builds the React entry from `src/` and serves the existing conversation workspace at `/workspace.html`. The `desktop-ui/` and `mobile-ui/` directories are reference snapshots outside that build.
+The browser can record voice, read a user-selected folder, and work on cloud projects. System tray controls, startup registration, local models, and native computer control require the desktop app.
 
-Desktop `AI-OS` at `84aafab` and mobile `Aetheria ai mobile` at `12302a7` both use a constellation on the authentication screen and updated Google and plugin branding. Desktop leads on the Account settings menu, composer plugins, and workspace organization. Mobile leads on recent-chat navigation, attachments, touch layouts, and run lifecycle in the background. The website already has web implementations of auth, chat, plan review, agent questions, file vault, usage, scheduled tasks, PDF export, and design preview. Each update should preserve those entry points and apply only the reference differences.
-
-The platform boundary matters most for sign-in, voice, files, and long runs. Desktop calls Electron bridges and mobile calls Capacitor or device services. The web app uses Supabase PKCE, Socket.IO, authenticated backend requests, and browser capabilities. Copying a native controller could break browser sign-in or make a control appear functional without a compatible service. For changes that depend on the backend, confirm the event or endpoint and persisted-data behavior before exposing the control.
-
-### Implementation sequence
-
-Each row is one work item. Compare the live website state with the relevant reference, identify the behavior the website already owns, make the smallest complete change, and verify it at desktop and phone widths before moving down the list. For a feature with multiple controls, complete and test each control individually. Use the default website branch and one changed file per commit.
-
-| Order | Component | Implementation and acceptance check |
-| --- | --- | --- |
-| 1 | Google sign-in button | Use the current four-color Google mark and label treatment. Verify keyboard activation, pending state, responsive sizing, and that the web SDK still sends the existing Google PKCE request. |
-| 2 | Auth constellation | Port the star and orbit into the desktop split and mobile stack. Verify the static fallback, reduced motion, and the auth-only startup path. |
-| 3 | Auth form | Compare sign-in and signup fields and their loading, error, and confirmation states. Adapt the form layout and check email, password, and Google sign-in. |
-| 4 | Workspace shell and home | Compare the desktop sidebar, mobile navigation, recent rows, shortcuts, and composer placement. Update one surface at a time and verify narrow-height layouts, resize, touch, and keyboard navigation. |
-| 5 | Account navigation | Bring over the grouped Settings dropdown and Account panel order. Check nested panels, focus, scroll, keyboard dismissal, and theme changes. |
-| 6 | Account plugin catalog | Match provider names, brand marks, and connected states. Map each provider to an authenticated web endpoint and verify connect, refresh, and disconnect individually. |
-| 7 | Composer plugins | Apply shared provider branding and terminology, show eligible connected plugins, and verify menu positioning and request payloads on desktop and phone. |
-| 8 | Composer mode controls | Compare attach, plan, Ultra Think, search, image, and voice actions individually. Verify each control's availability, accessibility, and outgoing request before moving to the next. |
-| 9 | Attachments and context | Adapt mobile attachment cards and preview/removal first. Then check sent-message cards, context viewing, deduplication, and reopened conversations. |
-| 10 | Recent chats and conversation history | Bring over mobile row states and navigation, then compare desktop history previews. Verify rename, reopen, back to welcome, and stale-response handling. |
-| 11 | Streaming and conversation reading | Compare scroll anchoring, message rendering, agent activity, and search previews individually. Verify follow-up turns, long responses, and manual scroll during streaming. |
-| 12 | Stop, reconnect, and background runs | Compare the mobile run lifecycle with the web socket and background manager. Verify cancellation acknowledgement, retry, reconnect, and late events for a previous run. |
-| 13 | Plan review and agent questions | Exercise existing generate, edit, approve, cancel, and resume paths against the current contracts. Bring over missing UI states one at a time. |
-| 14 | Image generation and artifacts | Confirm the web contracts for generated media, browser previews, and artifact actions. Verify each artifact's loading, failure, preview, and download states. |
-| 15 | Files, projects, and deployments | Compare cloud vault, workspace tree and previews, Design preview, GitHub, checkpoint and transfer workflows, then deployment status. Verify browser permissions, account scope, and existing projects before exposing each action. |
-| 16 | Account data and scheduled tasks | Compare memories, usage, notifications, subscription, and task schedules as independent panels. Verify empty data, errors, and existing records for each. |
-| 17 | Voice, notifications, and native entry points | Map supported voice, background alerts, sharing, and install actions to browser capabilities. Check microphone permission and PWA event handling. Electron shortcuts, OS computer control, biometric unlock, widgets, Mindspace, and OEM Live Alerts require the corresponding native app. |
-| 18 | Production build and PWA | Verify the Vercel output, first load, cache updates, and the desktop and mobile browser journeys end to end. |
-
-### Rollout status
-
-The React flow includes sign-in, signup, six-step onboarding, home, the Account window and its tabs, and Past Chats. Account settings and chat history open over the current view. The conversation workspace still handles the live chat and coder workflows while they migrate. System tray controls, startup registration, and native computer control require the desktop app.
+Run `npm test` to check onboarding, Account preferences, chat and plan streaming, Coder previews, task scheduling, and the signup animation in Chromium. The browser tests use fixtures for authenticated services and write screenshots to the OS temporary directory.
