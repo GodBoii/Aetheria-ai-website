@@ -1,17 +1,39 @@
 import { useEffect, useId, useState } from 'react';
+import { StructuredPreview, type StructuredKind } from './StructuredPreview';
 import './output-preview.css';
 
-export type PreviewKind = 'mermaid' | 'html' | 'svg';
+export type PreviewKind = 'mermaid' | 'html' | 'svg' | StructuredKind;
 
 export function previewLanguage(language: string): PreviewKind | undefined {
-  if (language === 'mermaid' || language === 'mmd') return 'mermaid';
-  if (language === 'html' || language === 'htm') return 'html';
-  if (language === 'svg') return 'svg';
+  switch (language.toLowerCase()) {
+    case 'mermaid': case 'mmd': case 'vnd.mermaid': case 'x-mermaid': return 'mermaid';
+    case 'html': case 'htm': case 'xhtml': case 'xhtml+xml': return 'html';
+    case 'svg': case 'svg+xml': return 'svg';
+    case 'markdown': case 'md': case 'x-markdown': return 'markdown';
+    case 'json': case 'ld+json': return 'json';
+    case 'csv': return 'csv';
+    case 'tsv': case 'tab-separated-values': return 'tsv';
+  }
 }
 
 const diagramLimit = 20_000;
 const markupLimit = 256 * 1024;
-const previewTitle = { mermaid: 'Generated diagram', html: 'HTML preview', svg: 'SVG preview' };
+const previewTitle: Record<PreviewKind, string> = {
+  mermaid: 'Generated diagram', html: 'HTML preview', svg: 'SVG preview',
+  markdown: 'Markdown preview', json: 'JSON preview', csv: 'CSV preview', tsv: 'TSV preview',
+};
+
+function diagramImage(svg: string) {
+  // Parse the diagram as inert HTML to preserve the SVG and HTML namespaces, then close HTML
+  // void elements such as <br> when serializing the standalone XML image.
+  const template = document.createElement('template');
+  template.innerHTML = svg;
+  const root = template.content.firstElementChild;
+  if (root?.namespaceURI !== 'http://www.w3.org/2000/svg' || root.localName !== 'svg') {
+    throw new Error('The diagram renderer returned no SVG.');
+  }
+  return `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(root))}`;
+}
 let mermaidModule: Promise<typeof import('mermaid')['default']> | undefined;
 
 function loadMermaid() {
@@ -40,7 +62,7 @@ function Diagram({ source, title }: { source: string; title: string }) {
     void loadMermaid().then(async mermaid => {
       if (!current) return;
       const { svg } = await mermaid.render(`aetheria-diagram-${id}`, source.trim());
-      if (current) setResult({ source, image: `data:image/svg+xml,${encodeURIComponent(svg)}` });
+      if (current) setResult({ source, image: diagramImage(svg) });
     }).catch(() => {
       if (current) setResult({ source });
     });
@@ -49,7 +71,7 @@ function Diagram({ source, title }: { source: string; title: string }) {
 
   if (result?.source !== source) return <p role="status">Rendering diagram…</p>;
   if (!result.image) return <p role="status">Could not render this diagram. Open Code to view its source.</p>;
-  return <OutputImage src={result.image} alt={title} />;
+  return <OutputImage src={result.image} alt={title} className="output-diagram-image" />;
 }
 
 function SvgImage({ source, title }: { source: string; title: string }) {
@@ -84,7 +106,8 @@ export function OutputPreview({ kind, source, title = previewTitle[kind] }: { ki
         : tooLarge ? <p role="status">This source is too large to preview. Open Code to view it.</p>
         : kind === 'mermaid' ? <Diagram source={source} title={title} />
         : kind === 'html' ? <HtmlPreview source={source} title={title} />
-        : <SvgImage source={source} title={title} />}
+        : kind === 'svg' ? <SvgImage source={source} title={title} />
+        : <StructuredPreview kind={kind} source={source} title={title} />}
     </div>
   </div>;
 }
