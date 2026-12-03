@@ -10,8 +10,8 @@ import { MessageMarkdown } from './MessageMarkdown';
 import { PresentationCard } from './PresentationCard';
 import type { ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
-import { ThinkingOrb } from 'thinking-orbs';
 import { ArtifactCard } from './ArtifactCard';
+import { ReasoningDisclosure } from './ReasoningDisclosure';
 import './conversation.css';
 
 interface Props {
@@ -187,12 +187,7 @@ export function ConversationWindow({
     <main className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria conversation" hidden={!visible}>
       <HomeDock avatarUrl={avatarUrl} onOpen={panel => dockActions[panel]()} />
       <header className="conversation-topbar">
-        <button type="button" onClick={goHome}><HomeIcon name="left" /> Home</button>
         <h1>{run.title || run.turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
-        <div><button type="button" aria-label="Conversation content" title="Conversation content" onClick={() => setShowContent(true)}><HomeIcon name="archive" /></button>
-          <button type="button" aria-label="Export conversation PDF" title="Export conversation as PDF" disabled={!run.turns.length || exporting}
-            onClick={() => void exportPdf()}><HomeIcon name="presentation" /></button>
-        </div>
       </header>
       <div className="conversation-scroll" ref={scroll} onScroll={event => {
         const area = event.currentTarget;
@@ -208,8 +203,10 @@ export function ConversationWindow({
                 <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
               <div className="conversation-response">
-                {turn.reasoning && <details className="conversation-reasoning"><summary><ThinkingOrb state="solving" size={64} theme={theme} paused={turn !== lastTurn || run.state === 'ready'} />Reasoning</summary><pre>{turn.reasoning}</pre></details>}
-                {turn.activity && <details className="conversation-activity"><summary>Agent activity</summary><pre>{turn.activity}</pre></details>}
+                <ReasoningDisclosure entries={turn.activity} theme={theme} active={visible && turn.id === run.activeTurnId}
+                  pendingLabel={turn.id === run.activeTurnId && !run.questions && !run.plan
+                    ? run.state === 'stopping' ? 'Stopping response…' : turn.answer ? 'Responding…' : 'Thinking…'
+                    : undefined} />
                 {turn.answer && <div className="conversation-markdown"><MessageMarkdown text={turn.answer} complete={turn !== lastTurn || run.state === 'ready'} /></div>}
                 {turn.media.map(({ title, src }, index) => (
                   <button className="conversation-media" key={`${title}-${index}`} type="button" onClick={() => setSelectedImage({ src, title })}>
@@ -220,19 +217,23 @@ export function ConversationWindow({
                 {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                 {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
                 {turn.error && <p className="conversation-error" role="alert">{turn.error}</p>}
-                {turn.answer && (turn !== lastTurn || run.state === 'ready') && (
-                  <details className="response-actions"><summary aria-label="Response actions">•••</summary><div><button type="button" aria-label="Copy response" className="conversation-copy" onClick={() => {
-                    void navigator.clipboard.writeText(turn.answer).then(() => setClipboardStatus('Response copied.'),
-                      () => setClipboardStatus('Could not copy the response.'));
-                  }}><HomeIcon name="archive" /> Copy</button>
-                    <button type="button" onClick={() => setSharedTurn(turn)}>Share response</button></div></details>
+                {turn.answer && turn.id !== run.activeTurnId && (
+                  <div className="response-actions" role="group" aria-label="Response actions">
+                    <button type="button" aria-label="Copy response" title="Copy response" onClick={() => {
+                      setClipboardStatus('');
+                      void navigator.clipboard.writeText(turn.answer).then(() => setClipboardStatus('Response copied.'),
+                        () => setClipboardStatus('Could not copy the response.'));
+                    }}><HomeIcon name="copy" /></button>
+                    <button type="button" aria-label="Share response" title="Share response" onClick={() => setSharedTurn(turn)}>
+                      <HomeIcon name="share" />
+                    </button>
+                    <button type="button" aria-label="Export conversation PDF" title="Export conversation as PDF" disabled={exporting}
+                      onClick={() => void exportPdf()}><HomeIcon name="file-download" /></button>
+                  </div>
                 )}
               </div>
             </section>
           ))}
-          {run.state !== 'ready' && !run.questions && !run.plan && (
-            <p role="status" className="conversation-thinking"><ThinkingOrb state="working" size={20} theme={theme} />{run.state === 'stopping' ? 'Stopping response…' : 'Aetheria is working…'}</p>
-          )}
           {run.questions && <QuestionForm key={run.questions.requestId} value={run.questions}
             onSubmit={answers => run.questions ? run.submitAnswers(run.questions, answers) : Promise.resolve()}
             onStop={() => void run.stop()} />}
