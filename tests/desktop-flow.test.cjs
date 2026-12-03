@@ -876,10 +876,24 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await page.waitForFunction(({ scroller, afterLeftWheel }) => scroller.scrollTop < afterLeftWheel, { scroller, afterLeftWheel });
     assert.equal(await thought.evaluate(node => node.scrollTop), 0);
     const pill = history.getByRole('form', { name: 'Continue conversation' });
+    const particles = pill.locator('.history-reply-particles');
+    const particleLayer = await particles.elementHandle();
+    assert.equal(await particles.evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const particleFrame = await particles.evaluate(node => {
+        const style = getComputedStyle(node, '::before');
+        return { transform: style.transform, repeats: style.animationIterationCount };
+    });
+    assert.equal(particleFrame.repeats, 'infinite, infinite');
+    await page.waitForFunction(({ layer, previous }) => getComputedStyle(layer, '::before').transform !== previous,
+        { layer: particleLayer, previous: particleFrame.transform });
+    await capture(page, 'history-reply-particles');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const collapsed = (await pill.boundingBox()).width;
     await pill.getByRole('button', { name: 'Ask anything' }).press('Enter');
     const draft = pill.getByRole('textbox', { name: 'Ask anything' });
     await draft.waitFor();
+    assert.equal(await particles.evaluate((node, initial) => node === initial, particleLayer), true);
     assert.equal(await draft.evaluate(node => document.activeElement === node), true);
     assert.ok((await pill.boundingBox()).width > collapsed);
     assert.equal(await pill.getByRole('button', { name: 'Send message' }).isDisabled(), true);
