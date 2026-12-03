@@ -303,7 +303,7 @@ export function HistoryWindow({ request, theme, onClose, onResume, onUseContext,
         else onClose();
       }}>
       {reader ? (
-        <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request}
+        <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
           onBack={() => setReader(null)} onResume={onResume}
           onRename={(id, title) => setEdit({ kind: 'rename', id, title })}
           onDelete={(id, title) => setEdit({ kind: 'delete', id, title })} />
