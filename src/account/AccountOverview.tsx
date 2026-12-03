@@ -88,13 +88,14 @@ function UsageChart({ request, revision }: { request: ApiRequest; revision: numb
 }
 
 interface Props {
+  theme: 'dark' | 'light';
   user: { name: string; email?: string; avatarUrl?: string | null };
   request: ApiRequest;
   onSignOut: () => Promise<void>;
   onPaymentActive: (active: boolean) => void;
 }
 
-export function AccountOverview({ user, request, onSignOut, onPaymentActive }: Props) {
+export function AccountOverview({ theme, user, request, onSignOut, onPaymentActive }: Props) {
   const [stats, setStats] = useState<AsyncValue<Record<string, unknown>>>({ kind: 'loading' });
   const [revision, setRevision] = useState(0);
   const [graph, setGraph] = useState(false);
@@ -165,7 +166,7 @@ export function AccountOverview({ user, request, onSignOut, onPaymentActive }: P
 
   return (
     <section>
-      {showPlans && !busy && summary && <PlansDialog plans={plans} summary={summary} message={message}
+      {showPlans && !busy && summary && <PlansDialog theme={theme} plans={plans} summary={summary} message={message}
         onSelect={choosePlan} onClose={() => { setShowPlans(false); managePlans.current?.focus({ preventScroll: true }); }} />}
       <h3 className="account-heading">Account</h3>
       <div className="account-identity">
