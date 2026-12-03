@@ -30,6 +30,7 @@ export interface HistoryTranscript {
 
 export interface HistoryFile {
   id: string;
+  artifactId?: string;
   name: string;
   links: { label: string; href: string }[];
 }
@@ -159,13 +160,14 @@ export function parseHistoryFiles(value: unknown): HistoryFile[] {
     if (!item || !id || !['artifact', 'execution', 'upload'].includes(type)) return [];
     const metadata = record(item.metadata);
     const name = text(metadata?.filename) || text(metadata?.file_name) || text(metadata?.command)
+      || text(metadata?.file_path).split('/').at(-1)
       || (type === 'execution' ? 'Terminal output' : 'Attached file');
     const links = [
       ...webLink('Open file', item.download_url ?? item.signed_url),
       ...webLink('Standard output', item.stdout_url),
       ...webLink('Standard error', item.stderr_url),
     ];
-    return [{ id: `${type}-${id}`, name, links }];
+    return [{ id: `${type}-${id}`, name, links, ...(type === 'artifact' ? { artifactId: id } : {}) }];
   });
 }
 
