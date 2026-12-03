@@ -748,6 +748,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
         assert.match(entries[0], /Deep reasoning.*Checking saved posts\./);
         assert.match(entries[1], /Used tool: web search.*completed/i);
         assert.match(entries[2], /Deep reasoning.*Reviewing search results\./);
+        await journal.locator('.reasoning-tool-icon [data-home-icon="brain"]').first().waitFor();
         await journal.getByText('web search', { exact: true }).click();
         const preview = journal.getByRole('region', { name: 'web search preview' });
         await preview.getByRole('link', { name: 'https://example.test/posts' }).waitFor();
@@ -761,6 +762,29 @@ test('saved chats show selected tool previews and can continue from the reply pi
 
     const history = page.getByRole('dialog', { name: 'Conversation history' });
     await checkTimeline(history);
+    const savedTurn = history.locator('.history-turn').filter({ hasText: 'Saved question' });
+    const savedActions = savedTurn.getByRole('group', { name: 'Response actions' });
+    assert.deepEqual(await savedActions.getByRole('button').allTextContents(), ['', '', '']);
+    assert.equal(await savedActions.getByRole('button').evaluateAll(buttons => buttons.every(button => {
+        const style = getComputedStyle(button);
+        return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '0px';
+    })), true);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await savedActions.getByRole('button', { name: 'Copy response' }).click();
+    await history.getByText('Response copied.', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Saved answer');
+    const share = savedActions.getByRole('button', { name: 'Share response' });
+    await share.click();
+    const sharing = page.getByRole('dialog', { name: 'Share response' });
+    const markdown = page.waitForEvent('download');
+    await sharing.getByRole('button', { name: 'Save as Markdown' }).click();
+    assert.equal((await markdown).suggestedFilename(), 'Aetheria-response.md');
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'hidden' });
+    assert.equal(await share.evaluate(node => document.activeElement === node), true);
+    const pdf = page.waitForEvent('download');
+    await savedActions.getByRole('button', { name: 'Export conversation PDF' }).click();
+    assert.equal((await pdf).suggestedFilename(), 'Saved conversation.pdf');
     await capture(page, 'history-reasoning');
     const pill = history.getByRole('form', { name: 'Continue conversation' });
     const collapsed = (await pill.boundingBox()).width;
@@ -792,6 +816,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await pill.getByRole('button', { name: 'Stop response' }).waitFor();
     reasoning.resolve();
     await newTurn.getByText('The posts', { exact: true }).waitFor();
+    assert.equal(await newTurn.getByRole('group', { name: 'Response actions' }).count(), 0);
     const summary = newTurn.locator('.reasoning-summary');
     assert.equal(await summary.locator('canvas').evaluate((node, initial) => node === initial, orb), true);
     await summary.press('Enter');
@@ -799,6 +824,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await capture(page, 'history-stream-mobile');
     finish.resolve();
     await newTurn.getByText('The posts performed well.', { exact: true }).waitFor();
+    await newTurn.getByRole('button', { name: 'Copy response' }).waitFor();
     await pill.getByRole('button', { name: 'Send message' }).waitFor();
     assert.equal(await draft.inputValue(), '');
     const sent = calls.filter(call => call.event === 'send_message');
@@ -1060,6 +1086,7 @@ test('desktop tools, search, file drop, and streamed conversation controls', asy
     await page.getByText('Checking the report.').waitFor();
     await reasoning.getByText('Deep reasoning', { exact: true }).waitFor();
     await reasoning.getByText('inspect report', { exact: true }).waitFor();
+    await reasoning.locator('.reasoning-tool-icon [data-home-icon="brain"]').first().waitFor();
     assert.equal(await reasoning.locator('.reasoning-tool').count(), 0);
     assert.equal(await reasoning.getByText('Report checked.', { exact: true }).count(), 0);
     await page.getByAltText('Browser preview', { exact: true }).waitFor();
