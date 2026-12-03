@@ -1,20 +1,17 @@
 import { useState } from 'react';
 import {
-  deviceOptions, extraDeviceOptions, type DeviceSettings, unavailableReason,
+  deviceOptions, type DeviceSettings, unavailableReason,
 } from '../onboarding/deviceSettings';
 
-export type DevicePanel = 'general' | 'appearance' | 'notifications' | 'computer' | 'browser' | 'shortcuts' | 'desktop';
+export type DevicePanel = 'general' | 'appearance' | 'notifications' | 'browser' | 'shortcuts';
 type Theme = 'light' | 'dark';
 type OptionKey = keyof DeviceSettings;
 
 const groups: Record<Exclude<DevicePanel, 'browser' | 'shortcuts'>, { title: string; description: string; keys: OptionKey[] }> = {
-  general: { title: 'General', description: 'Startup and update preferences for this browser.', keys: ['launchAtStartup', 'minimizeToTray', 'autoCheckUpdates'] },
-  appearance: { title: 'Appearance', description: 'How Aetheria ai looks and moves.', keys: ['animatedIcons', 'followSystemTheme', 'useSystemAccent', 'nativeWindowMaterial'] },
-  notifications: { title: 'Notifications', description: 'Control how Aetheria ai notifies you about agent activity.', keys: ['runCompleteNotifications', 'nativeNotifications', 'inAppNotifications', 'computerToolNotifications', 'soundEnabled'] },
-  computer: { title: 'Computer Use', description: 'The desktop app controls native windows and apps on your computer.', keys: ['pauseAgentOnLock', 'keepAwakeDuringRuns'] },
-  desktop: { title: 'Desktop Integration', description: 'System window controls, activity indicators, and shortcuts.', keys: ['alwaysOnTop', 'taskbarActivity', 'quickPromptHotkey'] },
+  general: { title: 'General', description: 'Update preferences for the web app.', keys: ['autoCheckUpdates'] },
+  appearance: { title: 'Appearance', description: 'How Aetheria ai looks and moves.', keys: ['animatedIcons', 'followSystemTheme'] },
+  notifications: { title: 'Notifications', description: 'Control how Aetheria ai notifies you about agent activity.', keys: ['nativeNotifications', 'runCompleteNotifications'] },
 };
-const options = [...deviceOptions, ...extraDeviceOptions];
 
 interface Props {
   section: DevicePanel;
@@ -66,10 +63,6 @@ export function DevicePanels({ section, settings, theme, onChange, onTheme }: Pr
         <h4>Browser Automation</h4>
         <p>The browser tool runs in the workspace. Use Tools in the composer to manage whether chat can use it.</p>
       </div>
-      <div className="account-settings-card">
-        <h4>Browser Sessions</h4>
-        <p>Saved local browser sessions and site permissions are available in the Aetheria desktop app.</p>
-      </div>
     </section>
   );
 
@@ -89,7 +82,7 @@ export function DevicePanels({ section, settings, theme, onChange, onTheme }: Pr
           </label>
         )}
         {group.keys.map(key => {
-          const option = options.find(item => item.key === key);
+          const option = deviceOptions.find(item => item.key === key);
           if (!option) return null;
           const reason = unavailableReason(option);
           const notificationPermissionMissing = key === 'nativeNotifications' && permission !== 'granted';
