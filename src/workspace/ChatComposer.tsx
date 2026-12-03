@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { BorderBeam } from 'border-beam';
 import { HomeIcon } from '../home/HomeIcon';
+import { useMotionPaused } from '../useMotionPaused';
 import { ToolsSubmenu } from './ToolSettings';
 import { ComposerAttachments } from './ComposerAttachments';
-import { DictationWave, SmartVoiceBeam, SmartVoiceRing } from './ComposerVoice';
+import { ComposerVoiceBeam, DictationWave, SmartVoiceRing } from './ComposerVoice';
 import { useComposerVoice } from './useDictation';
 import { attachmentError, fileKey, isVideo, maxAttachments } from './attachment-files';
 import type { ApiRequest } from '../account-api';
@@ -91,6 +93,7 @@ export function ChatComposer({
   const dictation = voiceStatus?.mode === 'dictation' ? voiceStatus : undefined;
   const smart = voiceStatus?.mode === 'smart' ? voiceStatus : undefined;
   const busy = stage !== 'ready' || pending;
+  const motionPaused = useMotionPaused();
 
   const receiveDrop = useRef<(files: FileList) => void>(() => {});
   useEffect(() => { receiveDrop.current = addFiles; });
@@ -228,6 +231,10 @@ export function ChatComposer({
       data-attachments={files.length > 0} data-drag-over={draggingFiles}
       data-mic-phase={voiceStatus?.phase} aria-busy={pending || stage === 'stopping'} onSubmit={event => { void send(event); }}
     >
+      <BorderBeam className="composer-border-beam" aria-hidden="true" size="md" theme={theme}
+        colorVariant={mode === 'plan' ? 'ocean' : 'colorful'} strength={mode === 'standard' ? .7 : .9}
+        duration={ultra ? 3 : 5} glowSize={.8} borderRadius={16}
+        active={active && !motionPaused && !voiceStatus}>{null}</BorderBeam>
       {draggingFiles && <div className="composer-drop-overlay" role="status"><HomeIcon name="attach" /><strong>Drop files to attach</strong></div>}
       <ComposerAttachments files={files} theme={theme} onRemove={file => {
         setFiles(current => current.filter(item => item !== file));
@@ -247,7 +254,7 @@ export function ChatComposer({
           </>
         )}
       </ComposerAttachments>
-      {smart && smart.phase !== 'starting' && <SmartVoiceBeam status={smart} theme={theme} />}
+      {voiceStatus && voiceStatus.phase !== 'starting' && <ComposerVoiceBeam status={voiceStatus} theme={theme} paused={motionPaused} />}
       <textarea ref={textarea} aria-label="Message" placeholder="Ask anything" rows={1} spellCheck value={draft} onChange={event => {
         latestDraft.current = event.target.value;
         onDraftChange(event.target.value);
