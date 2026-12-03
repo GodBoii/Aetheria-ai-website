@@ -1,0 +1,64 @@
+import { ThinkingOrb } from 'thinking-orbs';
+import { HomeIcon } from '../home/HomeIcon';
+import type { ActivityEntry } from './conversation-activity';
+import './reasoning-disclosure.css';
+
+interface Props {
+  entries: ActivityEntry[];
+  theme: 'dark' | 'light';
+  active?: boolean;
+  pendingLabel?: string;
+}
+
+function countLabel(count: number, noun: string) {
+  return count ? `${count} ${noun}${count === 1 ? '' : 's'}` : '';
+}
+
+function Chevron() {
+  return <span className="reasoning-chevron" aria-hidden="true" />;
+}
+
+export function ReasoningDisclosure({ entries, theme, active = false, pendingLabel }: Props) {
+  const hasEntries = entries.length > 0;
+  if (!hasEntries && !pendingLabel) return null;
+  const thoughts = entries.filter(entry => entry.kind === 'reasoning').length;
+  const tools = entries.filter(entry => entry.kind === 'tool').length;
+  const agents = new Set(entries.map(entry => entry.owner)).size;
+  const counts = [countLabel(thoughts, 'thought'), countLabel(agents, 'agent'), countLabel(tools, 'tool')].filter(Boolean);
+
+  return (
+    <details className="reasoning-disclosure">
+      <summary className="reasoning-summary" aria-disabled={!hasEntries || undefined} tabIndex={hasEntries ? undefined : -1}
+        onClick={hasEntries ? undefined : event => event.preventDefault()}>
+        <ThinkingOrb state="solving" size={64} theme={theme} speed={0.25} paused={!active} aria-hidden="true" />
+        {hasEntries ? <span>Reasoning <small>{counts.join(' · ')}</small></span> : <span role="status">{pendingLabel}</span>}
+        {hasEntries && <Chevron />}
+      </summary>
+      <div className="reasoning-entries">
+        {entries.map((entry, index) => {
+          // Entries keep their original slot as a stream appends text or updates a tool.
+          if (entry.kind === 'tool') {
+            const status = entry.status === 'running' && !active ? 'Started' : entry.status;
+            const label = <><span className="reasoning-tool-icon" aria-hidden="true">◇</span>
+              <span>Used tool: <strong>{entry.name.replaceAll('_', ' ')}</strong></span>
+              <small className="reasoning-tool-status">{status}</small></>;
+            return entry.result ? (
+              <details className="reasoning-tool" key={index}>
+                <summary className="reasoning-tool-row">{label}<Chevron /></summary>
+                <div className="reasoning-text" tabIndex={0} role="region" aria-label={`${entry.name.replaceAll('_', ' ')} result`}>{entry.result}</div>
+              </details>
+            ) : <div className="reasoning-tool-row" key={index}>{label}</div>;
+          }
+          return (
+            <div className="reasoning-thought" key={index}>
+              <div className="reasoning-thought-header">
+                {entry.kind === 'reasoning' ? <><HomeIcon name="brain" /> Deep reasoning</> : entry.owner.replaceAll('_', ' ')}
+              </div>
+              <div className="reasoning-text" tabIndex={0} role="region" aria-label={entry.kind === 'reasoning' ? 'Deep reasoning text' : 'Agent log'}>{entry.text}</div>
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
