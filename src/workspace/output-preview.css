@@ -16,20 +16,24 @@
   gap: 4px;
 }
 .output-preview .output-preview-switch button {
-  min-block-size: 36px;
-  padding-inline: 12px;
+  display: grid;
+  place-items: center;
+  min-inline-size: 40px;
+  min-block-size: 40px;
+  padding-inline: 8px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
+.output-preview-switch button svg { inline-size: 19px; block-size: 19px; }
 .output-preview .output-preview-switch button[aria-pressed='true'] {
   border-color: var(--history-border, var(--home-line, #7775));
   background: var(--history-hover, var(--home-hover, #7773));
 }
 @media (pointer: coarse) {
-  .output-preview .output-preview-switch button { min-block-size: 44px; }
+  .output-preview .output-preview-switch button { min-block-size: 44px; min-inline-size: 44px; }
 }
 .output-preview-switch button:focus-visible {
   outline: 2px solid currentColor;
