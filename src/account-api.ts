@@ -1,4 +1,4 @@
-import { backendUrl } from '../js/runtime-config.js';
+import { backendUrl } from './runtime-config';
 import { supabase } from './auth/session';
 
 interface RequestOptions {
@@ -6,6 +6,7 @@ interface RequestOptions {
   body?: object;
   signal?: AbortSignal;
   binary?: boolean;
+  timeoutMs?: number;
 }
 
 export type ApiRequest = (path: string, options?: RequestOptions) => Promise<unknown>;
@@ -24,7 +25,8 @@ export async function accountRequest(userId: string, path: string, options: Requ
   if (data.session?.user.id !== userId) throw new Error('Your session expired. Sign in again.');
 
   const multipart = options.body instanceof FormData;
-  const timeout = AbortSignal.timeout(multipart || options.binary ? 120_000 : 20_000);
+  const defaultTimeout = multipart || options.binary ? 120_000 : 20_000;
+  const timeout = AbortSignal.timeout(Math.min(120_000, Math.max(1000, options.timeoutMs ?? defaultTimeout)));
   const response = await fetch(url, {
     method: options.method ?? 'GET',
     signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
