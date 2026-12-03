@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
+import { ComputerWorkspaceShortcut } from './ComputerWorkspaceShortcut';
 import { HomeIcon, type HomeIconName } from './HomeIcon';
 
 const shortcuts = [
   { label: 'Profile', icon: 'settings', panel: 'profile' },
   { label: 'Tasks', icon: 'tasks', panel: 'tasks' },
   { label: 'Coder Workspace', icon: 'code', panel: 'coder' },
-  { label: 'Computer Workspace · Desktop app', icon: 'computer', panel: null },
-] as const satisfies readonly { label: string; icon: HomeIconName; panel: string | null }[];
+] as const satisfies readonly { label: string; icon: HomeIconName; panel: string }[];
 
-type DockPanel = NonNullable<typeof shortcuts[number]['panel']>;
+type DockPanel = typeof shortcuts[number]['panel'];
 
 const magnification = 0.42;
 const reach = 12;
 
 function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
-  const buttons = Array.from(rail.querySelectorAll('button'));
-  const icons = buttons.map((button) => ({ button, scale: 1, velocity: 0, center: 0, width: 0, edge: 0 }));
+  const buttons = Array.from(rail.querySelectorAll<HTMLButtonElement>('.home-icon-button'));
+  const icons = buttons.map((button) => ({
+    button, anchor: button.closest<HTMLElement>('.home-computer-shortcut') ?? button,
+    scale: 1, velocity: 0, center: 0, width: 0, edge: 0,
+  }));
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
@@ -35,10 +38,10 @@ function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
   function measure() {
     if (!rail.offsetWidth) return;
     for (const icon of icons) {
-      const { button } = icon;
-      icon.center = button.offsetTop + button.offsetHeight / 2;
-      icon.width = button.offsetWidth;
-      icon.edge = button.offsetLeft + icon.width;
+      const { anchor } = icon;
+      icon.center = anchor.offsetTop + anchor.offsetHeight / 2;
+      icon.width = anchor.offsetWidth;
+      icon.edge = anchor.offsetLeft + icon.width;
     }
     const [first, second] = icons;
     if (first && second) pitch = second.center - first.center || pitch;
@@ -78,7 +81,7 @@ function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
         active.button.setAttribute('data-dock-focused', '');
         tooltip.textContent = active.button.dataset.label ?? '';
       }
-      tooltip.toggleAttribute('data-visible', Boolean(active));
+      tooltip.toggleAttribute('data-visible', Boolean(active?.button.dataset.label));
       tooltipVelocity = highlighted === -1 || !active ? 0 : tooltipVelocity;
       if (highlighted === -1 && active) tooltipY = active.center;
       highlighted = index;
@@ -108,7 +111,9 @@ function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
 
   rail.addEventListener('pointermove', (event) => {
     if (event.pointerType !== 'mouse') return;
-    pointer = event.clientY - rail.getBoundingClientRect().top;
+    const card = event.target instanceof Element ? event.target.closest('.home-computer-card') : null;
+    const shortcut = card ? icons.find(icon => icon.anchor.contains(card)) : undefined;
+    pointer = shortcut?.center ?? event.clientY - rail.getBoundingClientRect().top;
     wake();
   }, options);
   rail.addEventListener('pointerleave', release, options);
@@ -154,13 +159,13 @@ export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onO
     <nav className="home-dock" ref={rail} aria-label="Workspace shortcuts">
       {shortcuts.map(({ label, panel, icon }) => (
         <button key={icon} className="home-icon-button" type="button"
-          aria-label={panel ? label : 'Computer Workspace, available in the desktop app'}
-          aria-disabled={!panel || undefined} data-label={label} onClick={() => { if (panel) onOpen(panel); }}>
+          aria-label={label} data-label={label} onClick={() => onOpen(panel)}>
           {panel === 'profile' && avatarUrl && avatarUrl !== invalidAvatar
             ? <img src={avatarUrl} alt="" width="22" height="22" onError={() => setInvalidAvatar(avatarUrl)} />
             : <HomeIcon name={icon} />}
         </button>
       ))}
+      <ComputerWorkspaceShortcut />
       <span className="home-dock-tooltip" ref={tooltip} aria-hidden="true" />
     </nav>
   );
