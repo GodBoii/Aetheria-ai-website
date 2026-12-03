@@ -43,7 +43,7 @@
   background: conic-gradient(#57c9ff, #ad79ff, #ff897c, #57c9ff) border-box;
   mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0);
 }
-.composer-smart-beam { position: absolute; inset: -2px; z-index: 3; pointer-events: none; }
+.composer-voice-beam { position: absolute; inset: -2px; z-index: 3; pointer-events: none; }
 .home-composer[data-mic-phase='starting'] :is(.composer-normal-voice, .composer-smart-voice):disabled,
 .home-composer[data-mic-phase='transcribing'] :is(.composer-normal-voice, .composer-smart-voice):disabled { cursor: progress; }
 @media (prefers-reduced-motion: no-preference) {
