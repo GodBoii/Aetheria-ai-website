@@ -172,7 +172,7 @@ async function capture(page, name) {
     await page.screenshot({ path: path.join(screenshots, `${name}.png`), animations: 'disabled' });
 }
 
-test('first sign-in completes all desktop onboarding steps and persists the account setup', async t => {
+test('first sign-in shows web settings and persists the account setup', async t => {
     const { page, calls, errors } = await fixture(t, { failedSetup: true });
     await page.goto(origin);
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
@@ -196,8 +196,11 @@ test('first sign-in completes all desktop onboarding steps and persists the acco
     await page.getByRole('radio', { name: /Keep it concise/ }).press('Space');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
 
-    await page.getByRole('heading', { name: 'Set up this device' }).waitFor();
-    assert.equal(await page.getByRole('switch', { name: 'Launch at startup' }).isDisabled(), true);
+    await page.getByRole('heading', { name: 'Set up this browser' }).waitFor();
+    assert.equal(await page.getByRole('switch', { name: 'Launch at startup' }).count(), 0);
+    assert.equal(await page.getByRole('switch', { name: 'Keep running in the background' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'More desktop settings' }).count(), 0);
+    assert.equal(await page.getByRole('switch', { name: 'Show web app updates' }).isChecked(), true);
     await capture(page, 'onboarding-device-desktop');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('heading', { name: 'Review the terms' }).waitFor();
@@ -383,6 +386,195 @@ test('the home dock, voice waveform and composer edges follow desktop motion and
     assert.deepEqual(errors, []);
 });
 
+test('normal dictation stays in the composer and uses no Aetheria transcription request', async t => {
+    const { page, errors } = await fixture(t, { width: 390, height: 680, finished: true, reducedMotion: 'no-preference' });
+    let smartRequests = 0;
+    await page.route(`${backendOrigin}/api/mic/transcribe`, async route => {
+        smartRequests++;
+        await route.abort();
+    });
+    await page.addInitScript(() => {
+        class BrowserSpeech {
+            start() {
+                window.recognizer = this;
+                this.onstart();
+                this.onspeechstart();
+            }
+            stop() {
+                this.onresult({ resultIndex: 0, results: [{ 0: { transcript: 'dictated words' }, isFinal: true }] });
+                this.onend();
+            }
+            abort() { this.onend(); }
+        }
+        window.SpeechRecognition = BrowserSpeech;
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    const message = home.getByRole('textbox', { name: 'Message' });
+    await message.fill('A draft with');
+    await home.getByRole('button', { name: 'Normal voice dictation' }).click();
+    const stop = home.getByRole('button', { name: 'Stop normal voice dictation' });
+    await stop.waitFor();
+    assert.equal(await stop.locator('.composer-dictation-wave i').count(), 5);
+    assert.equal(await stop.locator('i').first().evaluate(bar => getComputedStyle(bar).animationName), 'aetheria-dictation-meter');
+    assert.equal(await home.getByRole('button', { name: 'Send message' }).isDisabled(), true);
+    const meter = stop.locator('i').nth(2);
+    const frame = await meter.evaluate(bar => getComputedStyle(bar).transform);
+    await page.waitForFunction(previous => getComputedStyle(document.querySelector('.composer-dictation-wave i:nth-child(3)')).transform !== previous, frame);
+    await page.screenshot({ path: path.join(screenshots, 'normal-mic-mobile.png') });
+    await stop.click();
+    await page.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'A draft with dictated words');
+    await home.getByRole('button', { name: 'Normal voice dictation' }).click();
+    await page.evaluate(() => window.recognizer.onerror({ error: 'not-allowed' }));
+    await home.getByRole('alert').getByText(/Allow microphone access/).waitFor();
+    await page.evaluate(() => {
+        window.SpeechRecognition = undefined;
+        window.webkitSpeechRecognition = undefined;
+    });
+    await home.getByRole('button', { name: 'Normal voice dictation' }).click();
+    await home.getByRole('alert').getByText(/doesn’t support speech dictation/).waitFor();
+    assert.equal(smartRequests, 0);
+    assert.equal(await page.getByRole('main', { name: 'Aetheria conversation' }).count(), 0);
+    assert.deepEqual(errors, []);
+});
+
+test('smart mic renders the live ring and processing glow before returning a draft', async t => {
+    const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+            const context = new AudioContext();
+            const oscillator = context.createOscillator();
+            const out = context.createMediaStreamDestination();
+            oscillator.connect(out);
+            oscillator.start();
+            await context.resume();
+            window.smartStream = out.stream;
+            window.audioContext = context;
+            return out.stream;
+        } });
+    });
+    let approveTranscription;
+    const waitToTranscribe = new Promise(resolve => { approveTranscription = resolve; });
+    t.after(() => approveTranscription());
+    let requestBody;
+    await page.route(`${backendOrigin}/api/mic/transcribe`, async route => {
+        requestBody = route.request().postDataJSON();
+        await waitToTranscribe;
+        await route.fulfill({ json: { text: 'Edited smart transcript' } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    await home.getByRole('button', { name: 'Start intelligent voice input' }).click();
+    const stop = home.getByRole('button', { name: 'Stop intelligent voice input' });
+    const ring = stop.locator('canvas');
+    await ring.waitFor();
+    await home.locator('.composer-smart-beam canvas').waitFor();
+    const frame = await ring.evaluate(canvas => canvas.toDataURL());
+    await page.waitForFunction(previous => document.querySelector('.composer-smart-ring canvas').toDataURL() !== previous, frame);
+    assert.equal(await home.getByRole('button', { name: 'Normal voice dictation' }).isDisabled(), true);
+    await capture(page, 'smart-mic-desktop');
+    await stop.click();
+    await home.getByRole('button', { name: 'Transcribing smart voice input' }).locator('canvas').waitFor();
+    assert.equal(await page.evaluate(() => window.smartStream.getAudioTracks()[0].readyState), 'ended');
+    await capture(page, 'smart-mic-processing-desktop');
+    approveTranscription();
+    await page.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'Edited smart transcript');
+    assert.equal(requestBody.format, 'wav');
+    assert.match(requestBody.audio, /^UklGR/);
+    assert.equal(await page.getByRole('main', { name: 'Aetheria conversation' }).count(), 0);
+    await page.evaluate(() => window.audioContext.close());
+    assert.deepEqual(errors, []);
+});
+
+test('attachments have desktop cards, preview locally, and stay viewable after send', async t => {
+    const { page, calls, errors } = await fixture(t, { width: 390, height: 680, finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    const picker = home.locator('input[type=file]');
+    const { jsPDF } = require('jspdf');
+    const document = new jsPDF();
+    document.text('Attachment preview page one', 10, 20);
+    document.addPage();
+    document.text('Attachment preview page two', 10, 20);
+    await picker.setInputFiles([
+        { name: 'icon.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(root, 'assets', 'icon.png')) },
+        { name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from(document.output('arraybuffer')) },
+        { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Preview before sending') },
+    ]);
+    const image = home.getByRole('button', { name: 'Preview icon.png' });
+    assert.equal(Math.round((await image.boundingBox()).width), 112);
+    await page.waitForFunction(() => document.querySelector('.composer-attachment-card img')?.naturalWidth > 0);
+    await capture(page, 'attachment-cards-mobile');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await capture(page, 'attachment-cards-desktop');
+    await page.setViewportSize({ width: 390, height: 680 });
+    await image.click();
+    await page.getByRole('dialog', { name: 'icon.png' }).getByRole('img', { name: 'icon.png' }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await image.evaluate(button => button === document.activeElement), true);
+    await home.getByRole('button', { name: 'Preview report.pdf' }).click();
+    const pdf = page.getByRole('dialog', { name: 'report.pdf' });
+    const firstPage = pdf.getByRole('img', { name: 'Page 1 of report.pdf' });
+    await firstPage.waitFor();
+    const containsInk = await firstPage.evaluate(canvas => {
+        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        return pixels.some((channel, index) => index % 4 === 0 && channel < 100 && pixels[index + 3] > 200);
+    });
+    assert.equal(containsInk, true);
+    await pdf.getByRole('button', { name: 'Next page' }).click();
+    await pdf.getByRole('img', { name: 'Page 2 of report.pdf' }).waitFor();
+    await capture(page, 'attachment-pdf-mobile');
+    await pdf.getByRole('button', { name: 'Close attachment preview' }).click();
+    await home.getByRole('button', { name: 'Remove report.pdf' }).click();
+    await home.getByRole('button', { name: 'Remove icon.png' }).click();
+    await home.getByRole('button', { name: 'Preview notes.txt' }).click();
+    await page.getByRole('dialog', { name: 'notes.txt' }).getByText('Preview before sending').waitFor();
+    await page.keyboard.press('Escape');
+    await home.getByRole('button', { name: 'Send message' }).click();
+    const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
+    await conversation.getByRole('button', { name: 'Preview notes.txt' }).click();
+    await page.getByRole('dialog', { name: 'notes.txt' }).getByText('Preview before sending').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(calls.find(call => call.event === 'send_message').body.files[0].name, 'notes.txt');
+    assert.deepEqual(errors, []);
+});
+
+test('a failed first upload returns the file to the chat composer for retry', async t => {
+    const { page, calls } = await fixture(t, { finished: true });
+    let attempts = 0;
+    await page.route(`${backendOrigin}/api/generate-upload-url`, async route => {
+        attempts++;
+        if (attempts === 1) return route.fulfill({ status: 503, json: { error: 'Upload is temporarily unavailable.' } });
+        return route.fulfill({ json: { signedURL: 'https://uploads.example.test/diagram.png', path: 'diagram.png' } });
+    });
+    await page.route('https://uploads.example.test/diagram.png', route => route.fulfill({ status: 200 }));
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    const form = home.getByRole('form', { name: 'New conversation' });
+    await form.evaluate(async el => {
+        const image = await fetch('/assets/icon.png').then(response => response.blob());
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([image], 'diagram.png', { type: 'image/png' }));
+        el.dispatchEvent(new DragEvent('dragenter', { dataTransfer, bubbles: true, cancelable: true }));
+        el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    });
+    await home.getByRole('button', { name: 'Preview diagram.png' }).waitFor();
+    assert.equal(await form.getAttribute('data-drag-over'), 'false');
+    await home.getByRole('button', { name: 'Send message' }).click();
+    const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
+    await conversation.getByRole('alert').getByText('Upload is temporarily unavailable.').waitFor();
+    const composer = conversation.getByRole('form', { name: 'Conversation composer' });
+    await composer.getByRole('button', { name: 'Preview diagram.png' }).waitFor();
+    await composer.getByRole('button', { name: 'Send message' }).click();
+    await conversation.getByText('Fixture answer.', { exact: true }).waitFor();
+    assert.equal(attempts, 2);
+    assert.equal(calls.find(call => call.event === 'send_message').body.files[0].path, 'diagram.png');
+});
+
 test('returning accounts send an attachment, review a plan and open saved chats in React', async t => {
     const { page, calls, errors } = await fixture(t, { width: 390, height: 844, finished: true });
     await page.goto(origin);
@@ -439,6 +631,9 @@ test('Account opens over home and saves desktop personalization without loading 
     const account = page.getByRole('dialog', { name: 'Account', exact: true });
     assert.equal(await account.evaluate(element => getComputedStyle(element).animationName), 'account-window-enter');
     await account.getByText('125', { exact: true }).waitFor();
+    assert.equal(await account.getByRole('button', { name: 'Desktop Integration' }).count(), 0);
+    assert.equal(await account.getByRole('button', { name: 'Computer Use' }).count(), 0);
+    assert.equal(await account.getByText('Qwen2.5-Omni 3B').count(), 0);
     await capture(page, 'account-desktop');
     await account.getByRole('button', { name: 'Personalization', exact: true }).click();
     const shortcut = account.getByRole('switch', { name: 'Build with code' });
