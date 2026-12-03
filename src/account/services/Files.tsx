@@ -34,14 +34,15 @@ function FileSearch({ query, onChange }: { query: string; onChange: (query: stri
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const fileTypes = { all: 'All files', document: 'Documents', image: 'Images', audio: 'Audio', video: 'Video' };
 const rasterMime = /^image\/(avif|bmp|gif|jpeg|png|tiff|webp)$/;
-const textMime = /^(?:text\/|application\/(?:json|javascript|xml))/;
+const textMime = /^(?:text\/|application\/(?:[\w.-]+\+)?(?:json|javascript|xml)$)/;
+const textExtension = /\.(?:txt|md|csv|tsv|log|json|jsonl|xml|yaml|yml|html|css|js|ts|py|sql)$/i;
+const thumbnailTextLimit = 1000;
 
 interface VaultFile {
   id: string;
   name: string;
   mime: string;
   size: string;
-  bytes: number;
   updated: string;
   tags: string[];
 }
@@ -53,9 +54,8 @@ function parseFiles(result: unknown) {
     return [{
       id: value.id,
       name: value.file_name,
-      mime: optionalText(value.mime_type)?.toLowerCase() ?? 'File',
+      mime: optionalText(value.mime_type)?.split(';', 1)[0]?.trim().toLowerCase() || 'File',
       size: sizeText(value.size_bytes),
-      bytes: typeof value.size_bytes === 'number' && value.size_bytes > 0 ? value.size_bytes : 0,
       updated: dateText(value.updated_at ?? value.created_at),
       tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is string => typeof tag === 'string') : [],
     }];
@@ -76,15 +76,45 @@ async function fileBlob(file: VaultFile, request: ApiRequest, signal?: AbortSign
 
 type FilePreview = { kind: 'text'; text: string } | { kind: 'image' | 'video' | 'audio' | 'pdf'; blob: Blob };
 
+async function pdfThumbnail(blob: Blob, signal: AbortSignal) {
+  const [{ getDocument, GlobalWorkerOptions }, { default: workerUrl }, data] = await Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    blob.arrayBuffer(),
+  ]);
+  signal.throwIfAborted();
+  GlobalWorkerOptions.workerSrc = workerUrl;
+  const task = getDocument({ data: new Uint8Array(data), useWasm: false, maxImageSize: 16_000_000 });
+  const destroy = () => { void task.destroy().catch(() => {}); };
+  signal.addEventListener('abort', destroy, { once: true });
+  try {
+    const pdf = await task.promise;
+    const page = await pdf.getPage(1);
+    signal.throwIfAborted();
+    const size = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: 320 / Math.max(size.width, size.height) });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return canvas.toDataURL();
+  } finally {
+    signal.removeEventListener('abort', destroy);
+    if (!signal.aborted) destroy();
+  }
+}
+
 function VaultThumbnail({ file, request }: { file: VaultFile; request: ApiRequest }) {
   const container = useRef<HTMLDivElement>(null);
-  const [thumbnail, setThumbnail] = useState<{ kind: 'image' | 'text'; value: string }>();
+  const [thumbnail, setThumbnail] = useState<{ kind: 'image' | 'pdf' | 'text'; value: string }>();
 
   useEffect(() => {
     const node = container.current;
     if (!node) return;
-    const image = rasterMime.test(file.mime) && file.bytes <= 2 * 1024 * 1024;
-    if (!image && !textMime.test(file.mime)) return;
+    const image = rasterMime.test(file.mime);
+    const pdf = file.mime === 'application/pdf';
+    const text = textMime.test(file.mime) || textExtension.test(file.name);
+    if (!image && !pdf && !text) return;
     const controller = new AbortController();
     let objectUrl: string | undefined;
 
@@ -94,12 +124,16 @@ function VaultThumbnail({ file, request }: { file: VaultFile; request: ApiReques
         if (controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob.slice(0, blob.size, file.mime));
         setThumbnail({ kind: 'image', value: objectUrl });
+      } else if (pdf) {
+        const blob = await fileBlob(file, request, controller.signal);
+        const value = await pdfThumbnail(blob, controller.signal);
+        if (!controller.signal.aborted) setThumbnail({ kind: 'pdf', value });
       } else {
-        const result = object(await request(`${filePath(file)}/content?max_chars=350`, { signal: controller.signal }));
+        const result = object(await request(`${filePath(file)}/content?max_chars=${thumbnailTextLimit}`, { signal: controller.signal }));
         const data = object(result?.file);
         const text = data?.content ?? data?.text;
         if (!controller.signal.aborted && typeof text === 'string' && text.trim()) {
-          setThumbnail({ kind: 'text', value: text.slice(0, 350) });
+          setThumbnail({ kind: 'text', value: text.slice(0, thumbnailTextLimit) });
         }
       }
     }
@@ -118,9 +152,9 @@ function VaultThumbnail({ file, request }: { file: VaultFile; request: ApiReques
     };
   }, [file, request]);
 
-  return <div ref={container} className="service-file-thumbnail" aria-hidden="true">
-    {thumbnail?.kind === 'image' ? <img alt="" src={thumbnail.value} /> :
-      thumbnail?.kind === 'text' ? <pre>{thumbnail.value}</pre> : <ServiceIcon name="file" />}
+  return <div ref={container} className="service-file-thumbnail" data-kind={thumbnail?.kind} aria-hidden="true">
+    {!thumbnail ? <ServiceIcon name="file" /> : thumbnail.kind === 'text' ? <pre>{thumbnail.value}</pre> :
+      <img alt="" src={thumbnail.value} onError={() => setThumbnail(undefined)} />}
   </div>;
 }
 
