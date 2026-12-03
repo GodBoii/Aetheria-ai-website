@@ -1,6 +1,12 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "redirects": [
+    { "source": "/workspace.html", "destination": "/", "permanent": true },
+    { "source": "/aios.html", "destination": "/", "permanent": true },
+    { "source": "/chat.html", "destination": "/", "permanent": true },
+    { "source": "/to-do-list.html", "destination": "/", "permanent": true }
+  ],
   "headers": [
     {
       "source": "/",
