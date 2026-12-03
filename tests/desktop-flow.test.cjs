@@ -189,7 +189,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             { run_id: 'legacy-run', content: 'Older answer', events: [
                 { event: 'TeamToolCallStarted', tool: { tool_name: 'inspect_profile' } },
                 { event: 'TeamToolCallCompleted', tool: { tool_name: 'inspect_profile', result: 'Profile checked.' } },
-                { event: 'TeamReasoningStep', reasoning_content: 'Reading the older profile.' },
+                { event: 'TeamReasoningStep', reasoning_content: 'Reading the older profile.\n' + 'Checking the saved profile details.\n'.repeat(24) },
             ] },
             { run_id: 'plain-run', content: 'Plain answer' },
         ] } });
@@ -748,7 +748,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
         assert.match(entries[0], /Deep reasoning.*Checking saved posts\./);
         assert.match(entries[1], /Used tool: web search.*completed/i);
         assert.match(entries[2], /Deep reasoning.*Reviewing search results\./);
-        await journal.locator('.reasoning-tool-icon [data-home-icon="brain"]').first().waitFor();
+        await journal.locator('[data-tool-icon="search"]').waitFor();
         await journal.getByText('web search', { exact: true }).click();
         const preview = journal.getByRole('region', { name: 'web search preview' });
         await preview.getByRole('link', { name: 'https://example.test/posts' }).waitFor();
@@ -756,6 +756,8 @@ test('saved chats show selected tool previews and can continue from the reply pi
         await disclosures.nth(1).locator(':scope > summary').click();
         await disclosures.nth(1).getByText('Reading the older profile.').waitFor();
         assert.equal(await disclosures.nth(1).getByText('inspect profile', { exact: true }).count(), 1);
+        const wisdom = disclosures.nth(1).locator('[data-tool-icon="wisdom"]');
+        assert.match(await wisdom.evaluate(node => getComputedStyle(node).maskImage), /url\(/);
         assert.equal(await disclosures.nth(1).locator('.reasoning-tool').count(), 0);
         assert.equal(await disclosures.nth(1).getByText('Profile checked.', { exact: true }).count(), 0);
     }
@@ -786,6 +788,21 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await savedActions.getByRole('button', { name: 'Export conversation PDF' }).click();
     assert.equal((await pdf).suggestedFilename(), 'Saved conversation.pdf');
     await capture(page, 'history-reasoning');
+    const scrollport = history.locator('.history-reader-body');
+    const wheelTarget = await scrollport.boundingBox();
+    const thought = history.getByRole('region', { name: 'Deep reasoning text' }).filter({ hasText: 'Reading the older profile.' });
+    assert.equal(await thought.evaluate(node => node.scrollHeight > node.clientHeight), true);
+    const start = await scrollport.evaluate(node => { node.scrollTop = 0; return node.scrollTop; });
+    const wheelY = wheelTarget.y + wheelTarget.height / 2;
+    const scroller = await scrollport.elementHandle();
+    await page.mouse.move(52, wheelY);
+    await page.mouse.wheel(0, 240);
+    await page.waitForFunction(({ scroller, start }) => scroller.scrollTop > start, { scroller, start });
+    const afterLeftWheel = await scrollport.evaluate(node => node.scrollTop);
+    await page.mouse.move(1388, wheelY);
+    await page.mouse.wheel(0, -240);
+    await page.waitForFunction(({ scroller, afterLeftWheel }) => scroller.scrollTop < afterLeftWheel, { scroller, afterLeftWheel });
+    assert.equal(await thought.evaluate(node => node.scrollTop), 0);
     const pill = history.getByRole('form', { name: 'Continue conversation' });
     const collapsed = (await pill.boundingBox()).width;
     await pill.getByRole('button', { name: 'Ask anything' }).press('Enter');
@@ -1086,7 +1103,7 @@ test('desktop tools, search, file drop, and streamed conversation controls', asy
     await page.getByText('Checking the report.').waitFor();
     await reasoning.getByText('Deep reasoning', { exact: true }).waitFor();
     await reasoning.getByText('inspect report', { exact: true }).waitFor();
-    await reasoning.locator('.reasoning-tool-icon [data-home-icon="brain"]').first().waitFor();
+    await reasoning.locator('[data-tool-icon="wisdom"]').waitFor();
     assert.equal(await reasoning.locator('.reasoning-tool').count(), 0);
     assert.equal(await reasoning.getByText('Report checked.', { exact: true }).count(), 0);
     await page.getByAltText('Browser preview', { exact: true }).waitFor();
