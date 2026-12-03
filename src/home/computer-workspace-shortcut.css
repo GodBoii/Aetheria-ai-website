@@ -4,15 +4,15 @@
 
 .home-computer-card {
   --computer-gap: 28px;
-  --computer-paper: #17171b;
-  --computer-rim: #ffffff24;
-  --computer-light: #242429;
-  --computer-shadow: #0008;
+  --computer-paper: #0b0e14;
+  --computer-rim: #b8d4ff42;
+  --computer-glint: #eaf5ff90;
+  --computer-shadow: #000a;
   position: absolute;
   z-index: 2;
-  inset: min(0px, calc(100dvh - 293px)) auto auto calc(100% + var(--computer-gap));
-  width: min(252px, calc(100vw - 78px));
-  border-radius: 16px;
+  inset: min(0px, calc(100dvh - 298px)) auto auto calc(100% + var(--computer-gap));
+  width: min(264px, calc(100vw - 78px));
+  border-radius: 19px;
   opacity: 0;
   pointer-events: none;
   transition: opacity 170ms ease;
@@ -31,10 +31,8 @@
 }
 
 .aetheria-home[data-theme='light'] .home-computer-card {
-  --computer-paper: #f4f6fa;
-  --computer-rim: #2d37482e;
-  --computer-light: #fff;
-  --computer-shadow: #29324924;
+  --computer-rim: #dceaff70;
+  --computer-shadow: #29324945;
 }
 
 .home-computer-wave {
@@ -42,7 +40,7 @@
   border: 1px solid var(--computer-rim);
   border-radius: inherit;
   background: var(--computer-paper);
-  box-shadow: 0 12px 32px var(--computer-shadow);
+  box-shadow: 0 14px 32px var(--computer-shadow);
 }
 
 .home-computer-backdrop {
@@ -50,68 +48,55 @@
   background: var(--computer-paper);
 }
 
-.home-computer-face {
-  min-height: 100%;
-  padding: 13px 12px 63px;
-  background: linear-gradient(155deg, var(--computer-light), var(--computer-paper) 64%);
-  box-shadow: inset 0 1px #ffffff18;
-}
-
-.home-computer-heading {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 2px 8px;
-}
-
-.home-computer-heading strong { font-size: 13px; font-weight: 600; }
-.home-computer-heading time {
-  color: var(--home-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.home-computer-face p {
-  margin: 3px 0 0;
-  color: var(--home-muted);
-  font-size: 12px;
+.home-computer-artwork {
+  display: block;
+  width: 100%;
+  aspect-ratio: 264 / 144;
+  background: var(--computer-paper);
 }
 
 .home-computer-download {
   position: absolute;
-  inset: auto 7px 7px;
+  inset: 0;
   display: flex;
-  align-items: center;
+  align-items: end;
+  justify-content: space-between;
   gap: 8px;
-  min-height: 44px;
-  padding: 5px 8px;
-  border: 1px solid var(--home-line);
-  border-radius: 10px;
-  background: var(--home-secondary);
-  color: var(--home-text);
-  font-size: 12px;
-  font-weight: 500;
+  padding: 12px 13px;
+  border-radius: 18px;
+  background: linear-gradient(0deg, #060910f5, #06091085 25%, transparent 53%);
+  box-shadow: inset 0 1px 0 #eaf5ff22, inset 0 -1px 0 #aac8ff24;
+  color: #f3f7ff;
+  font-size: 13px;
+  line-height: 18px;
   text-decoration: none;
   opacity: 0;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transition: opacity 140ms ease;
+}
+
+.home-computer-download::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 var(--computer-glint), inset 1px 0 0 #eaf5ff40, inset 0 -1px #90b9ff55;
+  mask-image: linear-gradient(145deg, #000 6%, #0005 36%, transparent 65%, #0009);
+  content: '';
 }
 
 .home-computer-card[data-open='true'] .home-computer-download {
   opacity: 1;
-  transition-delay: 100ms, 0ms;
+  transition-delay: 75ms;
 }
 
-.home-computer-download:hover,
-.home-computer-download:focus-visible { background: var(--home-hover); }
+.home-computer-download strong { font-weight: 600; }
+.home-computer-download svg { flex: none; width: 17px; height: 17px; color: #dceafb; }
+.home-computer-download:hover svg,
+.home-computer-download:focus-visible svg { color: #fff; }
 .home-computer-card .home-computer-download:focus-visible {
-  outline: 2px solid var(--home-focus);
-  outline-offset: 1px;
+  outline: 2px solid #f3f7ff;
+  outline-offset: -4px;
   transition: none;
 }
-.home-computer-download svg { flex: none; width: 15px; height: 15px; }
-.home-computer-download svg:last-child { width: 12px; height: 12px; margin-inline-start: auto; }
 
 @media (prefers-reduced-motion: reduce) {
   .home-computer-card,
@@ -120,5 +105,7 @@
 
 @media (forced-colors: active) {
   .home-computer-wave { border-color: CanvasText; }
-  .home-computer-download { border-color: LinkText; }
+  .home-computer-download { background: Canvas; color: LinkText; }
+  .home-computer-download svg { color: LinkText; }
+  .home-computer-card .home-computer-download:focus-visible { outline-color: Highlight; }
 }
