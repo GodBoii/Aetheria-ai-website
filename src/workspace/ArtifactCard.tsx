@@ -55,6 +55,6 @@ export function ArtifactCard({ file, request, theme }: { file: { id: string; nam
   return <div className="conversation-artifact"><HomeIcon name="archive" /><strong>{file.name}</strong>
     <button type="button" disabled={loading} onClick={() => void open('preview')}>Preview</button>
     <button type="button" disabled={loading} onClick={() => void open('download')}>{loading ? 'Opening…' : 'Download'}</button>
-    {preview && <AttachmentPreview file={preview} theme={theme} onClose={() => setPreview(undefined)} />}
+    {preview && <AttachmentPreview file={preview} theme={theme} sourcePreview onClose={() => setPreview(undefined)} />}
     {error && <small role="alert">{error}</small>}</div>;
 }
