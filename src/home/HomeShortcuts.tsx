@@ -44,7 +44,7 @@ function FeatureCarousel({ hidden }: { hidden: boolean }) {
             <h2>{slide.title}</h2>
             <p>{slide.description}</p>
           </div>
-          <img src={slide.image} alt="" width="130" height="76" />
+          <div className="home-feature-image"><img src={slide.image} alt="" width="130" height="76" /></div>
         </div>
       </div>
       <div className="home-feature-controls" aria-label="Feature carousel controls">
