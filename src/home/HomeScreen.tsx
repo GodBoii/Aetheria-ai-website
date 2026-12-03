@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
-import { HomeComposer } from './HomeComposer';
+import { ChatComposer } from '../workspace/ChatComposer';
+import type { ApiRequest } from '../account-api';
+import { presentationTemplates } from './homeData';
 import { HomeDock } from './HomeDock';
 import { HomeIcon } from './HomeIcon';
 import { HomeShortcuts } from './HomeShortcuts';
 import './home.css';
 
-export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'computer' | 'tools' | 'voice' | 'smart-voice' | 'profile';
+export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'tools' | 'profile';
 
 export type HomeRequest =
   | { kind: 'prompt'; prompt: string; files: File[]; plan: boolean; ultra: boolean; memory: boolean; templateId?: string }
@@ -16,6 +18,8 @@ export type HomeRequest =
 export type HomeRecentItem = { id: string; title: string; meta: string };
 
 interface HomeScreenProps {
+  request: ApiRequest;
+  composerActive: boolean;
   displayName: string;
   avatarUrl?: string | null;
   goals?: readonly string[];
@@ -75,11 +79,12 @@ function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, 'theme' 
 }
 
 export function HomeScreen({
-  displayName, avatarUrl, goals = [], start, animatedIcons = false, theme, onToggleTheme, onOpenWorkspace, recentSessions = [], recentTasks = [],
+  request, composerActive, displayName, avatarUrl, goals = [], start, animatedIcons = false, theme, onToggleTheme, onOpenWorkspace, recentSessions = [], recentTasks = [],
 }: HomeScreenProps) {
   const [prompt, setPrompt] = useState('');
   const [templateId, setTemplateId] = useState<string>();
   const promptInput = useRef<HTMLTextAreaElement>(null);
+  const template = presentationTemplates.find(item => item.id === templateId);
 
   function openPanel(panel: WorkspacePanel) {
     onOpenWorkspace({ kind: 'panel', panel });
@@ -109,7 +114,14 @@ export function HomeScreen({
             <p>What can I do for you?</p>
           </div>
         </header>
-        <HomeComposer prompt={prompt} setPrompt={setPrompt} promptInput={promptInput} templateId={templateId} theme={theme} onSelectTemplate={selectTemplate} onOpenWorkspace={onOpenWorkspace} />
+        <ChatComposer request={request} active={composerActive} surface="home" theme={theme} draft={prompt} onDraftChange={setPrompt} inputRef={promptInput}
+          template={template && { name: template.name, remove: () => selectTemplate(undefined) }}
+          onOpenHistory={() => openPanel('history')} onOpenTools={() => openPanel('tools')}
+          onNewChat={() => { setPrompt(''); selectTemplate(undefined); }}
+          onSend={input => {
+            onOpenWorkspace({ kind: 'prompt', ...input, templateId });
+            setTemplateId(undefined);
+          }} />
         <HomeShortcuts goals={goals} start={start} templateId={templateId} onSelectTemplate={selectTemplate} onPrefill={prefillPrompt} onOpenWorkspace={onOpenWorkspace} recentSessions={recentSessions} recentTasks={recentTasks} />
       </div>
     </main>
