@@ -1,0 +1,392 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ApiRequest } from '../account-api';
+import { parseHistoryTranscript } from '../history/history-data';
+import { isRecord } from '../onboarding/model';
+import { presentationTemplates } from '../home/homeData';
+import { createChatConnection, prepareMessageFiles, type ChatFile } from './transport';
+import { workspaceTools, type ToolSettings } from './tool-config';
+import type { DeploymentProject } from '../account/services/AccountServices';
+import { parsePresentation, type Presentation } from './PresentationCard';
+import { readBrowserDevicePreferences } from '../browser-device-preferences';
+
+export interface SelectedChat { id: string; title: string }
+export interface TurnRequest {
+  prompt: string;
+  files: File[];
+  plan: boolean;
+  ultra: boolean;
+  memory: boolean;
+  templateId?: string;
+}
+export interface Turn {
+  id: string;
+  prompt: string;
+  fileNames: string[];
+  answer: string;
+  activity: string;
+  media: { src: string; title: string }[];
+  presentations: Presentation[];
+  error?: string;
+}
+export type RunStatus = 'ready' | 'running' | 'stopping';
+type Run = {
+  id: string;
+  requestId?: string;
+  sent: boolean;
+  controller: AbortController;
+  request: TurnRequest;
+  config: Record<string, boolean>;
+  attachments: ChatFile[];
+  context: readonly SelectedChat[];
+  planText: string;
+};
+type PlanReview = { run: Run; text: string };
+type Question = { id: string; title: string; choices: string[]; multi: boolean };
+export type AgentQuestions = { requestId: string; questions: Question[]; messageId: string };
+
+const defaults = Object.fromEntries(workspaceTools.map(([key]) => [key, true]));
+const hasText = (value: unknown): value is string => typeof value === 'string' && Boolean(value);
+const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request could not complete.';
+
+function parseQuestions(value: Record<string, unknown>): AgentQuestions | null {
+  if (!hasText(value.requestId) || !hasText(value.id) || !Array.isArray(value.questions)) return null;
+  const questions = value.questions.flatMap((raw: unknown) => {
+    if (!isRecord(raw) || !hasText(raw.id) || !hasText(raw.question)) return [];
+    const choices: unknown[] = Array.isArray(raw.options) ? raw.options : [];
+    return [{
+      id: raw.id, title: raw.question, multi: raw.multiSelect === true || raw.allow_multiple === true,
+      choices: choices.flatMap(choice => isRecord(choice) && hasText(choice.label) ? [choice.label] : []),
+    }];
+  });
+  return questions.length ? { requestId: value.requestId, messageId: value.id, questions } : null;
+}
+
+function blankTurn(id: string, prompt = '', files: string[] = []): Turn {
+  return { id, prompt, fileNames: files, answer: '', activity: '', media: [], presentations: [] };
+}
+
+function inlineImage(value: unknown, type: unknown) {
+  if (!hasText(value) || value.length > 20_000_000) return null;
+  if (/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value)) return value;
+  const mime = typeof type === 'string' && /^image\/(?:png|jpeg|webp|gif)$/.test(type) ? type : 'image/png';
+  return /^[A-Za-z0-9+/=]+$/.test(value) ? `data:${mime};base64,${value}` : null;
+}
+
+export function useConversation({ request, conversationId, restore, context, tools, coder, project, visible }: {
+  request: ApiRequest;
+  conversationId: string;
+  restore: boolean;
+  context: readonly SelectedChat[];
+  tools: ToolSettings;
+  coder: boolean;
+  visible: boolean;
+  project?: DeploymentProject;
+}) {
+  const [state, setState] = useState<RunStatus>('ready');
+  const [connection, setConnection] = useState<'connecting' | 'connected' | 'offline'>('connecting');
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [plan, setPlan] = useState<PlanReview | null>(null);
+  const [questions, setQuestions] = useState<AgentQuestions | null>(null);
+  const [notice, setNotice] = useState('');
+  const [title, setTitle] = useState('');
+  const [savedCoder, setSavedCoder] = useState(false);
+  const [readRevision, setReadRevision] = useState(0);
+  const [readStatus, setReadStatus] = useState<'loading' | 'ready' | 'error'>(restore ? 'loading' : 'ready');
+  const wire = useRef<ReturnType<typeof createChatConnection>>(null);
+  const active = useRef<Run>(null);
+  const lastRequest = useRef<TurnRequest>(null);
+  const stopTimer = useRef<number>(0);
+  const pendingAnswers = useRef<{ id: string; dispose: (error: Error) => void }>(null);
+  const visibleRef = useRef(visible);
+
+  useEffect(() => { visibleRef.current = visible; }, [visible]);
+
+  function updateTurn(id: string, update: (turn: Turn) => Turn) {
+    setTurns(current => current.some(turn => turn.id === id)
+      ? current.map(turn => turn.id === id ? update(turn) : turn)
+      : [...current, update(blankTurn(id))]);
+  }
+
+  function finishRun(id: string) {
+    if (active.current?.id !== id) return;
+    active.current = null;
+    window.clearTimeout(stopTimer.current);
+    setQuestions(null);
+    setState('ready');
+  }
+
+  useEffect(() => {
+    if (!restore) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setReadStatus('loading');
+    setNotice('');
+    void request(`/api/sessions/${encodeURIComponent(conversationId)}/history`, { signal }).then(value => {
+      if (signal.aborted) return;
+      const transcript = parseHistoryTranscript(value);
+      if (transcript.workspace === 'computer') throw new Error('Continue computer-control chats in the Aetheria desktop app.');
+      setSavedCoder(transcript.workspace === 'coder');
+      setTitle(transcript.title ?? '');
+      setTurns(transcript.turns.map(turn => ({
+        ...blankTurn(turn.id, turn.question),
+        answer: turn.answer,
+        activity: turn.activity.map(item => `${item.label}\n${item.text}`).join('\n\n'),
+      })));
+      setReadStatus('ready');
+    }).catch(error => {
+      if (!signal.aborted) {
+        setNotice(errorText(error));
+        setReadStatus('error');
+      }
+    });
+    return () => controller.abort();
+  }, [conversationId, restore, request, readRevision]);
+
+  useEffect(() => {
+    if (readStatus !== 'ready') return;
+    const transport = createChatConnection();
+    wire.current = transport;
+    const { socket } = transport;
+    function connect() {
+      setConnection('connected');
+      const auth = socket.auth;
+      socket.emit('join_conversation', { conversationId, accessToken: typeof auth === 'object' ? auth.token : undefined });
+    }
+    function reply(value: unknown) {
+      if (!isRecord(value) || !hasText(value.id) || active.current?.id !== value.id) return;
+      const id = value.id;
+      const content = typeof value.content === 'string' ? value.content : '';
+      const reasoning = typeof value.reasoning_content === 'string' ? value.reasoning_content.replace(/<\/?(?:think|reasoning)>/gi, '') : '';
+      updateTurn(id, turn => ({ ...turn,
+        answer: value.is_log ? turn.answer : turn.answer + content,
+        activity: turn.activity + reasoning + (value.is_log ? content : ''),
+      }));
+      if (value.done === true) {
+        finishRun(id);
+        const settings = readBrowserDevicePreferences();
+        if ((!visibleRef.current || document.hidden) && settings.runCompleteNotifications !== false && settings.nativeNotifications !== false
+          && 'Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+          void navigator.serviceWorker.getRegistration().then(registration => registration?.showNotification('Aetheria AI', {
+            body: 'Your response is ready.', icon: '/assets/icon.png', tag: `aetheria-${conversationId}`,
+          })).catch(() => {});
+        }
+      }
+    }
+    function activity(value: unknown) {
+      if (!isRecord(value) || !hasText(value.id) || active.current?.id !== value.id) return;
+      const text = typeof value.step === 'string' ? value.step
+        : typeof value.reasoning_content === 'string' ? value.reasoning_content
+          : hasText(value.name) ? `${value.type === 'tool_end' ? 'Completed' : 'Used'} ${value.name.replaceAll('_', ' ')}` : '';
+      if (text) updateTurn(value.id, turn => ({ ...turn, activity: `${turn.activity}\n${text}` }));
+    }
+    function planReply(value: unknown) {
+      const run = active.current;
+      if (!run?.requestId || !isRecord(value) || (value.requestId !== run.requestId && value.messageId !== run.id)) return;
+      if (value.success === false) {
+        updateTurn(run.id, turn => ({ ...turn, error: hasText(value.error) ? value.error : 'Could not create the plan.' }));
+        finishRun(run.id);
+        return;
+      }
+      const body = typeof value.plan === 'string' ? value.plan : typeof value.content === 'string' ? value.content : '';
+      if (body) run.planText = body.startsWith(run.planText) ? body : run.planText + body;
+      if (value.done === true || hasText(value.plan)) {
+        if (run.planText.trim()) setPlan({ run, text: run.planText });
+        else updateTurn(run.id, turn => ({ ...turn, error: 'The agent returned an empty plan.' }));
+        finishRun(run.id);
+      }
+    }
+    function status(value: unknown) {
+      if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
+      if (value.status === 'cancelled' || value.status === 'failed') {
+        if (active.current?.id === value.messageId) {
+          updateTurn(value.messageId, turn => ({ ...turn, error: value.status === 'cancelled' ? 'Response stopped.' : 'The agent could not finish this request.' }));
+          finishRun(value.messageId);
+        }
+      }
+    }
+    function catchup(value: unknown) {
+      if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
+      if (hasText(value.title)) setTitle(value.title);
+      const id = value.messageId;
+      const answer = value.content;
+      if (typeof answer === 'string') updateTurn(id, turn => ({ ...turn, answer }));
+      finishRun(id);
+    }
+    socket.on('connect', connect);
+    socket.on('disconnect', () => setConnection('offline'));
+    socket.on('connect_error', () => setConnection('offline'));
+    socket.on('response', reply);
+    socket.on('agent_step', activity);
+    socket.on('reasoning_step', activity);
+    socket.on('plan_response', planReply);
+    socket.on('run_status', status);
+    socket.on('run_catchup', catchup);
+    socket.on('image_generated', (value: unknown) => {
+      if (!isRecord(value)) return;
+      const id = value.id ?? value.messageId;
+      const src = inlineImage(value.image_base64 ?? value.base64, value.mime_type);
+      if (!hasText(id) || !src || active.current?.id !== id) return;
+      updateTurn(id, turn => turn.media.length >= 8 || turn.media.some(item => item.src === src)
+        ? turn : { ...turn, media: [...turn.media, { src, title: 'Generated Image' }] });
+    });
+    socket.on('presentation_generated', (value: unknown) => {
+      if (!isRecord(value)) return;
+      const id = value.id ?? value.messageId;
+      const presentation = parsePresentation(value.metadata);
+      if (!hasText(id) || !presentation || active.current?.id !== id) return;
+      updateTurn(id, turn => ({ ...turn,
+        presentations: [...turn.presentations.filter(item => item.id !== presentation.id), presentation],
+      }));
+    });
+    socket.on('browser_screenshot', (value: unknown) => {
+      if (!isRecord(value) || !active.current) return;
+      const id = active.current.id;
+      const src = inlineImage(value.screenshot ?? value.image_base64 ?? value.imageData, value.mime_type);
+      if (!src) return;
+      updateTurn(id, turn => ({
+        ...turn,
+        media: [...turn.media.filter(item => item.title !== 'Browser preview'), { src, title: 'Browser preview' }],
+      }));
+    });
+    socket.on('error', (value: unknown) => {
+      const run = active.current;
+      if (!run || !isRecord(value) || (hasText(value.id) && value.id !== run.id)) return;
+      const message = hasText(value.message) ? value.message : 'The agent could not finish this request.';
+      updateTurn(run.id, turn => ({ ...turn, error: message }));
+      finishRun(run.id);
+    });
+    socket.on('user_question', (value: unknown) => {
+      if (isRecord(value) && value.conversationId === conversationId) {
+        const parsed = parseQuestions(value);
+        if (parsed && active.current?.id === parsed.messageId) setQuestions(parsed);
+      }
+    });
+    void transport.start().catch(error => {
+      if (wire.current !== transport) return;
+      setNotice(errorText(error));
+      setConnection('offline');
+    });
+    return () => {
+      if (wire.current === transport) wire.current = null;
+      active.current?.controller.abort();
+      pendingAnswers.current?.dispose(new Error('The conversation closed.'));
+      window.clearTimeout(stopTimer.current);
+      transport.dispose();
+    };
+  }, [conversationId, readStatus]);
+
+  const send = useCallback(async (input: TurnRequest, approved?: Run) => {
+    const transport = wire.current;
+    if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
+    if (active.current) throw new Error('Wait for the current response to finish.');
+    if (!input.prompt.trim() && !input.files.length && !context.length && !approved) return;
+    const id = crypto.randomUUID();
+    const run: Run = {
+      id,
+      requestId: input.plan ? crypto.randomUUID() : undefined,
+      controller: new AbortController(),
+      request: input,
+      sent: false,
+      attachments: approved?.attachments ?? [],
+      context: approved?.context ?? context,
+      config: approved?.config ?? { ...defaults, ...tools, use_memory: input.memory, enable_computer_control: false },
+      planText: '',
+    };
+    const { signal } = run.controller;
+    active.current = run;
+    setState('running');
+    setNotice('');
+    lastRequest.current = input;
+    try {
+      let message = input.prompt.trim();
+      if (!approved) {
+        const { attachments, inline } = await prepareMessageFiles(input.files, request, signal, input.ultra);
+        run.attachments = attachments;
+        for (const file of inline) message += `\n\nAttached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``;
+      }
+      const template = presentationTemplates.find(item => item.id === input.templateId);
+      if (template) {
+        message += `\n\nCreate the PowerPoint using the selected "${template.name}" template. Use template="${template.id}" with create_presentation_from_outline or create_presentation. Keep the selected template unless the user changes it. Submit the deck in one compact call.`;
+      }
+      const selected = run.context.map(item => ({ session_id: item.id, title: item.title }));
+      setTurns(current => [...current, blankTurn(id, approved ? 'Approved plan' : input.prompt, input.files.map(file => file.name))]);
+      await transport.send(input.plan ? 'plan_request' : 'send_message', {
+        ...(input.plan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
+        conversationId,
+        message,
+        config: run.config,
+        context_session_ids: selected.map(item => item.session_id),
+        files: run.attachments,
+        thinking_mode: input.ultra ? 'ultra' : 'standard',
+        is_deepsearch: false,
+        ...((coder || savedCoder) ? { agent_mode: 'coder', coder_execution_target: 'cloud',
+          workspace_context: project ? { site_id: project.site_id, deployment_id: project.deployment_id,
+            hostname: project.hostname, project_name: project.project_name } : {} } : {}),
+      }, signal);
+      run.sent = true;
+      if (approved) setPlan(null);
+    } catch (error) {
+      setTurns(current => current.filter(turn => turn.id !== id));
+      finishRun(id);
+      throw error;
+    }
+  }, [conversationId, context, request, tools, coder, savedCoder, project]);
+
+  async function stop() {
+    const run = active.current;
+    if (!run || state === 'stopping') return;
+    if (!run.sent) {
+      run.controller.abort();
+      finishRun(run.id);
+      return;
+    }
+    setState('stopping');
+    try {
+      await wire.current?.send('send_message', { type: 'terminate_session', conversationId, id: run.id });
+      if (active.current?.id !== run.id) return;
+      stopTimer.current = window.setTimeout(() => {
+        if (active.current?.id !== run.id) return;
+        setNotice('Waiting for the agent to confirm the stop request.');
+        setState('running');
+      }, 7000);
+    } catch (error) {
+      setNotice(errorText(error));
+      setState('running');
+    }
+  }
+
+  async function submitAnswers(current: AgentQuestions, answers: Record<string, { selected?: string[]; text?: string }>) {
+    const transport = wire.current;
+    if (!transport || pendingAnswers.current) throw new Error('The chat is waiting to reconnect.');
+    await new Promise<void>((resolve, reject) => {
+      const { socket } = transport;
+      function done(error?: Error) {
+        window.clearTimeout(timer);
+        socket.off('user_question_ack', acknowledge);
+        pendingAnswers.current = null;
+        if (error) reject(error);
+        else resolve();
+      }
+      function acknowledge(value: unknown) {
+        if (!isRecord(value) || value.requestId !== current.requestId) return;
+        if (value.success !== true) done(new Error(hasText(value.error) ? value.error : 'Could not submit answers.'));
+        else {
+          setQuestions(null);
+          done();
+        }
+      }
+      const timer = window.setTimeout(() => done(new Error('The agent did not confirm your answers. Retry.')), 15_000);
+      pendingAnswers.current = { id: current.requestId, dispose: done };
+      socket.on('user_question_ack', acknowledge);
+      void transport.send('submit_user_answers', { requestId: current.requestId, conversationId, id: current.messageId, answers })
+        .catch(error => done(new Error(errorText(error))));
+    });
+  }
+
+  return {
+    conversationId, state, connection, turns, plan, questions, notice, title, readStatus, send, stop, submitAnswers,
+    dismissPlan() { setPlan(null); },
+    retryRead() { setReadRevision(current => current + 1); },
+    async retry() { if (lastRequest.current) await send(lastRequest.current); },
+  };
+}
