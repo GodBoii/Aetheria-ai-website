@@ -3,7 +3,46 @@ import type { ApiRequest } from '../account-api';
 import { isRecord } from '../onboarding/model';
 
 type VoiceMode = 'dictation' | 'smart';
-type VoiceStatus = { mode: VoiceMode; phase: 'listening' | 'transcribing' };
+export type VoiceStatus =
+  | { mode: VoiceMode; phase: 'starting' | 'transcribing' }
+  | { mode: 'dictation'; phase: 'listening'; speaking: boolean }
+  | { mode: 'smart'; phase: 'listening'; stream: MediaStream };
+
+interface BrowserRecognizer {
+  lang: string;
+  continuous: boolean;
+  onstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onspeechend: (() => void) | null;
+  onend: (() => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+declare global {
+  interface Window {
+    SpeechRecognition?: new () => BrowserRecognizer;
+    webkitSpeechRecognition?: new () => BrowserRecognizer;
+  }
+}
+
+const dictationErrors: Record<string, string> = {
+  'not-allowed': 'Allow microphone access in your browser to use dictation.',
+  'service-not-allowed': 'The browser’s speech service is unavailable. Try Chrome or use the smart mic.',
+  'audio-capture': 'No microphone is available. Check your browser’s microphone settings.',
+  'no-speech': 'No speech detected. Try again.',
+  network: 'The browser’s speech service could not connect. Try Chrome or use the smart mic.',
+  'language-not-supported': 'Dictation is unavailable for your browser’s current language.',
+};
+
+interface VoiceSession {
+  mode: VoiceMode;
+  stop: () => void;
+  cancel: () => void;
+}
 
 async function audioWav(blob: Blob) {
   const context = new AudioContext();
@@ -49,90 +88,151 @@ async function audioWav(blob: Blob) {
   }
 }
 
-export function useDictation({ request, onText, onError }: { request: ApiRequest; onText: (value: string) => void; onError: (message: string) => void }) {
+export function useComposerVoice({ request, active, onText, onError }: {
+  request: ApiRequest;
+  active: boolean;
+  onText: (value: string, mode: VoiceMode) => void;
+  onError: (message: string) => void;
+}) {
   const [status, setStatus] = useState<VoiceStatus>();
-  const recording = useRef<{ stop: () => void }>(null);
-  const inProgress = useRef<AbortController>(null);
+  const current = useRef<VoiceSession>(null);
 
-  function discard() {
-    inProgress.current?.abort();
-    inProgress.current = null;
-    recording.current?.stop();
-    recording.current = null;
+  function finish(session: VoiceSession, error?: string) {
+    if (current.current !== session) return;
+    current.current = null;
     setStatus(undefined);
+    if (error) onError(error);
   }
 
-  useEffect(() => () => {
-    inProgress.current?.abort();
-    recording.current?.stop();
-  }, []);
+  useEffect(() => {
+    if (!active) setStatus(undefined);
+    return () => {
+      const session = current.current;
+      current.current = null;
+      session?.cancel();
+    };
+  }, [active]);
 
-  async function toggle(mode: VoiceMode) {
-    if (recording.current) {
-      recording.current.stop();
+  function startDictation() {
+    const Recognizer = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    if (!Recognizer) {
+      onError('This browser doesn’t support speech dictation. Try Chrome or use the smart mic.');
       return;
     }
-    if (inProgress.current) return;
+    const recognition = new Recognizer();
+    recognition.lang = navigator.language || 'en-US';
+    recognition.continuous = true;
+    let stopping = false;
+    const session: VoiceSession = {
+      mode: 'dictation',
+      stop() {
+        if (stopping) return;
+        stopping = true;
+        setStatus({ mode: 'dictation', phase: 'transcribing' });
+        recognition.stop();
+      },
+      cancel() { recognition.abort(); },
+    };
+    const listen = (speaking: boolean) => {
+      if (current.current === session && !stopping) setStatus({ mode: 'dictation', phase: 'listening', speaking });
+    };
+    recognition.onstart = () => listen(false);
+    recognition.onspeechstart = () => listen(true);
+    recognition.onspeechend = () => listen(false);
+    recognition.onend = () => finish(session);
+    recognition.onerror = ({ error }) => finish(session, error === 'aborted' ? undefined : dictationErrors[error] ?? 'Dictation failed. Try again.');
+    recognition.onresult = ({ resultIndex, results }) => {
+      if (current.current !== session) return;
+      const phrases: string[] = [];
+      for (let index = resultIndex; index < results.length; index++) {
+        const result = results[index];
+        if (result?.isFinal && result[0].transcript.trim()) phrases.push(result[0].transcript.trim());
+      }
+      if (phrases.length) onText(phrases.join(' '), 'dictation');
+    };
+    current.current = session;
+    setStatus({ mode: 'dictation', phase: 'starting' });
+    try { recognition.start(); }
+    catch { finish(session, 'Could not start dictation. Check your microphone permissions.'); }
+  }
+
+  async function startSmart() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      onError('Voice input is unavailable in this browser.');
+      onError('Smart voice input is unavailable in this browser.');
       return;
     }
     const controller = new AbortController();
     const { signal } = controller;
-    inProgress.current = controller;
+    let stream: MediaStream | undefined;
+    let recorder: MediaRecorder | undefined;
+    let timer: number | undefined;
+    function stopRecording() {
+      window.clearTimeout(timer);
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      stream?.getTracks().forEach(track => track.stop());
+    }
+    const session: VoiceSession = {
+      mode: 'smart',
+      stop: stopRecording,
+      cancel() { controller.abort(); stopRecording(); },
+    };
+    current.current = session;
+    setStatus({ mode: 'smart', phase: 'starting' });
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (signal.aborted) {
-        stream.getTracks().forEach(track => track.stop());
+        stopRecording();
         return;
       }
-      let recorder: MediaRecorder;
-      try { recorder = new MediaRecorder(stream); }
-      catch (error) {
-        stream.getTracks().forEach(track => track.stop());
-        throw error;
-      }
+      recorder = new MediaRecorder(stream);
+      const mimeType = recorder.mimeType;
       const chunks: Blob[] = [];
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-      recorder.onerror = () => { if (!signal.aborted) onError('Voice recording failed. Try again.'); discard(); };
-      const timer = window.setTimeout(stop, 116_000);
-      function stop() {
-        window.clearTimeout(timer);
-        if (recorder.state !== 'inactive') recorder.stop();
-        stream.getTracks().forEach(track => track.stop());
-      }
+      recorder.onerror = () => {
+        finish(session, 'Voice recording failed. Try again.');
+        session.cancel();
+      };
       recorder.onstop = () => {
-        recording.current = null;
+        stopRecording();
         if (signal.aborted) return;
-        setStatus({ mode, phase: 'transcribing' });
-        void audioWav(new Blob(chunks, { type: recorder.mimeType })).then(audio => {
+        if (!chunks.length) {
+          finish(session, 'No audio was recorded. Try again.');
+          return;
+        }
+        setStatus({ mode: 'smart', phase: 'transcribing' });
+        void audioWav(new Blob(chunks, { type: mimeType })).then(audio => {
           signal.throwIfAborted();
           return request('/api/mic/transcribe', { method: 'POST', body: { audio, format: 'wav', language: 'en' }, signal });
         }).then(result => {
           if (signal.aborted) return;
           const text = isRecord(result) ? result.text ?? result.raw_text : null;
           if (typeof text !== 'string' || !text.trim()) throw new Error('No speech detected.');
-          onText(text.trim());
+          onText(text.trim(), 'smart');
         }).catch(error => {
-          if (!signal.aborted) onError(error instanceof Error ? error.message : 'Voice input could not be transcribed.');
+          if (!signal.aborted) finish(session, error instanceof Error ? error.message : 'Voice input could not be transcribed.');
         }).finally(() => {
-          if (inProgress.current === controller) {
-            inProgress.current = null;
-            setStatus(undefined);
-          }
+          finish(session);
         });
       };
-      try { recorder.start(); }
-      catch (error) {
-        stop();
-        throw error;
-      }
-      recording.current = { stop };
-      setStatus({ mode, phase: 'listening' });
+      recorder.start();
+      timer = window.setTimeout(stopRecording, 116_000);
+      setStatus({ mode: 'smart', phase: 'listening', stream });
     } catch (error) {
-      if (!signal.aborted) onError(error instanceof Error ? error.message : 'Microphone access failed.');
-      if (inProgress.current === controller) inProgress.current = null;
+      stopRecording();
+      if (!signal.aborted) finish(session, error instanceof Error ? error.message : 'Microphone access failed.');
     }
   }
-  return { status, toggle, discard };
+
+  function toggle(mode: VoiceMode) {
+    if (current.current) {
+      if (current.current.mode === mode && status?.phase === 'listening') current.current.stop();
+      return;
+    }
+    if (!active) return;
+    onError('');
+    if (mode === 'dictation') startDictation();
+    else void startSmart();
+  }
+
+  return { status, toggle };
 }
