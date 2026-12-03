@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import type { ApiRequest } from '../account-api';
 import { parseHistoryFiles, type HistoryFile } from '../history/history-data';
 import { HomeIcon } from '../home/HomeIcon';
+import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
 import { useConversation, type AgentQuestions, type SelectedChat, type TurnRequest } from './useConversation';
 import { useDictation } from './useDictation';
@@ -14,6 +15,8 @@ import './conversation.css';
 interface Props {
   request: ApiRequest;
   theme: 'dark' | 'light';
+  animatedIcons: boolean;
+  avatarUrl: string | null;
   visible: boolean;
   id: string;
   restore?: boolean;
@@ -124,7 +127,7 @@ function QuestionForm({ value, onSubmit, onStop }: {
 }
 
 export function ConversationWindow({
-  request, theme, visible, id, restore = false, coder = false, project, initialPrompt, initialVoice, initialFiles,
+  request, theme, animatedIcons, avatarUrl, visible, id, restore = false, coder = false, project, initialPrompt, initialVoice, initialFiles,
   tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenTools, onOpenCoder, onHome,
 }: Props) {
   const [draft, setDraft] = useState('');
@@ -187,14 +190,15 @@ export function ConversationWindow({
     }
   }
 
+  const dockActions = {
+    profile: onOpenAccount,
+    tasks: onOpenTasks,
+    coder: () => onOpenCoder(run.conversationId),
+  };
+
   return (
-    <main className="aetheria-home conversation-workspace" data-theme={theme} aria-label="Aetheria conversation" hidden={!visible}>
-      <nav className="home-dock" aria-label="Workspace shortcuts">
-        <button className="home-icon-button" type="button" aria-label="Profile" title="Profile" onClick={onOpenAccount}><HomeIcon name="settings" /></button>
-        <button className="home-icon-button" type="button" aria-label="Tasks" title="Tasks" onClick={onOpenTasks}><HomeIcon name="tasks" /></button>
-        <button className="home-icon-button" type="button" aria-label="Coder Workspace" title="Coder Workspace" onClick={() => onOpenCoder(run.conversationId)}><HomeIcon name="code" /></button>
-        <button className="home-icon-button" type="button" aria-label="Computer Workspace, available in the desktop app" title="Available in the desktop app" aria-disabled="true"><HomeIcon name="computer" /></button>
-      </nav>
+    <main className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria conversation" hidden={!visible}>
+      <HomeDock avatarUrl={avatarUrl} onOpen={panel => dockActions[panel]()} />
       <header className="conversation-topbar">
         <button type="button" onClick={goHome}><HomeIcon name="left" /> Home</button>
         <h1>{run.title || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
