@@ -1,17 +1,28 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import { attachmentError, fileKey, maxAttachments } from '../workspace/attachment-files';
-import type { TurnRequest } from '../workspace/useConversation';
+import type { RunStatus, TurnRequest } from '../workspace/useConversation';
 
-export function HistoryReply({ onSend, inactive }: { onSend: (input: TurnRequest) => void; inactive: boolean }) {
+interface Props {
+  onSend: (input: TurnRequest) => Promise<void>;
+  onStop: () => void;
+  inactive: boolean;
+  connected: boolean;
+  stage: RunStatus;
+}
+
+export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const canSend = Boolean(draft.trim() || files.length);
+  const canSubmit = canSend && connected && !submitting && stage === 'ready';
+  const busy = submitting || stage !== 'ready';
 
   useLayoutEffect(() => {
     if (expanded) editor.current?.focus();
@@ -31,15 +42,32 @@ export function HistoryReply({ onSend, inactive }: { onSend: (input: TurnRequest
     setError([...errors].join(' '));
   }
 
+  async function send() {
+    if (!expanded || !canSubmit) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      await onSend({ prompt: draft.trim(), files, memory: true, plan: false, ultra: false });
+      setDraft('');
+      setFiles([]);
+    } catch (failure) {
+      if (!(failure instanceof DOMException && failure.name === 'AbortError')) {
+        setError(failure instanceof Error ? failure.message : 'Could not send your message.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <footer className="history-reply" inert={inactive}>
       <form className="history-reply-pill" data-expanded={expanded} aria-label="Continue conversation"
         onSubmit={event => {
           event.preventDefault();
-          if (expanded && canSend) onSend({ prompt: draft.trim(), files, memory: true, plan: false, ultra: false });
+          void send();
         }}
         onKeyDown={event => {
-          if (!expanded || event.key !== 'Escape') return;
+          if (!expanded || busy || event.key !== 'Escape') return;
           event.preventDefault();
           event.stopPropagation();
           setExpanded(false);
@@ -53,7 +81,7 @@ export function HistoryReply({ onSend, inactive }: { onSend: (input: TurnRequest
             {files.length > 0 && <ul className="history-reply-files" aria-label="Attachments">
               {files.map(file => <li key={fileKey(file)}>
                 <span title={file.name}>{file.name}</span>
-                <button type="button" aria-label={`Remove ${file.name}`} onClick={() => {
+                <button type="button" disabled={submitting} aria-label={`Remove ${file.name}`} onClick={() => {
                   setFiles(current => current.filter(item => item !== file));
                   setError('');
                 }}><HomeIcon name="close" /></button>
@@ -65,17 +93,24 @@ export function HistoryReply({ onSend, inactive }: { onSend: (input: TurnRequest
                 if (event.currentTarget.files) addFiles(event.currentTarget.files);
                 event.currentTarget.value = '';
               }} />
-              <button className="history-reply-add" type="button" aria-label="Attach files" title="Attach files"
+              <button className="history-reply-add" type="button" disabled={submitting} aria-label="Attach files" title="Attach files"
                 onClick={() => picker.current?.click()}><HomeIcon name="plus" /></button>
               <textarea ref={editor} aria-label="Ask anything" placeholder="Ask anything" rows={1}
-                enterKeyHint="send" value={draft} onChange={event => setDraft(event.target.value)}
+                enterKeyHint="send" value={draft} readOnly={submitting} onChange={event => setDraft(event.target.value)}
                 onKeyDown={event => {
                   if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
                   event.preventDefault();
-                  if (canSend) event.currentTarget.form?.requestSubmit();
+                  if (canSubmit) event.currentTarget.form?.requestSubmit();
                 }} />
-              <button className="history-reply-send" type="submit" aria-label="Send message" title="Send message"
-                disabled={!canSend}><HomeIcon name="send" /></button>
+              {stage === 'ready' ? (
+                <button className="history-reply-send" type="submit" aria-label="Send message" title="Send message"
+                  disabled={!canSubmit}><HomeIcon name="send" /></button>
+              ) : (
+                <button className="history-reply-send" type="button" aria-label="Stop response" title="Stop response"
+                  disabled={stage === 'stopping'} onClick={onStop}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>
+                </button>
+              )}
             </div>
           </>
         )}
