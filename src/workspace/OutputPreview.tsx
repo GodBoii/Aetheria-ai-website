@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { HomeIcon } from '../home/HomeIcon';
 import { PreviewViewer } from './PreviewViewer';
 import { StructuredPreview, type StructuredKind } from './StructuredPreview';
 import './output-preview.css';
@@ -99,8 +100,10 @@ export function OutputPreview({ kind, source, title = previewTitle[kind] }: { ki
 
   return <div className="output-preview">
     <PreviewViewer title={title} panByDefault={kind === 'mermaid' || kind === 'svg'} allowPan={mode === 'preview'} toolbar={<div className="output-preview-switch" role="group" aria-label={`${title} display`}>
-      <button type="button" aria-pressed={mode === 'preview'} aria-controls={contentId} onClick={() => setMode('preview')}>Preview</button>
-      <button type="button" aria-pressed={mode === 'code'} aria-controls={contentId} onClick={() => setMode('code')}>Code</button>
+      <button type="button" aria-label="Preview" title="Preview" aria-pressed={mode === 'preview'} aria-controls={contentId}
+        onClick={() => setMode('preview')}><HomeIcon name="eye" /></button>
+      <button type="button" aria-label="Code" title="Code" aria-pressed={mode === 'code'} aria-controls={contentId}
+        onClick={() => setMode('code')}><HomeIcon name="code" /></button>
     </div>}>
     <div id={contentId} className="output-preview-body">
       {mode === 'code' ? <pre tabIndex={0}><code className={`language-${kind}`}>{source}</code></pre>
