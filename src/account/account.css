@@ -191,10 +191,6 @@
 .account-settings-card p { color: var(--account-muted); margin: 5px 0 13px; }
 .account-settings-card > :last-child { margin-block-end: 0; }
 .account-settings-card .account-setting-row:last-of-type { padding-bottom: 0; }
-.account-local { display: grid; grid-template-columns: 1fr auto; align-items: end; }
-.account-local h4 { grid-column: 1 / -1; }
-.account-local p { margin-bottom: 0; }
-.account-local > span { color: var(--account-muted); font-size: 13px; }
 .account-identity { display: flex; align-items: center; gap: 15px; }
 .account-identity img, .account-avatar { width: 48px; height: 48px; flex: none; border-radius: 50%; object-fit: cover; }
 .account-avatar { display: grid; place-items: center; background: var(--account-hover); font-size: 22px; }
