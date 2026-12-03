@@ -1,0 +1,87 @@
+[data-home-icon] :is([data-icon-motion='flash'], [data-icon-motion='sweep']) { opacity: 0; }
+.home-icon-outline { display: none; }
+[data-animated-icons='true'] .home-icon-outline { display: block; }
+[data-animated-icons='true'] .home-icon-solid { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-animated-icons='true'] [data-home-icon] [data-icon-motion] {
+    --icon-phase: 0s;
+    --icon-beat: 0s;
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: var(--icon-animation) var(--icon-period, 5.4s) var(--icon-ease, ease) calc(var(--icon-phase) + var(--icon-beat)) infinite both;
+  }
+
+  [data-animated-icons='true'] button:is(:focus-visible, [data-dock-focused]) { --icon-period: 1.5s; }
+  [data-animated-icons='true'] :is([data-home-icon='tasks'], [data-home-icon='plan'], [data-home-icon='mic']) [data-icon-motion] { --icon-phase: -.54s; }
+  [data-animated-icons='true'] :is([data-home-icon='code'], [data-home-icon='attach'], [data-home-icon='chats']) [data-icon-motion] { --icon-phase: -1.08s; }
+  [data-animated-icons='true'] :is([data-home-icon='computer'], [data-home-icon='shuffle'], [data-home-icon='brain']) [data-icon-motion] { --icon-phase: -1.62s; }
+  [data-animated-icons='true'] [data-home-icon] [data-icon-beat='1'] { --icon-beat: -.189s; }
+  [data-animated-icons='true'] [data-home-icon] [data-icon-beat='2'] { --icon-beat: -.378s; }
+  [data-animated-icons='true'] [data-home-icon] [data-icon-beat='3'] { --icon-beat: -.567s; }
+  [data-animated-icons='true'] [data-home-icon] .home-icon-task-box { transform-origin: 6px 8px; }
+  [data-animated-icons='true'] [data-home-icon] .home-icon-monitor { transform-origin: 12px 10px; }
+
+  [data-icon-motion='spin'] { --icon-animation: aetheria-icon-spin; --icon-ease: cubic-bezier(.65, 0, .35, 1); }
+  [data-icon-motion='pulse'] { --icon-animation: aetheria-icon-pulse; }
+  [data-icon-motion='swell'] { --icon-animation: aetheria-icon-swell; }
+  [data-icon-motion='draw'] { --icon-animation: aetheria-icon-draw; --icon-ease: cubic-bezier(.22, 1, .36, 1); }
+  [data-icon-motion='flash'] { --icon-animation: aetheria-icon-flash; --icon-ease: ease-in-out; }
+  [data-icon-motion='sweep'] { --icon-animation: aetheria-icon-sweep; --icon-ease: cubic-bezier(.45, 0, .55, 1); }
+  [data-icon-motion='tilt'] { --icon-animation: aetheria-icon-tilt; --icon-ease: cubic-bezier(.36, .07, .19, .97); }
+  [data-icon-motion='left'] { --icon-shift: -1.8px; --icon-animation: aetheria-icon-shift; }
+  [data-icon-motion='right'] { --icon-shift: 1.8px; --icon-animation: aetheria-icon-shift; }
+
+  .home-smart-voice-icon { overflow: visible; transition: transform 420ms cubic-bezier(.16, 1, .3, 1); }
+  .home-voice-wave rect, .home-voice-glint { transform-box: fill-box; transform-origin: center; }
+  .home-voice-wave rect { animation: aetheria-voice-wave 2.6s cubic-bezier(.45, 0, .2, 1) infinite; }
+  .home-voice-wave rect:nth-child(1) { animation-delay: -.18s; }
+  .home-voice-wave rect:nth-child(2) { animation-delay: -.42s; }
+  .home-voice-wave rect:nth-child(3) { animation-delay: -.66s; }
+  .home-voice-wave rect:nth-child(4) { animation-delay: -.9s; }
+  .home-voice-wave rect:nth-child(5) { animation-delay: -1.14s; }
+  .home-voice-glint { filter: drop-shadow(0 0 2px currentColor); animation: aetheria-voice-glint 3.4s cubic-bezier(.45, 0, .2, 1) infinite; }
+  button:focus-visible .home-voice-wave rect { animation-duration: 1.2s; }
+  button:focus-visible .home-voice-glint { animation-duration: 1.7s; }
+  :is([inert] *, button:disabled) :is([data-icon-motion], .home-voice-wave rect, .home-voice-glint) { animation-play-state: paused; }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-animated-icons='true'] button:hover { --icon-period: 1.5s; }
+  button:hover .home-smart-voice-icon { transform: scale(1.06); }
+  button:hover .home-voice-wave rect { animation-duration: 1.2s; }
+  button:hover .home-voice-glint { animation-duration: 1.7s; }
+}
+
+@keyframes aetheria-icon-spin { from { transform: rotate(0); } 28%, 100% { transform: rotate(360deg); } }
+@keyframes aetheria-icon-pulse { 0%, 28%, 100% { transform: scale(1); } 13% { transform: scale(.74); } }
+@keyframes aetheria-icon-swell { 0%, 28%, 100% { transform: scale(1); } 13% { transform: scale(1.14); } }
+@keyframes aetheria-icon-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } 12%, 100% { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes aetheria-icon-flash { 0%, 28%, 100% { opacity: 0; } 14% { opacity: 1; } }
+@keyframes aetheria-icon-sweep {
+  0% { opacity: 0; transform: translateY(0); }
+  6%, 22% { opacity: .9; }
+  28%, 100% { opacity: 0; transform: translateY(8.5px); }
+}
+@keyframes aetheria-icon-tilt {
+  0%, 28%, 100% { transform: rotate(0); }
+  8% { transform: rotate(10deg); }
+  17% { transform: rotate(-7deg); }
+  23% { transform: rotate(3deg); }
+}
+@keyframes aetheria-icon-shift {
+  0%, 28%, 100% { transform: translateX(0); }
+  14% { transform: translateX(var(--icon-shift)); }
+}
+@keyframes aetheria-voice-wave {
+  0%, 100% { transform: scaleY(.68); opacity: .58; }
+  22% { transform: scaleY(1); opacity: 1; }
+  46% { transform: scaleY(.78); opacity: .76; }
+  68% { transform: scaleY(.92); opacity: .94; }
+  84% { transform: scaleY(.72); opacity: .66; }
+}
+@keyframes aetheria-voice-glint {
+  0%, 58%, 100% { transform: scale(.62); opacity: .32; }
+  70% { transform: scale(1.08) rotate(12deg); opacity: 1; }
+  82% { transform: scale(.82); opacity: .62; }
+}
