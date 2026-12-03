@@ -1,4 +1,4 @@
-import { readBrowserDevicePreferences, saveBrowserDevicePreferences } from '../../js/browser-device-preferences.js'
+import { readBrowserDevicePreferences, saveBrowserDevicePreferences } from '../browser-device-preferences'
 
 export const deviceDefaults = {
   minimizeToTray: false,
