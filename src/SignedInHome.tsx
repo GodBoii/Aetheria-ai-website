@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { HomeScreen, type HomeRequest } from './home/HomeScreen';
+import { ConversationWindow } from './workspace/ConversationWindow';
 import type { OnboardingPreferences } from './onboarding/model';
 import { signOut } from './auth/session';
 import type { ApiRequest } from './account-api';
@@ -13,7 +14,6 @@ import type { ToolSettings as ToolValues } from './workspace/tool-config';
 const AccountWindow = lazy(() => import('./account/AccountWindow').then(module => ({ default: module.AccountWindow })));
 const HistoryWindow = lazy(() => import('./history/HistoryWindow').then(module => ({ default: module.HistoryWindow })));
 const TasksWindow = lazy(() => import('./tasks/TasksWindow').then(module => ({ default: module.TasksWindow })));
-const ConversationWindow = lazy(() => import('./workspace/ConversationWindow').then(module => ({ default: module.ConversationWindow })));
 const CoderWindow = lazy(() => import('./coder/CoderWindow').then(module => ({ default: module.CoderWindow })));
 const DesignPreview = lazy(() => import('./workspace/DesignPreview').then(module => ({ default: module.DesignPreview })));
 import { ToolPreferences } from './workspace/ToolSettings';
@@ -36,6 +36,8 @@ type Conversation = {
   coder?: boolean;
   project?: DeploymentProject;
   prompt?: TurnRequest;
+  promptId?: string;
+  composerOrigin?: DOMRect;
   files?: File[];
   selected: readonly SelectedChat[];
 };
@@ -57,6 +59,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const [overlay, setOverlay] = useState<Overlay | null>(startsInTasks ? { kind: 'tasks' } : null);
   const [tools, setTools] = useState<ToolValues>({});
   const homeFocus = useRef<HTMLElement | null>(null);
+  const home = useRef<HTMLDivElement>(null);
   const overlayFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -96,7 +99,8 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     const existing = next.id && conversations.find(chat => chat.id === next.id);
     const key = existing ? existing.key : crypto.randomUUID();
     if (!existing || next.files?.length || next.prompt) {
-      const entry = { ...next, key, id: next.id ?? crypto.randomUUID(), selected: existing ? existing.selected : selection };
+      const entry = { ...next, key, id: next.id ?? crypto.randomUUID(), selected: existing ? existing.selected : selection,
+        ...(next.prompt && { promptId: crypto.randomUUID() }) };
       setConversations(current => existing
         ? current.map(chat => chat.key === key ? { ...chat, ...entry, restore: chat.restore } : chat)
         : [...current, entry]);
@@ -128,7 +132,10 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   function openWorkspace(request: HomeRequest) {
     const source = document.activeElement;
     overlayFocus.current = source instanceof HTMLElement ? source : null;
-    if (request.kind === 'prompt') openConversation({ prompt: request });
+    if (request.kind === 'prompt') {
+      const composer = home.current?.querySelector('.home-composer');
+      openConversation({ prompt: request, composerOrigin: composer?.getBoundingClientRect() });
+    }
     else if (request.kind === 'panel' && request.panel === 'history') setOverlay({ kind: 'history' });
     else if (request.kind === 'panel' && request.panel === 'profile') setOverlay({ kind: 'account' });
     else if (request.kind === 'panel' && request.panel === 'tasks') setOverlay({ kind: 'tasks' });
@@ -156,7 +163,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
 
   return (
     <ToolPreferences.Provider value={{ values: tools, toggle: (key, enabled) => setTools(previous => ({ ...previous, [key]: enabled })) }}>
-      <div hidden={conversationVisible} inert={overlay !== null}>
+      <div ref={home} hidden={conversationVisible} inert={overlay !== null}>
         <HomeScreen
           request={request}
           composerActive={!conversationVisible && overlay === null}
@@ -170,21 +177,19 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
         />
       </div>
       {conversations.map(conversation => (
-        <Suspense key={conversation.key} fallback={visibleChat === conversation.key
-          ? <div className="app-overlay-status" role="status">Opening conversation…</div> : null}>
-          <ConversationWindow visible={visibleChat === conversation.key} composerActive={visibleChat === conversation.key && overlay === null}
-            request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
-            id={conversation.id} restore={conversation.restore} coder={conversation.coder} project={conversation.project}
-            initialPrompt={conversation.prompt} initialFiles={conversation.files} tools={tools}
-            selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
-            onOpenAccount={() => openWorkspace({ kind: 'panel', panel: 'profile' })}
-            onOpenHistory={() => openWorkspace({ kind: 'panel', panel: 'history' })}
-            onOpenTasks={() => openWorkspace({ kind: 'panel', panel: 'tasks' })}
-            onOpenCoder={id => {
-              overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-              setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project });
-            }} />
-        </Suspense>
+        <ConversationWindow key={conversation.key} visible={visibleChat === conversation.key} composerActive={visibleChat === conversation.key && overlay === null}
+          request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
+          id={conversation.id} restore={conversation.restore} coder={conversation.coder} project={conversation.project}
+          initialPrompt={conversation.prompt} initialPromptId={conversation.promptId} composerOrigin={conversation.composerOrigin}
+          initialFiles={conversation.files} tools={tools}
+          selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
+          onOpenAccount={() => openWorkspace({ kind: 'panel', panel: 'profile' })}
+          onOpenHistory={() => openWorkspace({ kind: 'panel', panel: 'history' })}
+          onOpenTasks={() => openWorkspace({ kind: 'panel', panel: 'tasks' })}
+          onOpenCoder={id => {
+            overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project });
+          }} />
       ))}
       {overlay && (
         <Suspense fallback={<div className="app-overlay-status" role="status">Opening workspace…</div>}>
