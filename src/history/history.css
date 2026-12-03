@@ -8,16 +8,14 @@
   --history-primary: #f5f5dc;
   --history-primary-text: #1a1a1a;
   --history-danger: #ff9a9e;
-  --history-space-surface: #11162db8;
+  --history-space-surface: #10162b99;
   --history-space-action: #392d68;
   --history-space-text: #f1efff;
   --history-space-muted: #bcb8d7;
-  --history-space-starlight: #c2b4ff;
   --history-space-focus: #ad9dff;
-  --history-glass-tint: #a9a7c015;
-  --history-glass-edge: #d9d6ff38;
-  --history-glass-light: #f2efff65;
-  --history-glass-shade: #0005;
+  --history-glass-tint: #18213a55;
+  --history-glass-edge: #6981de32;
+  --history-glass-pressed: #33447b69;
   position: fixed;
   inset: 0;
   width: min(320px, 100%);
@@ -47,10 +45,10 @@
   --history-primary-text: #f5f5dc;
   --history-danger: #a71324;
   --history-space-focus: #6645b1;
-  --history-glass-tint: #59679812;
-  --history-glass-edge: #40507650;
-  --history-glass-light: #fffd;
-  --history-glass-shade: #263b5924;
+  --history-glass-tint: #c5d6fa38;
+  --history-glass-edge: #5464b449;
+  --history-glass-pressed: #a6bbf16b;
+  --history-space-surface: #141c35cb;
   color-scheme: light;
 }
 
@@ -351,7 +349,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: -2;
+  z-index: -1;
   border-radius: inherit;
   pointer-events: none;
 }
@@ -364,7 +362,7 @@
 .history-reply-particles {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   overflow: hidden;
   border-radius: inherit;
   pointer-events: none;
@@ -385,7 +383,7 @@
   --particle-tile: 96px;
   --particle-speed: 11s;
   --particle-float: 4.2s;
-  --particle-ink: color-mix(in srgb, var(--history-space-starlight) 42%, transparent);
+  --particle-ink: #8a9dffb3;
   background-image:
     radial-gradient(circle at 12px 17px, var(--particle-ink) 0 1px, transparent 1.7px),
     radial-gradient(circle at 33px 37px, var(--particle-ink) 0 1.1px, transparent 1.8px),
@@ -399,7 +397,7 @@
   --particle-tile: 144px;
   --particle-speed: 17s;
   --particle-float: 5.7s;
-  --particle-ink: #a4baff50;
+  --particle-ink: #9c72ffb8;
   background-image:
     radial-gradient(circle at 24px 36px, var(--particle-ink) 0 .7px, transparent 1.4px),
     radial-gradient(circle at 48px 19px, var(--particle-ink) 0 1.1px, transparent 1.9px),
@@ -500,59 +498,52 @@
 .history-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .history-edit [data-danger] { background: var(--history-danger); color: var(--history-background); }
 
-.history-window[data-view="reader"] :is(button:not(.history-reply-trigger), summary:not([aria-disabled]), .history-user-message),
+.history-window[data-view="reader"] :is(button:not(.history-back, .history-reply-trigger), .history-user-message),
 .history-reply-pill::before {
-  border: 1px solid var(--glass-edge, var(--history-glass-edge));
-  background:
-    radial-gradient(ellipse at 22% 0%, var(--glass-reflection, #e1ddff20), transparent 66%),
-    var(--glass-tint, var(--history-glass-tint));
-  box-shadow: inset 0 1px 1px var(--history-glass-light), inset 0 -1px 2px var(--history-glass-shade), 0 3px 8px var(--history-glass-shade);
-  backdrop-filter: blur(3px) saturate(1.15);
-  backdrop-filter: var(--glass-lens, var(--history-control-lens, blur(3px))) saturate(1.15);
+  border: 1px solid var(--history-glass-edge);
+  background: var(--glass-tint, var(--history-glass-tint));
+  backdrop-filter: var(--glass-lens, var(--history-control-lens, none));
 }
 
-.history-window[data-view="reader"] :is(button:not(.history-reply-trigger), summary:not([aria-disabled])) {
+.history-window[data-view="reader"] button:not(.history-back, .history-reply-trigger) {
   border-radius: var(--glass-radius, 12px);
   color: var(--glass-ink, var(--history-text));
   filter: none;
 }
 
-.history-window[data-view="reader"] :is(.history-icon, .history-back, .response-actions button, .history-reply button) { --glass-radius: 999px; }
+.history-window[data-view="reader"] :is(.history-icon, .response-actions button, .history-reply button) { --glass-radius: 999px; }
 .history-reader-actions .history-icon, .history-reader-body .response-actions button { width: 44px; height: 44px; }
 .history-reader-body .response-actions { gap: 6px; }
 .history-reader-header .history-back { min-height: 44px; }
 .history-window[data-view="reader"] :is(.history-content-toggle, .history-reply-send) {
-  --glass-tint: color-mix(in srgb, var(--history-space-action) 78%, transparent);
-  --glass-edge: #bfaeff73;
+  --glass-tint: color-mix(in srgb, var(--history-space-action) 58%, transparent);
   --glass-ink: var(--history-space-text);
 }
 .history-window[data-view="reader"] [data-danger] {
   --glass-tint: var(--history-danger);
   --glass-ink: var(--history-background);
 }
-.history-window[data-view="reader"] :is(button:enabled, summary:not([aria-disabled])):is(:hover, :focus-visible),
-.history-reply-pill:focus-within::before {
-  --glass-reflection: #e1ddff39;
-  --glass-edge: var(--history-space-focus);
+.history-window[data-view="reader"] button:enabled:not(.history-back, .history-reply-trigger):is(:hover, :active) {
+  background: color-mix(in srgb, var(--glass-tint, var(--history-glass-tint)), var(--history-glass-pressed));
 }
-.history-window[data-view="reader"] :is(button:enabled, summary:not([aria-disabled])):active { --glass-reflection: #e1ddff50; }
-.history-window[data-view="reader"] :is(button, summary):focus-visible {
+.history-window[data-view="reader"] button:not(.history-back):focus-visible {
   outline: 2px solid var(--history-space-focus);
   outline-offset: 2px;
 }
-.history-reader-body :is(.history-user-message, summary) { --glass-lens: var(--history-pill-lens, blur(3px)); }
+.history-user-message { --glass-lens: var(--history-pill-lens, none); }
 .history-reply-pill::before {
-  --glass-lens: var(--history-pill-lens, blur(3px));
+  --glass-lens: var(--history-pill-lens, none);
   --glass-tint: var(--history-space-surface);
-  --glass-edge: #bfaeff73;
-  --glass-reflection: #a59cf042;
 }
-.history-reply-pill:has(.history-reply-trigger:is(:hover, :active))::before { --glass-reflection: #c4baff5c; }
-.history-reply-pill[data-expanded="true"]::before { --glass-tint: #11162de3; }
+.history-reply-pill:has(.history-reply-trigger:is(:hover, :active))::before { --glass-tint: #252f578f; }
+.history-reply-pill[data-expanded="true"]::before {
+  --glass-tint: #10162bb5;
+  box-shadow: 0 10px 28px #090e2552;
+}
 .history-reply :is(.history-reply-add, .history-reply-files button) { --glass-ink: var(--history-space-text); }
 
 @media (forced-colors: active) {
-  .history-window[data-view="reader"] :is(button:not(.history-reply-trigger), summary:not([aria-disabled]), .history-user-message),
+  .history-window[data-view="reader"] :is(button:not(.history-back, .history-reply-trigger), .history-user-message),
   .history-reply-pill::before {
     border-color: ButtonText;
     background: Canvas;
