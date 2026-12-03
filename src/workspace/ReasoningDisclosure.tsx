@@ -23,6 +23,14 @@ function Chevron() {
   return <span className="reasoning-chevron" aria-hidden="true" />;
 }
 
+function ToolIcon({ search }: { search: boolean }) {
+  if (!search) return <span className="reasoning-tool-icon" data-tool-icon="wisdom" aria-hidden="true" />;
+  return <svg className="reasoning-tool-icon" data-tool-icon="search" aria-hidden="true" width="16" height="16"
+    viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
+  </svg>;
+}
+
 function ToolDetails({ label, name, preview, request }: { label: ReactNode; name: string; preview: ToolPreview; request: ApiRequest }) {
   const [open, setOpen] = useState(false);
   return <details className="reasoning-tool" onToggle={event => setOpen(event.currentTarget.open)}>
@@ -54,7 +62,7 @@ export function ReasoningDisclosure({ entries, theme, request, active = false, p
           // Entries keep their original slot as a stream appends text or updates a tool.
           if (entry.kind === 'tool') {
             const status = entry.status === 'running' && !active ? 'Started' : entry.status;
-            const label = <><span className="reasoning-tool-icon" aria-hidden="true"><HomeIcon name="brain" /></span>
+            const label = <><ToolIcon search={entry.preview?.kind === 'search'} />
               <span>Used tool: <strong>{entry.name.replaceAll('_', ' ')}</strong></span>
               <small className="reasoning-tool-status">{status}</small></>;
             return entry.preview
