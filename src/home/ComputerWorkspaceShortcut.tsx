@@ -78,7 +78,7 @@ export function ComputerWorkspaceShortcut() {
             <a className="home-computer-download" aria-label="Computer Workspace desktop download"
               href="https://aetheriaai.online/download" target="_blank" rel="noopener noreferrer">
               <strong>Computer Workspace</strong>
-              <HomeIcon name="file-download" />
+              <HomeIcon name="download" />
             </a>
           }>
           <div className="home-computer-backdrop" />
