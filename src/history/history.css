@@ -261,11 +261,9 @@
 .history-selection { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 12px; border-top: 1px solid var(--history-border); }
 .history-selection > span { color: var(--history-muted); white-space: nowrap; }
 
-.history-reader-header, .history-reader-body {
+.history-reader-header {
   width: min(100%, 700px);
   margin-inline: auto;
-}
-.history-reader-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -276,11 +274,13 @@
 .history-reader-header h2 { min-width: 0; font-size: 18px; font-weight: 500; }
 .history-reader-actions { display: flex; align-items: center; gap: 4px; }
 .history-reader-body {
+  width: 100%;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 24px 40px;
+  padding-block: 0 40px;
+  padding-inline: max(24px, calc((100% - 652px) / 2));
   scrollbar-width: thin;
 }
 .history-workspace, .history-desktop-only { color: var(--history-muted); }
