@@ -203,7 +203,7 @@ export function ConversationWindow({
                 <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
               <div className="conversation-response">
-                <ReasoningDisclosure entries={turn.activity} theme={theme} active={visible && turn.id === run.activeTurnId}
+                <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === run.activeTurnId}
                   pendingLabel={turn.id === run.activeTurnId && !run.questions && !run.plan
                     ? run.state === 'stopping' ? 'Stopping response…' : turn.answer ? 'Responding…' : 'Thinking…'
                     : undefined} />
