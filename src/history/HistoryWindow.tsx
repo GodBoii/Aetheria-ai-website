@@ -9,7 +9,7 @@ interface HistoryWindowProps {
   theme: 'dark' | 'light';
   initialSessionId?: string;
   onClose: () => void;
-  onResume: (sessionId: string) => void;
+  onResume: (sessionId: string, coder: boolean) => void;
   onUseContext?: (sessions: readonly { id: string; title: string }[]) => void;
   onHistoryChanged?: () => void;
 }
