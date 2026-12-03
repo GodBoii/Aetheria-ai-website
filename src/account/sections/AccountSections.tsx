@@ -135,6 +135,7 @@ function About() {
         <ExternalLink href="https://aetheriaai.online/privacy-policy">Privacy Policy</ExternalLink>
         <ExternalLink href="https://aetheriaai.online/terms">Terms of Service</ExternalLink>
         <ExternalLink href="https://github.com/GodBoii/Aetheria-ai-website#readme">Documentation</ExternalLink>
+        <ExternalLink href="https://www.flaticon.com/uicons">Uicons by Flaticon</ExternalLink>
       </div>
     </section>
   );
