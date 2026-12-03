@@ -58,6 +58,15 @@ button, input, select, textarea { font: inherit; }
   background: #0d0f21;
 }
 
+.app-overlay-status {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000b;
+  color: #eee;
+}
+
 .pwa-update-banner {
   position: fixed;
   z-index: 100;
