@@ -7,7 +7,7 @@ import { HomeIcon } from './HomeIcon';
 import { HomeShortcuts } from './HomeShortcuts';
 import './home.css';
 
-export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'tools' | 'profile';
+export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'profile';
 
 export type HomeRequest =
   | { kind: 'prompt'; prompt: string; files: File[]; plan: boolean; ultra: boolean; memory: boolean; templateId?: string }
@@ -116,7 +116,7 @@ export function HomeScreen({
         </header>
         <ChatComposer request={request} active={composerActive} surface="home" theme={theme} draft={prompt} onDraftChange={setPrompt} inputRef={promptInput}
           template={template && { name: template.name, remove: () => selectTemplate(undefined) }}
-          onOpenHistory={() => openPanel('history')} onOpenTools={() => openPanel('tools')}
+          onOpenHistory={() => openPanel('history')}
           onNewChat={() => { setPrompt(''); selectTemplate(undefined); }}
           onSend={input => {
             onOpenWorkspace({ kind: 'prompt', ...input, templateId });
