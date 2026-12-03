@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { supabaseSettings } from '../../js/runtime-config.js';
+import { supabaseSettings } from '../runtime-config';
 
 function authFetch(input: RequestInfo | URL, init?: RequestInit) {
   const url = input instanceof Request ? input.url : String(input);
