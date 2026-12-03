@@ -48,11 +48,10 @@ export function Personalization({ preferences, request, onSaved }: Props) {
   return (
     <section aria-labelledby="account-personalization-title">
       <h3 id="account-personalization-title" className="account-heading">Personalization</h3>
-      <p className="account-intro">Choose what appears on your home screen, where Aetheria opens, and how it replies.</p>
+      <p className="account-intro">Set your goals, startup workspace, and response style.</p>
       <form className="account-preferences" onSubmit={event => void save(event)}>
         <fieldset className="account-goals" disabled={status.kind === 'saving'}>
-          <legend>Home shortcuts</legend>
-          <p>Show shortcuts for the work you do most.</p>
+          <legend>Goals</legend>
           <div className="account-choice-grid">
             {goals.map(goal => (
               <label key={goal.value}>
