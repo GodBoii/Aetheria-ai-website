@@ -1,0 +1,68 @@
+.home-toolbar-group > .composer-normal-voice[aria-pressed='true'] {
+  color: var(--home-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+}
+.composer-dictation-wave { display: flex; align-items: center; justify-content: center; gap: 2px; width: 24px; height: 20px; }
+.composer-dictation-wave i {
+  width: 2.5px;
+  height: 18px;
+  border-radius: 999px;
+  background: currentColor;
+  transform: scaleY(.14);
+}
+.composer-dictation-wave i:nth-child(2), .composer-dictation-wave i:nth-child(4) { --speech-peak: .63; animation-delay: -.13s; }
+.composer-dictation-wave i:nth-child(3) { --speech-peak: 1; animation-delay: -.27s; }
+.composer-dictation-wave i:nth-child(5) { animation-delay: -.39s; }
+.home-composer .home-toolbar-group > .composer-smart-voice[data-voice-active='true'] {
+  position: relative;
+  width: 64px;
+  flex: 0 0 64px;
+  height: 40px;
+  overflow: visible;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+  opacity: 1;
+}
+.composer-smart-ring {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.composer-ring-fallback {
+  width: 32px;
+  height: 32px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: conic-gradient(#57c9ff, #ad79ff, #ff897c, #57c9ff) border-box;
+  mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0);
+}
+.composer-smart-beam { position: absolute; inset: -2px; z-index: 3; pointer-events: none; }
+.home-composer[data-mic-phase='starting'] :is(.composer-normal-voice, .composer-smart-voice):disabled,
+.home-composer[data-mic-phase='transcribing'] :is(.composer-normal-voice, .composer-smart-voice):disabled { cursor: progress; }
+@media (prefers-reduced-motion: no-preference) {
+  .composer-dictation-wave[data-speaking='true'] i { animation-name: aetheria-dictation-meter; animation-duration: 620ms; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+  @keyframes aetheria-dictation-meter {
+    0%, 100% { transform: scaleY(.22); }
+    50% { transform: scaleY(var(--speech-peak, .43)); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-dictation-wave[data-speaking='true'] i { transform: scaleY(var(--speech-peak, .43)); }
+}
+@media (max-width: 600px) {
+  .home-composer .home-toolbar-group > .composer-smart-voice[data-voice-active='true'] { width: 32px; flex-basis: 32px; height: 36px; }
+  .composer-smart-ring { transform: translate(-50%, -50%) scale(.72); }
+}
+@media (max-width: 360px) {
+  .home-composer .home-toolbar-group > .composer-smart-voice[data-voice-active='true'] { width: 27px; flex-basis: 27px; }
+}
+@media (max-width: 300px) {
+  .home-composer .home-toolbar-group > .composer-smart-voice[data-voice-active='true'] { width: 24px; flex-basis: 24px; }
+}
