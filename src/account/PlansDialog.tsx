@@ -2,6 +2,8 @@ import { useEffect, useRef, type PointerEvent } from 'react';
 import type { Plan } from '../onboarding/model';
 import { HomeIcon } from '../home/HomeIcon';
 import { attachmentIcons } from '../home/solid-icons';
+import { MetalFx } from 'metal-fx';
+import { useMotionPaused } from '../useMotionPaused';
 import './plans.css';
 
 const details = {
@@ -15,6 +17,7 @@ const details = {
 const money = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 
 interface Props {
+  theme: 'dark' | 'light';
   plans: Plan[];
   summary: Record<string, unknown>;
   message: string;
@@ -31,7 +34,8 @@ function tiltCard(event: PointerEvent<HTMLElement>) {
   card.style.setProperty('--rx', (0.5 - y) * 5 + 'deg');
   card.style.setProperty('--ry', (x - 0.5) * 5 + 'deg');
 }
-export function PlansDialog({ plans, summary, message, onClose, onSelect }: Props) {
+export function PlansDialog({ theme, plans, summary, message, onClose, onSelect }: Props) {
+  const paused = useMotionPaused();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -79,8 +83,10 @@ export function PlansDialog({ plans, summary, message, onClose, onSelect }: Prop
           {type === 'elite' && <div className="billing-media">{(['image', 'video'] as const).map(media =>
             <span key={media}><svg aria-hidden="true" viewBox={attachmentIcons[media].viewBox} fill="currentColor"><path d={attachmentIcons[media].path} /></svg>{media}</span>)}</div>}
           <div className="billing-limit"><small>Included usage</small><strong>{allowance}</strong></div>
-          <button type="button" disabled={current || type === 'free' || unavailable}
-            onClick={() => { if (type !== 'free') void onSelect(type); }}>{action}</button>
+          {type === 'pro' && !current && !unavailable ? <MetalFx className="billing-metal" variant="button" preset="gold" theme={theme} paused={paused} strength={0.82} borderRadius={10}>
+            <button type="button" onClick={() => void onSelect(type)}>{action}</button>
+          </MetalFx> : <button type="button" disabled={current || type === 'free' || unavailable}
+            onClick={() => { if (type !== 'free') void onSelect(type); }}>{action}</button>}
         </article>;
       })}
     </div>
