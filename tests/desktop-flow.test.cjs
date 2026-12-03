@@ -165,9 +165,12 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         if (pathname === '/api/sessions/page') return route.fulfill({ json: { sessions: sessionRows, next_cursor: null } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [
             { run_id: 'saved-run', input: { input_content: 'Saved question' }, content: 'Saved answer', metadata: { activity_events: [
-                { channel: 'agent_step', type: 'tool_start', name: 'search_posts', invocation_id: 'saved-search', sequence: 2 },
+                { channel: 'agent_step', type: 'tool_start', name: 'web_search', invocation_id: 'saved-search', sequence: 2 },
                 { channel: 'reasoning_step', step: '<think>Checking saved posts.</think>', sequence: 1 },
-                { channel: 'agent_step', type: 'tool_end', name: 'search_posts', invocation_id: 'saved-search', sequence: 3, tool: { tool_output: 'Found saved posts.' } },
+                { channel: 'agent_step', type: 'tool_end', name: 'web_search', invocation_id: 'saved-search', sequence: 3, tool: {
+                    tool_output: JSON.stringify({ metadata: { kind: 'web_search_tool_output', state: 'ready',
+                        inline: { links: [{ href: 'https://example.test/posts' }, { href: 'javascript:alert(1)' }] } } }),
+                } },
                 { channel: 'reasoning_step', step: 'Reviewing search results.', sequence: 4 },
             ] } },
             { run_id: 'legacy-run', content: 'Older answer', events: [
@@ -700,8 +703,8 @@ test('returning accounts send an attachment, review a plan and open saved chats 
     assert.deepEqual(errors, []);
 });
 
-test('saved and resumed chats show the reasoning timeline and thinking orb', async t => {
-    const { page, errors } = await fixture(t, { finished: true });
+test('saved chats show selected tool previews and can continue from the reply pill', async t => {
+    const { page, errors, calls } = await fixture(t, { finished: true });
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('button', { name: 'Past Chats', exact: true }).click();
@@ -709,6 +712,11 @@ test('saved and resumed chats show the reasoning timeline and thinking orb', asy
     const question = page.getByText('Saved question', { exact: true });
     await question.waitFor();
     assert.equal(await question.evaluate(node => getComputedStyle(node).fontWeight), '700');
+    assert.equal(await question.evaluate(node => {
+        const bubble = node.closest('.history-user-message');
+        const style = getComputedStyle(bubble);
+        return style.justifySelf === 'end' && style.color === 'rgb(240, 240, 240)' && style.borderTopWidth === '1px';
+    }), true);
 
     async function checkTimeline(container) {
         const disclosures = container.locator('.reasoning-disclosure');
@@ -722,25 +730,52 @@ test('saved and resumed chats show the reasoning timeline and thinking orb', asy
         const entries = await journal.locator('.reasoning-entries > *').allTextContents();
         assert.equal(entries.length, 3);
         assert.match(entries[0], /Deep reasoning.*Checking saved posts\./);
-        assert.match(entries[1], /Used tool: search posts.*completed/i);
+        assert.match(entries[1], /Used tool: web search.*completed/i);
         assert.match(entries[2], /Deep reasoning.*Reviewing search results\./);
-        await journal.getByText('search posts', { exact: true }).click();
-        await journal.getByRole('region', { name: 'search posts result' }).getByText('Found saved posts.').waitFor();
+        await journal.getByText('web search', { exact: true }).click();
+        const preview = journal.getByRole('region', { name: 'web search preview' });
+        await preview.getByRole('link', { name: 'https://example.test/posts' }).waitFor();
+        assert.equal(await preview.getByRole('link').count(), 1);
         await disclosures.nth(1).locator(':scope > summary').click();
         await disclosures.nth(1).getByText('Reading the older profile.').waitFor();
         assert.equal(await disclosures.nth(1).getByText('inspect profile', { exact: true }).count(), 1);
+        assert.equal(await disclosures.nth(1).locator('.reasoning-tool').count(), 0);
+        assert.equal(await disclosures.nth(1).getByText('Profile checked.', { exact: true }).count(), 0);
     }
 
     const history = page.getByRole('dialog', { name: 'Conversation history' });
     await checkTimeline(history);
     await capture(page, 'history-reasoning');
+    const pill = history.getByRole('form', { name: 'Continue conversation' });
+    const collapsed = (await pill.boundingBox()).width;
+    await pill.getByRole('button', { name: 'Ask anything' }).press('Enter');
+    const draft = pill.getByRole('textbox', { name: 'Ask anything' });
+    await draft.waitFor();
+    assert.equal(await draft.evaluate(node => document.activeElement === node), true);
+    assert.ok((await pill.boundingBox()).width > collapsed);
+    assert.equal(await pill.getByRole('button', { name: 'Send message' }).isDisabled(), true);
+    await capture(page, 'history-reply');
     await page.setViewportSize({ width: 390, height: 760 });
     assert.equal(await history.locator('.history-reader-body').evaluate(node => node.scrollWidth <= node.clientWidth), true);
     await history.locator('.reasoning-disclosure').first().scrollIntoViewIfNeeded();
     await capture(page, 'history-reasoning-mobile');
-    await history.getByRole('button', { name: 'Resume chat' }).click();
+    await draft.fill('How did those posts perform?');
+    await draft.press('Escape');
+    await pill.getByRole('button', { name: 'Continue your draft' }).click();
+    assert.equal(await draft.inputValue(), 'How did those posts perform?');
+    const fileChooser = page.waitForEvent('filechooser');
+    await pill.getByRole('button', { name: 'Attach files' }).click();
+    await (await fileChooser).setFiles({ name: 'posts.txt', mimeType: 'text/plain', buffer: Buffer.from('post notes') });
+    await pill.getByText('posts.txt', { exact: true }).waitFor();
+    await draft.press('Enter');
     const resumed = page.getByRole('main', { name: 'Aetheria conversation' });
     await resumed.getByText('Saved answer', { exact: true }).waitFor();
+    await resumed.getByText('Fixture answer.', { exact: true }).waitFor();
+    const sent = calls.filter(call => call.event === 'send_message');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body.conversationId, 'saved-chat');
+    assert.equal(sent[0].body.message, 'How did those posts perform?');
+    assert.equal(sent[0].body.files[0].name, 'posts.txt');
     await checkTimeline(resumed);
     assert.deepEqual(errors, []);
 });
@@ -992,8 +1027,9 @@ test('desktop tools, search, file drop, and streamed conversation controls', asy
     await summary.click();
     await page.getByText('Checking the report.').waitFor();
     await reasoning.getByText('Deep reasoning', { exact: true }).waitFor();
-    await reasoning.getByText('inspect report', { exact: true }).click();
-    await reasoning.getByText('Report checked.').waitFor();
+    await reasoning.getByText('inspect report', { exact: true }).waitFor();
+    assert.equal(await reasoning.locator('.reasoning-tool').count(), 0);
+    assert.equal(await reasoning.getByText('Report checked.', { exact: true }).count(), 0);
     await page.getByAltText('Browser preview', { exact: true }).waitFor();
     await page.getByText('report.md', { exact: true }).waitFor();
     await page.locator('.conversation-artifact').getByRole('button', { name: 'Preview' }).click();
