@@ -147,6 +147,12 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             if (body?.action === 'finish') setup.finished = true;
             return route.fulfill({ json: setup });
         }
+        if (pathname === '/api/user-files') {
+            const search = new URL(request.url()).searchParams.get('search') || '';
+            const files = ['report.csv', 'notes.txt'].filter(name => name.includes(search))
+                .map(name => ({ id: name, file_name: name, mime_type: 'text/plain', size_bytes: 256 }));
+            return route.fulfill({ json: { files, storage: { used_bytes: 512, quota_bytes: 524288000 } } });
+        }
         if (pathname === '/api/sandbox/artifacts/fixture-artifact') return route.fulfill({ json: { artifact: { download_url: 'https://preview.example.test/report.md' } } });
         if (pathname === '/api/subscription/status') return route.fulfill({ json: { ok: true, summary: {
             plan_type: 'free', plan_name: 'Core', can_create_subscription: true, status_label: 'Free', limit_label: '50,000 tokens/day', plans: setup.plans,
@@ -793,7 +799,10 @@ test('desktop tools, search, file drop, and streamed conversation controls', asy
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     await page.getByRole('button', { name: 'Search by file name' }).click();
     const search = page.getByRole('searchbox', { name: 'Search by file name' });
+    await page.getByText('notes.txt', { exact: true }).waitFor();
     await search.fill('report');
+    await page.getByText('notes.txt', { exact: true }).waitFor({ state: 'detached' });
+    await page.getByText('report.csv', { exact: true }).waitFor();
     await capture(page, 'files-search-expanded');
     await search.press('Escape');
     await page.getByRole('button', { name: 'Close Account' }).click();
