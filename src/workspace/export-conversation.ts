@@ -1,6 +1,8 @@
 import type { Turn } from './useConversation';
 
-export async function exportConversation(title: string, turns: readonly Turn[]) {
+export type ExportTurn = Pick<Turn, 'prompt' | 'answer' | 'files'>;
+
+export async function exportConversation(title: string, turns: readonly ExportTurn[]) {
   const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const width = pdf.internal.pageSize.getWidth();
