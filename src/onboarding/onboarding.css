@@ -327,58 +327,6 @@
 }
 
 .setup-device-option input:checked + .setup-device-switch::before { transform: translateX(16px); }
-.setup-shell .setup-device-more {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 12px 9px;
-    border-radius: 9px;
-    color: var(--setup-accent);
-    text-align: start;
-}
-
-.setup-device-chevron {
-    width: 7px;
-    height: 7px;
-    border: solid currentColor;
-    border-width: 0 1.5px 1.5px 0;
-    transform: rotate(45deg);
-}
-
-.setup-device-more:has(+ :popover-open) {
-    background-color: #abc0ff14;
-}
-
-.setup-device-more:has(+ :popover-open) .setup-device-chevron { transform: rotate(225deg); }
-
-.setup-device-popover {
-    position: fixed;
-    position-area: block-start;
-    align-self: end;
-    justify-self: anchor-center;
-    inset: auto;
-    width: anchor-size(width);
-    max-width: calc(100vw - 24px);
-    max-height: min(20em, calc(100% - 16px));
-    box-sizing: border-box;
-    margin: 0 0 8px;
-    padding: 7px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-    scrollbar-color: #627394 transparent;
-    border: 1px solid #849cd65c;
-    border-radius: 13px;
-    background: #0d1322;
-    box-shadow: 0 14px 38px #000b;
-    color: var(--setup-ink);
-}
-
-@supports not (position-area: block-start) {
-    .setup-device-popover { inset: 0; width: min(35em, calc(100vw - 24px)); margin: auto; }
-}
-
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-form:has(.setup-current .setup-options) > .setup-actions { max-inline-size: 35em; }
 .setup-skip { margin-inline-start: auto; }
