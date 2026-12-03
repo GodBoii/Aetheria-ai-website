@@ -218,14 +218,12 @@
 
 .account-about p.account-about-version { margin-bottom: .9rem; font-weight: 500; }
 
-.account-about-links,
-.account-update-releases {
+.account-about-links {
   display: grid;
   gap: .45rem;
 }
 
-.account-about-links a,
-.account-update-releases a {
+.account-about-links a {
   display: flex;
   align-items: center;
   gap: .35rem;
@@ -236,12 +234,9 @@
   text-decoration: none;
 }
 
-.account-about-links a:last-child,
-.account-update-releases a { border-bottom: 0; }
-.account-about-links a:hover,
-.account-update-releases a:hover { color: var(--section-muted); }
-.account-about-links a span,
-.account-update-releases a span { font-size: .75rem; }
+.account-about-links a:last-child { border-bottom: 0; }
+.account-about-links a:hover { color: var(--section-muted); }
+.account-about-links a span { font-size: .75rem; }
 
 .account-updates { padding: .2rem 1.1rem; }
 
@@ -289,12 +284,6 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: .75rem;
-}
-
-.account-update-releases {
-  padding-top: .5rem;
-  margin-top: 1.25rem;
-  border-top: 1px solid var(--section-line);
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
