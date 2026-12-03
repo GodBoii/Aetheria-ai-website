@@ -310,4 +310,4 @@ Each row is one work item. Compare the live website state with the relevant refe
 
 ### Rollout status
 
-The React flow brings the desktop sign-in and signup forms, animated constellation, six-step onboarding, and signed-in home to the website. Browser-supported home actions open the existing workspace. System tray controls, startup registration, and desktop computer control require the desktop app.
+The React flow includes sign-in, signup, six-step onboarding, home, the Account window and its tabs, and Past Chats. Account settings and chat history open over the current view. The conversation workspace still handles the live chat and coder workflows while they migrate. System tray controls, startup registration, and native computer control require the desktop app.
