@@ -1,0 +1,49 @@
+.response-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.response-actions button {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--history-muted, var(--home-muted));
+  cursor: pointer;
+}
+
+.response-actions button:is(:hover, :focus-visible) { color: var(--history-text, var(--home-text)); }
+.response-actions button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; border-radius: 6px; }
+.response-actions button:disabled { opacity: .5; cursor: default; }
+
+.reply-share-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: 85dvh;
+  padding: 18px;
+  border: 1px solid var(--history-border, var(--home-line));
+  border-radius: 12px;
+  background: var(--history-surface, var(--home-card));
+  color: var(--history-text, var(--home-text));
+}
+
+.reply-share-dialog[open] { display: grid; gap: 8px; }
+.reply-share-dialog::backdrop { background: #0009; }
+.reply-share-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.reply-share-dialog h2 { margin: 0; font-size: 17px; }
+.reply-share-dialog button {
+  padding: 10px 12px;
+  border: 1px solid var(--history-border, var(--home-line));
+  border-radius: 8px;
+  background: var(--history-hover, var(--home-secondary));
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.reply-share-dialog header button { display: grid; place-items: center; }
+.reply-share-dialog button:enabled:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.reply-share-dialog button:disabled { opacity: .55; cursor: default; }
+.reply-action-error { margin: 0; padding: 0 12px 6px; text-align: center; }
