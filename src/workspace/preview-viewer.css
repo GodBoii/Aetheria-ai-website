@@ -44,13 +44,14 @@
   border-radius: 6px;
   background: transparent;
   color: inherit;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
   cursor: pointer;
 }
 .preview-viewer .preview-viewer-controls button:is(:hover, [aria-pressed='true']) {
   background: var(--history-hover, var(--home-hover, #7773));
 }
+.preview-viewer-controls button svg { inline-size: 19px; block-size: 19px; }
 .preview-viewer-controls button:disabled { opacity: .45; cursor: default; }
 .preview-viewer :is(button, .preview-viewer-viewport):focus-visible {
   outline: 2px solid currentColor;
