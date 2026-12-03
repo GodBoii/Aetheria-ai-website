@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { ToolPreferences } from '../workspace/ToolSettings';
+import { useContext, useState } from 'react';
 import {
   deviceOptions, type DeviceSettings, unavailableReason,
 } from '../onboarding/deviceSettings';
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function DevicePanels({ section, settings, theme, onChange, onTheme }: Props) {
+  const tools = useContext(ToolPreferences);
   const [permission, setPermission] = useState<NotificationPermission | null>(
     () => 'Notification' in window ? Notification.permission : null,
   );
@@ -61,7 +63,10 @@ export function DevicePanels({ section, settings, theme, onChange, onTheme }: Pr
       <h3 className="account-heading">Browser</h3>
       <div className="account-settings-card">
         <h4>Browser Automation</h4>
-        <p>The browser tool runs in the workspace. Use Tools in the composer to manage whether chat can use it.</p>
+        <p>Aetheria opens a browser on the server. Page previews appear in the conversation while it works.</p>
+        {tools && <label className="account-setting-row">Allow cloud browser
+          <input className="account-switch" type="checkbox" checked={tools.values.enable_browser !== false}
+            onChange={event => tools.toggle('enable_browser', event.target.checked)} /></label>}
       </div>
     </section>
   );
