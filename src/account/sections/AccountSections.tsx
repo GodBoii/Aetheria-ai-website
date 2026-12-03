@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react';
 import { version } from '../../../package.json';
 import type { ApiRequest } from '../../account-api';
 import { SupportPanel } from './SupportPanel';
-import { UpdatesPanel } from './UpdatesPanel';
 import './account-sections.css';
 
-type Section = 'capabilities' | 'about' | 'support' | 'updates';
+type Section = 'capabilities' | 'about' | 'support';
 type WorkspaceStatus = 'checking' | 'online' | 'unavailable';
 
 const capabilities = [
@@ -151,7 +150,6 @@ export function AccountSections({ section, request, theme }: {
       {section === 'capabilities' && <Capabilities request={request} />}
       {section === 'about' && <About />}
       <SupportPanel request={request} active={section === 'support'} />
-      <UpdatesPanel version={version} active={section === 'updates'} />
     </div>
   );
 }
