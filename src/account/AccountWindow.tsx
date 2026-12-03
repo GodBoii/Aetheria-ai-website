@@ -101,7 +101,7 @@ export function AccountWindow({
             {secondary.map(navItem)}
           </nav>
           <main className="account-content" id="account-section" key={active}>
-            {active === 'account' && <AccountOverview user={user} request={request} onSignOut={onSignOut} onPaymentActive={setPaymentActive} />}
+            {active === 'account' && <AccountOverview theme={theme} user={user} request={request} onSignOut={onSignOut} onPaymentActive={setPaymentActive} />}
             {active === 'personalization' && (
               <Personalization preferences={preferences} request={request} onSaved={onPreferencesSaved} />
             )}
