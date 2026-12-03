@@ -66,24 +66,16 @@
 .home-particle-mark {
   position: absolute;
   inset: 10px auto auto 10px;
-  display: grid;
-  place-items: center;
   width: 60px;
   aspect-ratio: 1;
-  color: #dcd8ff;
-  font-size: 44px;
-  line-height: 1;
-  text-shadow: 0 0 13px #8c79ff;
 }
 
 .home-space[data-particles='active'] .home-starfield { visibility: visible; }
-.home-space[data-particles='active'] .home-particle-mark span { opacity: .23; transform: scale(.74); }
 .aetheria-home[data-theme='light'] .home-space { background: none; }
 .aetheria-home[data-theme='light'] .home-starfield { filter: brightness(.51) saturate(1.25); }
-.aetheria-home[data-theme='light'] .home-particle-mark { color: #5143a2; text-shadow: none; }
 
 @media (min-width: 721px) {
-  .home-particle-mark { width: 112px; font-size: 80px; }
+  .home-particle-mark { width: 112px; }
 }
 
 .home-stage {
