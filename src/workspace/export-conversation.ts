@@ -24,9 +24,9 @@ export async function exportConversation(title: string, turns: readonly Turn[]) 
 
   write(title || 'Aetheria conversation', 19, true);
   for (const turn of turns) {
-    if (turn.prompt || turn.fileNames.length) write('You', 11, true);
+    if (turn.prompt || turn.files.length) write('You', 11, true);
     if (turn.prompt) write(turn.prompt, 10);
-    if (turn.fileNames.length) write(`Attachments: ${turn.fileNames.join(', ')}`, 9);
+    if (turn.files.length) write(`Attachments: ${turn.files.map(file => file.name).join(', ')}`, 9);
     if (turn.answer) {
       write('Aetheria', 11, true);
       write(turn.answer, 10);
