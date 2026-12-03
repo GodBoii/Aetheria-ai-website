@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import '../home/home.css';
 import './chat-composer.css';
+import '../home/composer-motion.css';
 
 export interface ComposerSubmission {
   prompt: string;
