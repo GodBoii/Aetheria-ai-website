@@ -176,6 +176,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         const sessionRows = [{ session_id: 'saved-chat', session_title: 'Saved conversation', created_at: 1780000000 }];
         if (pathname === '/api/sessions') return route.fulfill({ json: sessionRows });
         if (pathname === '/api/sessions/page') return route.fulfill({ json: { sessions: sessionRows, next_cursor: null } });
+        if (pathname === '/api/sessions/saved-chat/content') return route.fulfill({ json: { content: [] } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [
             { run_id: 'saved-run', input: { input_content: 'ACCOUNT RESPONSE PREFERENCE: Prefer concise replies that lead with the result.\n\nCURRENT QUESTION:\nhello' }, content: 'Saved answer', metadata: { activity_events: [
                 { channel: 'agent_step', type: 'tool_start', name: 'web_search', invocation_id: 'saved-search', sequence: 2 },
@@ -808,6 +809,26 @@ test('saved chats show selected tool previews and can continue from the reply pi
         const style = getComputedStyle(bubble);
         return style.justifySelf === 'end' && style.color === 'rgb(240, 240, 240)' && style.borderTopWidth === '1px';
     }), true);
+    const toolbar = history.locator('.history-reader-actions');
+    assert.deepEqual(await toolbar.getByRole('button').allTextContents(), ['', '', '']);
+    await capture(page, 'history-glass-desktop');
+    const rename = toolbar.getByRole('button', { name: 'Rename' });
+    await rename.press('Enter');
+    const renameDialog = page.getByRole('dialog', { name: 'Rename chat' });
+    assert.equal(await renameDialog.getByRole('textbox', { name: 'Chat title' }).inputValue(), 'Saved conversation');
+    await page.keyboard.press('Escape');
+    await renameDialog.waitFor({ state: 'hidden' });
+    await toolbar.getByRole('button', { name: 'Delete' }).click();
+    const deleteDialog = page.getByRole('dialog', { name: 'Delete chat?' });
+    await deleteDialog.getByRole('button', { name: 'Cancel' }).click();
+    await deleteDialog.waitFor({ state: 'hidden' });
+    const content = toolbar.getByRole('button', { name: 'Content' });
+    await content.press('Enter');
+    const contentSidebar = history.getByRole('complementary', { name: 'Conversation content' });
+    await contentSidebar.getByText('No files or terminal outputs in this conversation.').waitFor();
+    await page.keyboard.press('Escape');
+    await contentSidebar.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Content');
 
     async function checkTimeline(container) {
         const disclosures = container.locator('.reasoning-disclosure');
@@ -843,7 +864,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     assert.deepEqual(await savedActions.getByRole('button').allTextContents(), ['', '', '']);
     assert.equal(await savedActions.getByRole('button').evaluateAll(buttons => buttons.every(button => {
         const style = getComputedStyle(button);
-        return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '0px';
+        return style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '1px';
     })), true);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await savedActions.getByRole('button', { name: 'Copy response' }).click();
@@ -902,6 +923,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await capture(page, 'history-reply');
     await page.setViewportSize({ width: 390, height: 760 });
     assert.equal(await history.locator('.history-reader-body').evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    await capture(page, 'history-glass-mobile');
     await history.locator('.reasoning-disclosure').first().scrollIntoViewIfNeeded();
     await capture(page, 'history-reasoning-mobile');
     await draft.fill('How did those posts perform?');
