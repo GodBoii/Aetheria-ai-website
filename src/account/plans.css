@@ -1,9 +1,13 @@
 .billing-window {
-  --ink: #f5f1e8;
-  --muted: #c3bfb5;
-  --line: #fff8e61e;
-  --panel: #131210;
-  --card: #fff8e610;
+  --ink: #f5f5f5;
+  --muted: #bfbfbf;
+  --line: #ffffff1e;
+  --panel: #000;
+  --card: #ffffff10;
+  --panel-fill: var(--panel);
+  --card-fill: var(--card);
+  --elite-fill: var(--card);
+  --backdrop: #000d;
   --gold: #c79a55;
   --teal: #55968d;
   --clay: #bf805e;
@@ -17,15 +21,19 @@
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 20px;
-  background: radial-gradient(circle at 12% 0%, #b5823724, transparent 32%),
-    radial-gradient(circle at 88% 16%, #2d6f6829, transparent 36%), var(--panel);
-  box-shadow: 0 34px 88px #0009, inset 0 1px #fff8e614;
+  background: var(--panel-fill);
+  box-shadow: 0 34px 88px #0009, inset 0 1px #ffffff14;
 }
 .account-window[data-theme="light"] .billing-window {
   --ink: #201e19; --muted: #615b52; --line: #50442930; --panel: #faf8f0; --card: #fffef9ca;
   --gold: #906421; --teal: #38756e; --clay: #a06146;
+  --panel-fill: radial-gradient(circle at 12% 0%, #b5823724, transparent 32%),
+    radial-gradient(circle at 88% 16%, #2d6f6829, transparent 36%), var(--panel);
+  --card-fill: radial-gradient(circle at 82% 0%, #b582371c, transparent 32%), var(--card);
+  --elite-fill: radial-gradient(circle at 85% 4%, #528b7830, transparent 55%), var(--card);
+  --backdrop: #080705df;
 }
-.billing-window::backdrop { background: #080705df; backdrop-filter: blur(14px); }
+.billing-window::backdrop { background: var(--backdrop); backdrop-filter: blur(14px); }
 .billing-header { position: relative; padding-right: 48px; margin-bottom: 18px; }
 .billing-kicker, .billing-badge, .billing-limit small, .billing-media span {
   font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: .1em;
@@ -43,11 +51,11 @@
   min-width: 0; min-height: 542px; padding: 18px 20px 20px;
   display: flex; flex-direction: column;
   border: 1px solid var(--line); border-radius: 14px;
-  background: radial-gradient(circle at 82% 0%, #b582371c, transparent 32%), var(--card);
-  box-shadow: 0 16px 42px #0002, inset 0 1px #fff8e610;
+  background: var(--card-fill);
+  box-shadow: 0 16px 42px #0002, inset 0 1px #ffffff10;
 }
 .billing-card[data-tier="pro"] { --accent: var(--gold); border-color: color-mix(in srgb,var(--accent) 42%,transparent); }
-.billing-card[data-tier="elite"] { --accent: var(--clay); border-color: color-mix(in srgb,var(--accent) 42%,transparent); background: radial-gradient(circle at 85% 4%, #528b7830, transparent 55%), var(--card); }
+.billing-card[data-tier="elite"] { --accent: var(--clay); border-color: color-mix(in srgb,var(--accent) 42%,transparent); background: var(--elite-fill); }
 .billing-badge { display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--muted); }
 .billing-card h3 { margin: 16px 0 8px; font-size: 25px; line-height: 1; }
 .billing-price { margin-top: 7px; font-size: 34px; font-weight: 750; font-variant-numeric: tabular-nums; }
