@@ -44,9 +44,9 @@ after(async () => {
     await server?.close();
 });
 
-async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce',
+async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
     reportGate = Promise.resolve(), historyStream } = {}) {
-    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion });
+    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion, hasTouch });
     t.after(() => context.close());
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
@@ -450,6 +450,69 @@ test('the home dock, voice waveform and composer edges follow desktop motion and
     await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
     assert.equal(await tasks.evaluate(button => getComputedStyle(button).transform), 'none');
     assert.deepEqual(errors, []);
+});
+
+test('Computer Workspace opens a desktop download card on hover, keyboard, and touch', async t => {
+    const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    const trigger = home.getByRole('button', { name: 'Computer Workspace' });
+    const card = home.locator('.home-computer-card');
+    const download = card.getByRole('link', { name: 'Get the desktop app' });
+    assert.equal(await download.count(), 0);
+    await trigger.hover();
+    await page.waitForFunction(() => document.querySelector('.home-computer-card')?.dataset.open === 'true');
+    await card.locator('time').waitFor();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(await download.getAttribute('href'), 'https://aetheriaai.online/download');
+    const start = await trigger.boundingBox();
+    const end = await card.boundingBox();
+    assert.ok(start && end);
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.move(end.x + 8, start.y + start.height / 2, { steps: 12 });
+    await download.hover();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    await page.waitForFunction(() => {
+        const layer = document.querySelector('.home-computer-card [data-dw-layer="revealed"]');
+        return layer && getComputedStyle(layer).opacity === '1';
+    });
+    await capture(page, 'computer-workspace-dark');
+    await page.mouse.move(400, 130);
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    assert.equal(await download.evaluate(link => link === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
+    assert.deepEqual(errors, []);
+
+    const touch = await fixture(t, { width: 320, height: 640, finished: true, hasTouch: true });
+    await touch.page.goto(origin);
+    await signIn(touch.page);
+    const mobileHome = touch.page.getByRole('main', { name: 'Aetheria home' });
+    await mobileHome.getByRole('button', { name: 'Window controls' }).click();
+    await mobileHome.getByRole('button', { name: 'Toggle Theme' }).click();
+    const mobileTrigger = mobileHome.getByRole('button', { name: 'Computer Workspace' });
+    const mobileCard = mobileHome.locator('.home-computer-card');
+    await mobileTrigger.tap();
+    await mobileCard.getByRole('link', { name: 'Get the desktop app' }).waitFor();
+    assert.equal(await mobileTrigger.getAttribute('aria-expanded'), 'true');
+    await mobileCard.locator('time').waitFor();
+    await touch.page.waitForFunction(() => {
+        const layer = document.querySelector('.home-computer-card [data-dw-layer="revealed"]');
+        return layer && getComputedStyle(layer).opacity === '1';
+    });
+    const bounds = await mobileCard.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320);
+    assert.equal(await mobileCard.locator('canvas').count(), 0);
+    await capture(touch.page, 'computer-workspace-light-mobile');
+    await mobileHome.getByRole('heading', { name: 'Hello Robin' }).tap();
+    assert.equal(await mobileTrigger.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(touch.errors, []);
 });
 
 test('normal dictation stays in the composer and uses no Aetheria transcription request', async t => {
