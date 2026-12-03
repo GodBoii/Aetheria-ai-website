@@ -8,7 +8,7 @@ import { workspaceTools, type ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
 import { parsePresentation, type Presentation } from './PresentationCard';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
-import { appendActivity, type ActivityEntry } from './conversation-activity';
+import { appendActivity, readActivity, type ActivityEntry } from './conversation-activity';
 
 export interface SelectedChat { id: string; title: string }
 export interface TurnRequest {
@@ -82,7 +82,7 @@ function inlineImage(value: unknown, type: unknown) {
   return /^[A-Za-z0-9+/=]+$/.test(value) ? `data:${mime};base64,${value}` : null;
 }
 
-export function useConversation({ request, conversationId, restore, context, tools, coder, project, visible }: {
+export function useConversation({ request, conversationId, restore, context, tools, coder, project, visible, enabled = true, catchupActiveOnly = false }: {
   request: ApiRequest;
   conversationId: string;
   restore: boolean;
@@ -91,6 +91,8 @@ export function useConversation({ request, conversationId, restore, context, too
   coder: boolean;
   visible: boolean;
   project?: DeploymentProject;
+  enabled?: boolean;
+  catchupActiveOnly?: boolean;
 }) {
   const [state, setState] = useState<RunStatus>('ready');
   const [activeTurnId, setActiveTurnId] = useState<string>();
@@ -155,7 +157,7 @@ export function useConversation({ request, conversationId, restore, context, too
   }, [conversationId, restore, request, readRevision]);
 
   useEffect(() => {
-    if (readStatus !== 'ready') return;
+    if (!enabled || readStatus !== 'ready') return;
     const transport = createChatConnection();
     wire.current = transport;
     const { socket } = transport;
@@ -214,10 +216,14 @@ export function useConversation({ request, conversationId, restore, context, too
     }
     function catchup(value: unknown) {
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
+      if (catchupActiveOnly && value.messageId !== active.current?.id) return;
       if (hasText(value.title)) setTitle(value.title);
       const id = value.messageId;
       const answer = value.content;
-      if (typeof answer === 'string') updateTurn(id, turn => ({ ...turn, answer }));
+      if (typeof answer === 'string') {
+        const activity = readActivity(value.events);
+        updateTurn(id, turn => ({ ...turn, answer, activity: activity.length ? activity : turn.activity }));
+      }
       finishRun(id);
     }
     socket.on('connect', connect);
@@ -293,7 +299,7 @@ export function useConversation({ request, conversationId, restore, context, too
       window.clearTimeout(stopTimer.current);
       transport.dispose();
     };
-  }, [conversationId, readStatus]);
+  }, [conversationId, readStatus, enabled, catchupActiveOnly]);
 
   const send = useCallback(async (input: TurnRequest, approved?: Run) => {
     const transport = wire.current;
