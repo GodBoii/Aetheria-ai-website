@@ -8,9 +8,8 @@ import { ComposerVoiceBeam, DictationWave, SmartVoiceRing } from './ComposerVoic
 import { useComposerVoice } from './useDictation';
 import { attachmentError, fileKey, isVideo, maxAttachments } from './attachment-files';
 import type { ApiRequest } from '../account-api';
-import '../home/home.css';
 import './chat-composer.css';
-import '../home/composer-motion.css';
+import './composer-motion.css';
 
 export interface ComposerSubmission {
   prompt: string;
