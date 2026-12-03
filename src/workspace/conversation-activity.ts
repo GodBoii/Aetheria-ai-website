@@ -1,8 +1,9 @@
 import { isRecord } from '../onboarding/model';
+import { parseToolOutput, readToolPreview, type ToolPreview } from './tool-preview';
 
 export type ActivityEntry =
   | { kind: 'reasoning' | 'log'; owner: string; scope: string; text: string }
-  | { kind: 'tool'; owner: string; scope: string; invocation: string; name: string; status: 'running' | 'completed' | 'failed'; result: string };
+  | { kind: 'tool'; owner: string; scope: string; invocation: string; name: string; status: 'running' | 'completed' | 'failed'; preview?: ToolPreview };
 
 function activityText(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -17,20 +18,27 @@ export function appendActivity(entries: ActivityEntry[], event: Record<string, u
   const name = activityText(event.name) || activityText(tool?.tool_name) || activityText(event.tool_name);
   const started = type === 'tool_start' || /^(?:Team)?ToolCallStarted$/.test(type);
   const ended = type === 'tool_end' || /^(?:Team)?ToolCallCompleted$/.test(type);
+  const call = activityText(event.tool_call_id) || activityText(tool?.tool_call_id);
+  const invocation = activityText(event.invocation_id) || (call ? JSON.stringify([scope, owner, call]) : '');
+
+  if (channel === 'computer_tool_result_preview') {
+    if (!invocation) return entries;
+    const preview = readToolPreview(name, undefined, event.metadata, false);
+    return preview ? entries.map(entry => entry.kind === 'tool' && entry.invocation === invocation ? { ...entry, preview } : entry) : entries;
+  }
 
   if (name && (started || ended)) {
-    const call = activityText(event.tool_call_id) || activityText(tool?.tool_call_id);
-    const invocation = activityText(event.invocation_id) || (call ? JSON.stringify([scope, owner, call]) : '');
     const index = entries.findIndex(entry => entry.kind === 'tool' && (invocation
       ? entry.invocation === invocation
       : ended && entry.status === 'running' && entry.name === name && entry.owner === owner && entry.scope === scope));
     if (started && index >= 0) return entries;
-    const output = tool?.tool_output ?? tool?.result;
-    const failed = Boolean(tool?.tool_call_error) || (isRecord(output) && output.ok === false);
-    const result = typeof output === 'string' ? output
-      : output != null ? JSON.stringify(output, null, 2) : activityText(tool?.tool_call_error);
+    const output = ended ? parseToolOutput(tool?.tool_output ?? tool?.result) : undefined;
+    const failed = Boolean(tool?.tool_call_error) || (isRecord(output) && (output.ok === false || output.status === 'error'));
+    const previous = entries[index];
     const entry: ActivityEntry = {
-      kind: 'tool', owner, scope, name, invocation, result,
+      kind: 'tool', owner, scope, name, invocation,
+      preview: (ended ? readToolPreview(name, output, tool?.metadata, failed) : undefined)
+        ?? (previous?.kind === 'tool' ? previous.preview : undefined),
       status: failed ? 'failed' : ended ? 'completed' : 'running',
     };
     if (index < 0) return [...entries, entry];
