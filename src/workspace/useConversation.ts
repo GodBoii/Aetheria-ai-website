@@ -21,7 +21,7 @@ export interface TurnRequest {
 export interface Turn {
   id: string;
   prompt: string;
-  fileNames: string[];
+  files: readonly File[];
   answer: string;
   activity: string;
   media: { src: string; title: string }[];
@@ -61,8 +61,8 @@ function parseQuestions(value: Record<string, unknown>): AgentQuestions | null {
   return questions.length ? { requestId: value.requestId, messageId: value.id, questions } : null;
 }
 
-function blankTurn(id: string, prompt = '', files: string[] = []): Turn {
-  return { id, prompt, fileNames: files, answer: '', activity: '', media: [], presentations: [] };
+function blankTurn(id: string, prompt = '', files: readonly File[] = []): Turn {
+  return { id, prompt, files, answer: '', activity: '', media: [], presentations: [] };
 }
 
 function inlineImage(value: unknown, type: unknown) {
@@ -309,7 +309,7 @@ export function useConversation({ request, conversationId, restore, context, too
         message += `\n\nCreate the PowerPoint using the selected "${template.name}" template. Use template="${template.id}" with create_presentation_from_outline or create_presentation. Keep the selected template unless the user changes it. Submit the deck in one compact call.`;
       }
       const selected = run.context.map(item => ({ session_id: item.id, title: item.title }));
-      setTurns(current => [...current, blankTurn(id, approved ? 'Approved plan' : input.prompt, input.files.map(file => file.name))]);
+      setTurns(current => [...current, blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files)]);
       await transport.send(input.plan ? 'plan_request' : 'send_message', {
         ...(input.plan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
         conversationId,
