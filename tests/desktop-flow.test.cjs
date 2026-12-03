@@ -94,15 +94,22 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                 failedSetup = false;
                 return route.fulfill({ status: 503, json: { error: 'Workspace is temporarily unavailable' } });
             }
-            if (body?.action === 'accept') {
+            if (body?.action === 'accept' || body?.action === 'preferences') {
                 setup.preferences = body.preferences;
+            }
+            if (body?.action === 'accept') {
                 setup.terms.acceptedAt = '2026-10-01T00:00:00Z';
             }
             if (body?.action === 'finish') setup.finished = true;
             return route.fulfill({ json: setup });
         }
-        if (pathname === '/api/subscription/status') return route.fulfill({ json: { ok: true, summary: { plan_type: 'free', plan_name: 'Core', usage: {} } } });
-        if (pathname === '/api/sessions') return route.fulfill({ json: [{ session_id: 'saved-chat', session_title: 'Saved conversation', created_at: 1780000000 }] });
+        if (pathname === '/api/subscription/status') return route.fulfill({ json: { ok: true, summary: {
+            plan_type: 'free', plan_name: 'Core', status_label: 'Free', limit_label: '50,000 tokens/day', plans: setup.plans,
+            lifetime_usage: { input_tokens: 25, output_tokens: 100, total_tokens: 125 }, usage: {},
+        } } });
+        const sessionRows = [{ session_id: 'saved-chat', session_title: 'Saved conversation', created_at: 1780000000 }];
+        if (pathname === '/api/sessions') return route.fulfill({ json: sessionRows });
+        if (pathname === '/api/sessions/page') return route.fulfill({ json: { sessions: sessionRows, next_cursor: null } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [{ run_id: 'saved-run', input: { input_content: 'Saved question' }, content: 'Saved answer' }] } });
         return route.fulfill({ json: { ok: true } });
     });
@@ -265,12 +272,47 @@ test('returning accounts open the home composer and send through the existing wo
     assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '');
     await page.getByRole('button', { name: 'Past Chats', exact: true }).click();
     await page.getByRole('button', { name: /Saved conversation/ }).click();
-    await workspace.getByText('Saved answer', { exact: true }).waitFor();
-    await workspace.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).click();
+    await page.getByText('Saved answer', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Close Chats', exact: true }).click();
     await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    await account.getByText('Lifetime Usage', { exact: true }).waitFor();
     page.once('dialog', dialog => dialog.accept());
-    await workspace.getByRole('button', { name: 'Logout', exact: true }).click();
+    await account.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
+    assert.deepEqual(errors, []);
+});
+
+test('Account opens over home and saves desktop personalization without loading the workspace', async t => {
+    const { page, calls, errors } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    const profile = page.getByRole('button', { name: 'Profile', exact: true });
+    await profile.click();
+    const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    await account.getByText('125', { exact: true }).waitFor();
+    await capture(page, 'account-desktop');
+    await account.getByRole('button', { name: 'Personalization', exact: true }).click();
+    const shortcut = account.getByRole('switch', { name: 'Build with code' });
+    await shortcut.check();
+    await capture(page, 'personalization-desktop');
+    await account.getByRole('button', { name: 'Save preferences', exact: true }).click();
+    await account.getByText('Preferences saved.', { exact: true }).waitFor();
+    const saved = calls.find(call => call.body?.action === 'preferences');
+    assert.equal(saved.authorization, `Bearer ${token}`);
+    assert.deepEqual(saved.body.preferences, { goals: ['coding'], start: 'chat', responseStyle: 'default' });
+
+    await account.getByText('Settings', { exact: true }).click();
+    await account.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await account.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('light');
+    assert.equal(await account.getAttribute('data-theme'), 'light');
+    await page.setViewportSize({ width: 390, height: 650 });
+    await capture(page, 'account-phone');
+    await page.keyboard.press('Escape');
+    await account.waitFor({ state: 'hidden' });
+    assert.equal(await profile.evaluate(button => button === document.activeElement), true);
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
     assert.deepEqual(errors, []);
 });
