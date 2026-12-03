@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import type { ApiRequest } from '../account-api';
-import type { TurnRequest } from '../workspace/useConversation';
 import { historyDate, historyError, parseHistoryPage, type HistoryPage, type HistorySession } from './history-data';
 import { HistoryReader } from './HistoryReader';
 import './history.css';
@@ -10,7 +9,6 @@ interface HistoryWindowProps {
   theme: 'dark' | 'light';
   initialSessionId?: string;
   onClose: () => void;
-  onResume: (sessionId: string, coder: boolean, prompt: TurnRequest) => void;
   onUseContext?: (sessions: readonly { id: string; title: string }[]) => void;
   onHistoryChanged?: () => void;
 }
@@ -171,7 +169,7 @@ function EditHistory({ action, request, onClose, onUpdated }: {
   );
 }
 
-export function HistoryWindow({ request, theme, onClose, onResume, onUseContext, onHistoryChanged, initialSessionId }: HistoryWindowProps) {
+export function HistoryWindow({ request, theme, onClose, onUseContext, onHistoryChanged, initialSessionId }: HistoryWindowProps) {
   const [pageState, setPageState] = useState<PageState>(firstPage);
   const [search, setSearch] = useState('');
   const [searchExpanded, setSearchExpanded] = useState(false);
@@ -305,7 +303,7 @@ export function HistoryWindow({ request, theme, onClose, onResume, onUseContext,
       }}>
       {reader ? (
         <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
-          onBack={() => setReader(null)} onResume={onResume}
+          onBack={() => setReader(null)}
           onRename={(id, title) => setEdit({ kind: 'rename', id, title })}
           onDelete={(id, title) => setEdit({ kind: 'delete', id, title })} />
       ) : (
