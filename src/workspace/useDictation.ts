@@ -5,7 +5,7 @@ import { isRecord } from '../onboarding/model';
 type VoiceMode = 'dictation' | 'smart';
 export type VoiceStatus =
   | { mode: VoiceMode; phase: 'starting' | 'transcribing' }
-  | { mode: 'dictation'; phase: 'listening'; speaking: boolean }
+  | { mode: 'dictation'; phase: 'listening'; speaking: boolean; stream?: MediaStream }
   | { mode: 'smart'; phase: 'listening'; stream: MediaStream };
 
 interface BrowserRecognizer {
@@ -123,24 +123,50 @@ export function useComposerVoice({ request, active, onText, onError }: {
     recognition.lang = navigator.language || 'en-US';
     recognition.continuous = true;
     let stopping = false;
+    let speaking = false;
+    let stream: MediaStream | undefined;
+    function releaseMeter() {
+      stream?.getTracks().forEach(track => track.stop());
+      stream = undefined;
+    }
     const session: VoiceSession = {
       mode: 'dictation',
       stop() {
         if (stopping) return;
         stopping = true;
+        releaseMeter();
         setStatus({ mode: 'dictation', phase: 'transcribing' });
         recognition.stop();
       },
-      cancel() { recognition.abort(); },
+      cancel() { releaseMeter(); recognition.abort(); },
     };
-    const listen = (speaking: boolean) => {
-      if (current.current === session && !stopping) setStatus({ mode: 'dictation', phase: 'listening', speaking });
+    function listen() {
+      if (current.current === session && !stopping) setStatus({ mode: 'dictation', phase: 'listening', speaking, stream });
+    }
+    recognition.onstart = () => {
+      listen();
+      if (current.current !== session || stopping) return;
+      const meter = navigator.mediaDevices?.getUserMedia({ audio: true });
+      // Speech events still drive the glow if the browser cannot share the microphone.
+      void meter?.then(input => {
+        if (current.current !== session || stopping) {
+          input.getTracks().forEach(track => track.stop());
+          return;
+        }
+        stream = input;
+        listen();
+      }).catch(() => {});
     };
-    recognition.onstart = () => listen(false);
-    recognition.onspeechstart = () => listen(true);
-    recognition.onspeechend = () => listen(false);
-    recognition.onend = () => finish(session);
-    recognition.onerror = ({ error }) => finish(session, error === 'aborted' ? undefined : dictationErrors[error] ?? 'Dictation failed. Try again.');
+    recognition.onspeechstart = () => { speaking = true; listen(); };
+    recognition.onspeechend = () => { speaking = false; listen(); };
+    recognition.onend = () => {
+      releaseMeter();
+      finish(session);
+    };
+    recognition.onerror = ({ error }) => {
+      releaseMeter();
+      finish(session, error === 'aborted' ? undefined : dictationErrors[error] ?? 'Dictation failed. Try again.');
+    };
     recognition.onresult = ({ resultIndex, results }) => {
       if (current.current !== session) return;
       const phrases: string[] = [];
