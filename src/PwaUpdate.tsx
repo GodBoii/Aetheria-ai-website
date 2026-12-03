@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { readBrowserDevicePreferences } from './browser-device-preferences';
+import { HomeIcon } from './home/HomeIcon';
 
 export function PwaUpdate() {
   const [available, setAvailable] = useState(false);
@@ -26,9 +27,18 @@ export function PwaUpdate() {
     return () => controller.abort();
   }, []);
 
-  return available && (
-    <div className="pwa-update-banner" role="status">
-      An update is ready. <button type="button" onClick={() => window.location.reload()}>Reload</button>
-    </div>
+  const message = available ? 'Update ready' : '';
+
+  return (
+    <>
+      <span className="app-sr-only" role="status">{message}</span>
+      {available && (
+        <div className="pwa-update-banner">
+          <span className="pwa-update-icon"><HomeIcon name="refresh" /></span>
+          <span className="pwa-update-label" aria-hidden="true">{message}</span>
+          <button type="button" onClick={() => window.location.reload()}>Reload</button>
+        </div>
+      )}
+    </>
   );
 }
