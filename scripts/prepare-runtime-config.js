@@ -23,7 +23,7 @@ function validatePublicSettings({ url, key, backendUrl }) {
 }
 
 function prepareRuntimeConfig(env = process.env) {
-    const filename = path.resolve(__dirname, '../js/runtime-config.js');
+    const filename = path.resolve(__dirname, '../src/runtime-config.ts');
     const existing = fs.readFileSync(filename, 'utf8');
     const match = existing.match(/export const supabaseSettings = (\{[^\n]*\});/);
     if (!match) throw new Error('Public runtime settings are missing.');
@@ -38,9 +38,9 @@ function prepareRuntimeConfig(env = process.env) {
         backendUrl: env.BACKEND_PUBLIC_URL || 'https://api.aetheriaai.website',
     });
     // Only these public values are emitted. No database or service credentials are read.
-    fs.writeFileSync(filename,
-        `export const supabaseSettings = ${JSON.stringify(settings.supabaseSettings)};\n`
-        + `export const backendUrl = ${JSON.stringify(settings.backendUrl)};\n`, 'utf8');
+    const publicSettings = `export const supabaseSettings = ${JSON.stringify(settings.supabaseSettings)};\n`
+        + `export const backendUrl = ${JSON.stringify(settings.backendUrl)};\n`;
+    if (existing.replace(/\r\n/g, '\n') !== publicSettings) fs.writeFileSync(filename, publicSettings, 'utf8');
     console.log('Prepared public Supabase and backend settings.');
 }
 
