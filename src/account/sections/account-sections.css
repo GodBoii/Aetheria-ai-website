@@ -238,54 +238,6 @@
 .account-about-links a:hover { color: var(--section-muted); }
 .account-about-links a span { font-size: .75rem; }
 
-.account-updates { padding: .2rem 1.1rem; }
-
-.account-update-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 1.2rem;
-  padding: 1.25rem .2rem 1.5rem;
-}
-
-.account-update-icon {
-  width: 3rem;
-  height: 3rem;
-  flex: none;
-}
-
-.account-update-icon[data-status="current"] { color: var(--section-success); }
-.account-update-icon[data-status="error"] { color: var(--section-error); }
-
-.account-update-card h4 {
-  margin: 0 0 .5rem;
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-
-.account-update-card p {
-  margin: 0 0 .65rem;
-  color: var(--section-muted);
-  font-size: .875rem;
-}
-
-.account-update-card dl {
-  display: grid;
-  gap: .3rem;
-  margin: 0;
-  font-size: .8rem;
-}
-
-.account-update-card dl div { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
-.account-update-card dt { color: var(--section-muted); }
-.account-update-card dd { margin: 0; font-weight: 600; }
-
-.account-update-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: .75rem;
-}
-
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .account-capability:hover {
     transform: translateY(-3px);
@@ -297,9 +249,6 @@
 }
 
 @media (max-width: 540px) {
-  .account-updates { padding-inline: 0; }
-  .account-update-card { gap: .8rem; }
-  .account-update-icon { width: 2.1rem; height: 2.1rem; }
   .account-section-heading { font-size: 1.35rem; }
 }
 
