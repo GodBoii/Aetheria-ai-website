@@ -5,7 +5,7 @@ import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
 import { ComposerAttachments } from './ComposerAttachments';
-import { useConversation, type Turn, type SelectedChat, type TurnRequest } from './useConversation';
+import { useConversation, type SelectedChat, type TurnRequest } from './useConversation';
 import { MessageMarkdown } from './MessageMarkdown';
 import { PresentationCard } from './PresentationCard';
 import type { ToolSettings } from './tool-config';
@@ -13,6 +13,7 @@ import type { DeploymentProject } from '../account/services/AccountServices';
 import { ArtifactCard } from './ArtifactCard';
 import { ReasoningDisclosure } from './ReasoningDisclosure';
 import { QuestionForm } from './QuestionForm';
+import { ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
 import './conversation.css';
 
 interface Props {
@@ -90,13 +91,11 @@ export function ConversationWindow({
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
-  const [sharedTurn, setSharedTurn] = useState<Turn>();
-  const [clipboardStatus, setClipboardStatus] = useState('');
-  const [exporting, setExporting] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const sent = useRef<TurnRequest>(null);
   const run = useConversation({ request, conversationId: id, restore, coder, project, context: selected, tools, visible });
+  const replyActions = useReplyActions(run.title, run.turns);
 
   useEffect(() => {
     if (!visible || run.connection !== 'connected' || run.state !== 'ready' || !initialPrompt || sent.current === initialPrompt) return;
@@ -118,18 +117,6 @@ export function ConversationWindow({
     onHome();
   }
   const lastTurn = run.turns.at(-1);
-
-  async function exportPdf() {
-    setExporting(true);
-    try {
-      const { exportConversation } = await import('./export-conversation');
-      await exportConversation(run.title, run.turns);
-    } catch (error) {
-      setLocalError(error instanceof Error ? error.message : 'Could not export this conversation.');
-    } finally {
-      setExporting(false);
-    }
-  }
 
   const dockActions = {
     profile: onOpenAccount,
@@ -172,18 +159,7 @@ export function ConversationWindow({
                 {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
                 {turn.error && <p className="conversation-error" role="alert">{turn.error}</p>}
                 {turn.answer && turn.id !== run.activeTurnId && (
-                  <div className="response-actions" role="group" aria-label="Response actions">
-                    <button type="button" aria-label="Copy response" title="Copy response" onClick={() => {
-                      setClipboardStatus('');
-                      void navigator.clipboard.writeText(turn.answer).then(() => setClipboardStatus('Response copied.'),
-                        () => setClipboardStatus('Could not copy the response.'));
-                    }}><HomeIcon name="copy" /></button>
-                    <button type="button" aria-label="Share response" title="Share response" onClick={() => setSharedTurn(turn)}>
-                      <HomeIcon name="share" />
-                    </button>
-                    <button type="button" aria-label="Export conversation PDF" title="Export conversation as PDF" disabled={exporting}
-                      onClick={() => void exportPdf()}><HomeIcon name="file-download" /></button>
-                  </div>
+                  <ReplyActions answer={turn.answer} actions={replyActions} />
                 )}
               </div>
             </section>
@@ -205,41 +181,20 @@ export function ConversationWindow({
               <button type="submit" disabled={run.state !== 'ready'}>Submit plan</button></div>
           </form>}
           {lastTurn?.error && run.state === 'ready' && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry message</button>}
-          <p className="app-sr-only" role="status">{clipboardStatus}</p>
         </div>
       </div>
       <footer className="conversation-composer-slot">
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Chat disconnected. Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage && !sharedTurn} theme={theme} draft={draft} onDraftChange={setDraft} stage={run.state}
+        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage && replyActions.sharedAnswer === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={run.state}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async input => { setLocalError(''); await run.send(input); }}
           onStop={() => void run.stop()} onNewChat={goHome} onOpenHistory={onOpenHistory}
           onOpenContent={() => setShowContent(true)} />
+        <ReplyActionFeedback actions={replyActions} />
       </footer>
-      {sharedTurn && <SecondaryDialog title="Share response" onClose={() => setSharedTurn(undefined)}>
-        <div className="share-response-options">
-          <button type="button" onClick={async () => {
-            try { await navigator.clipboard.writeText(sharedTurn.answer); setClipboardStatus('Response copied.'); setSharedTurn(undefined); }
-            catch { setClipboardStatus('Could not copy the response.'); }
-          }}>Copy to clipboard</button>
-          {(['txt', 'md'] as const).map(ext => <button key={ext} type="button" onClick={() => {
-            const link = document.createElement('a');
-            const url = URL.createObjectURL(new Blob([sharedTurn.answer], { type: ext === 'md' ? 'text/markdown' : 'text/plain' }));
-            link.href = url;
-            link.download = 'Aetheria-response.' + ext;
-            link.click();
-            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }}>{ext === 'md' ? 'Save as Markdown' : 'Save as text file'}</button>)}
-          <button type="button" onClick={async () => {
-            try { const { exportConversation } = await import('./export-conversation'); await exportConversation(run.title, [{ ...sharedTurn, prompt: '', files: [] }]); }
-            catch { setClipboardStatus('Could not export this response.'); }
-          }}>Export as PDF</button>
-          <p role="status">{clipboardStatus}</p>
-        </div>
-      </SecondaryDialog>}
       {showContent && <Attachments request={request} id={run.conversationId} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
         <img className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
