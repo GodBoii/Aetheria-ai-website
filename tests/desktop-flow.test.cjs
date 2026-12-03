@@ -177,7 +177,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         if (pathname === '/api/sessions') return route.fulfill({ json: sessionRows });
         if (pathname === '/api/sessions/page') return route.fulfill({ json: { sessions: sessionRows, next_cursor: null } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [
-            { run_id: 'saved-run', input: { input_content: 'Saved question' }, content: 'Saved answer', metadata: { activity_events: [
+            { run_id: 'saved-run', input: { input_content: 'ACCOUNT RESPONSE PREFERENCE: Prefer concise replies that lead with the result.\n\nCURRENT QUESTION:\nhello' }, content: 'Saved answer', metadata: { activity_events: [
                 { channel: 'agent_step', type: 'tool_start', name: 'web_search', invocation_id: 'saved-search', sequence: 2 },
                 { channel: 'reasoning_step', step: '<think>Checking saved posts.</think>', sequence: 1 },
                 { channel: 'agent_step', type: 'tool_end', name: 'web_search', invocation_id: 'saved-search', sequence: 3, tool: {
@@ -191,7 +191,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                 { event: 'TeamToolCallCompleted', tool: { tool_name: 'inspect_profile', result: 'Profile checked.' } },
                 { event: 'TeamReasoningStep', reasoning_content: 'Reading the older profile.\n' + 'Checking the saved profile details.\n'.repeat(24) },
             ] },
-            { run_id: 'plain-run', content: 'Plain answer' },
+            { run_id: 'plain-run', user_message: 'Please keep the phrase Current message: exactly as written.', content: 'Plain answer' },
         ] } });
         if (pathname === '/api/deploy/projects') return route.fulfill({ json: { projects: [
             { site_id: 'site-fixture', project_name: 'Demo project', hostname: 'demo.example.test', deployment_id: 'v1' },
@@ -795,8 +795,11 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await signIn(page);
     await page.getByRole('button', { name: 'Past Chats', exact: true }).click();
     await page.getByRole('button', { name: /Saved conversation/ }).click();
-    const question = page.getByText('Saved question', { exact: true });
+    const history = page.getByRole('dialog', { name: 'Conversation history' });
+    const question = history.getByRole('region', { name: 'Your message' }).getByText('hello', { exact: true });
     await question.waitFor();
+    assert.equal(await history.getByText(/ACCOUNT RESPONSE PREFERENCE|CURRENT QUESTION:/).count(), 0);
+    await history.getByText('Please keep the phrase Current message: exactly as written.', { exact: true }).waitFor();
     assert.equal(await question.evaluate(node => getComputedStyle(node).fontWeight), '700');
     assert.equal(await question.evaluate(node => {
         const bubble = node.closest('.history-user-message');
@@ -832,9 +835,8 @@ test('saved chats show selected tool previews and can continue from the reply pi
         assert.equal(await disclosures.nth(1).getByText('Profile checked.', { exact: true }).count(), 0);
     }
 
-    const history = page.getByRole('dialog', { name: 'Conversation history' });
     await checkTimeline(history);
-    const savedTurn = history.locator('.history-turn').filter({ hasText: 'Saved question' });
+    const savedTurn = history.locator('.history-turn').filter({ has: page.getByText('hello', { exact: true }) });
     const savedActions = savedTurn.getByRole('group', { name: 'Response actions' });
     assert.deepEqual(await savedActions.getByRole('button').allTextContents(), ['', '', '']);
     assert.equal(await savedActions.getByRole('button').evaluateAll(buttons => buttons.every(button => {
