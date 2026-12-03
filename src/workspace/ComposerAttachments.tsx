@@ -8,6 +8,9 @@ import './composer-attachments.css';
 const PdfAttachmentPreview = lazy(() => import('./PdfAttachmentPreview').catch(() => ({
   default: () => <p role="alert">The PDF viewer couldn’t load. You can download the file below.</p>,
 })));
+const OfficeAttachmentPreview = lazy(() => import('./OfficeAttachmentPreview').catch(() => ({
+  default: () => <p role="alert">The document viewer couldn’t load. You can download the file below.</p>,
+})));
 const maxTextPreview = 256 * 1024;
 function FileIcon({ file }: { file: File }) {
   const kind = attachmentInfo(file).kind;
@@ -28,7 +31,8 @@ function useFileUrl(file?: File) {
   const [source, setSource] = useState<{ file: File; url: string }>();
   useEffect(() => {
     if (!file) return;
-    const url = URL.createObjectURL(file);
+    const { type } = attachmentInfo(file);
+    const url = URL.createObjectURL(file.type === type ? file : file.slice(0, file.size, type));
     setSource({ file, url });
     return () => URL.revokeObjectURL(url);
   }, [file]);
@@ -77,8 +81,13 @@ function TextPreview({ file, preview }: { file: File; preview?: PreviewKind }) {
 
 function PreviewBody({ file, url, sourcePreview }: { file: File; url?: string; sourcePreview?: boolean }) {
   const [failed, setFailed] = useState(false);
-  const { kind } = attachmentInfo(file);
-  const preview = sourcePreview ? previewLanguage(file.name.split('.').at(-1)?.toLowerCase() ?? '') : undefined;
+  const { kind, type } = attachmentInfo(file);
+  const extension = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? '';
+  if (extension === 'docx' || extension === 'xlsx' || extension === 'pptx') {
+    return <Suspense fallback={<p role="status">Opening document…</p>}><OfficeAttachmentPreview file={file} kind={extension} /></Suspense>;
+  }
+  const sourceKind = previewLanguage(extension) ?? previewLanguage(type.split('/')[1] ?? '');
+  const preview = sourceKind === 'html' && !sourcePreview ? undefined : sourceKind;
   if (kind === 'text' || preview) return <TextPreview file={file} preview={preview} />;
   if (kind === 'pdf') return <Suspense fallback={<p role="status">Opening PDF…</p>}><PdfAttachmentPreview file={file} /></Suspense>;
   if (kind === 'binary') return <p>Download this file to open it.</p>;
