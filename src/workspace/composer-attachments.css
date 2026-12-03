@@ -1,0 +1,186 @@
+.composer-attachment-strip {
+  display: flex;
+  gap: 10px;
+  padding: 14px 18px 12px;
+  overflow-x: auto;
+  scroll-padding-inline: 18px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+.chat-composer > .composer-attachment-strip {
+  border-bottom: 1px solid var(--home-line);
+  border-radius: 16px 16px 0 0;
+}
+.chat-composer[data-attachments='true'] textarea { border-radius: 0; }
+.chat-composer[data-attachments='true'][data-mode='standard'],
+.chat-composer[data-drag-over='true'] { border-color: color-mix(in srgb, var(--home-text) 75%, transparent); }
+.chat-composer[data-drag-over='true'] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--home-text) 15%, transparent); }
+@media (min-width: 721px) {
+  .chat-composer[data-surface='home'][data-attachments='true'] { margin-top: max(25dvh + 58px, 45dvh - 139px); }
+}
+.composer-attachment-card {
+  position: relative;
+  flex: 0 0 112px;
+  block-size: 112px;
+  scroll-snap-align: start;
+  transition: transform 160ms ease-out;
+}
+.composer-attachment-open {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #ffffff1f;
+  border-radius: 20px;
+  background: linear-gradient(148deg, #ffffff1a, #ffffff09), var(--home-composer, #141416);
+  box-shadow: 0 8px 18px #0003, inset 0 1px #ffffff14, inset 0 -12px 24px #0002;
+  color: white;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+.composer-attachment-open::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 58%;
+  background: linear-gradient(to top, #000c, transparent);
+  pointer-events: none;
+  content: '';
+}
+.composer-attachment-open > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.composer-attachment-icon {
+  position: absolute;
+  inset: 12px auto auto 12px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #ffffff26;
+  box-shadow: 0 4px 10px #0003;
+}
+.composer-attachment-name {
+  position: absolute;
+  z-index: 1;
+  inset: auto 11px 11px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.18;
+  text-shadow: 0 2px 8px #0009;
+}
+.composer-attachment-remove {
+  position: absolute;
+  inset: 7px 7px auto auto;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffffe8;
+  color: #151515;
+  cursor: pointer;
+  transition: opacity 160ms ease-out, transform 160ms ease-out;
+}
+.composer-attachment-remove svg { width: 14px; height: 14px; }
+.composer-attachment-remove:hover { color: white; background: #bc2525; }
+.composer-attachment-card :focus-visible { outline-offset: -3px; }
+.home-composer[data-theme='light'] .composer-attachment-open { background: linear-gradient(145deg, #818791, #384457); border-color: #0003; }
+@media (hover: hover) and (pointer: fine) {
+  .composer-attachment-card:hover { transform: translateY(-2px); }
+  .composer-attachment-open:hover { border-color: #ffffff42; }
+  .composer-attachment-remove { opacity: 0; transform: scale(.86); }
+  .composer-attachment-card:is(:hover, :focus-within) .composer-attachment-remove { opacity: 1; transform: none; }
+}
+
+.composer-attachment-preview {
+  --preview-bg: #121212;
+  --preview-panel: #19191b;
+  --preview-text: #f0f0f0;
+  --preview-muted: #a0a0a8;
+  --preview-line: #ffffff24;
+  position: fixed;
+  inset: 0;
+  width: min(800px, calc(100% - 24px));
+  max-height: 90dvh;
+  max-width: none;
+  padding: 0;
+  border: 2px solid var(--preview-line);
+  border-radius: 16px;
+  margin: auto;
+  background: var(--preview-bg);
+  box-shadow: 0 20px 40px #0005;
+  color: var(--preview-text);
+  color-scheme: dark;
+  font: 14px/1.5 'Outfit Variable', Outfit, system-ui, sans-serif;
+  overflow: auto;
+}
+.composer-attachment-preview[data-theme='light'] {
+  --preview-bg: #fff;
+  --preview-panel: #f4f5f7;
+  --preview-text: #0f172a;
+  --preview-muted: #475569;
+  --preview-line: #cbd5e1;
+  color-scheme: light;
+}
+.composer-attachment-preview[open] { animation: attachment-preview-in 240ms cubic-bezier(.22, 1, .36, 1) both; }
+.composer-attachment-preview::backdrop { background: #0007; backdrop-filter: blur(3px); }
+.composer-attachment-preview header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--preview-line);
+  background: var(--preview-panel);
+}
+.composer-attachment-preview header > svg { flex: 0 0 22px; width: 22px; height: 22px; margin-top: 3px; }
+.composer-attachment-preview header > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.composer-attachment-preview h2 { margin: 0; font-size: 19px; line-height: 1.25; }
+.composer-attachment-preview p { color: var(--preview-muted); }
+.composer-attachment-preview header p { margin: 4px 0 0; font-size: 12px; }
+.composer-attachment-preview button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--preview-line);
+  border-radius: 8px;
+  background: var(--preview-panel);
+  color: var(--preview-text);
+  cursor: pointer;
+}
+.composer-attachment-preview button:disabled { opacity: .45; cursor: default; }
+.composer-attachment-preview :is(button, a):focus-visible { outline: 2px solid var(--preview-text); outline-offset: 2px; }
+.attachment-preview-content { padding: 18px 20px; }
+.attachment-preview-content pre {
+  margin: 0;
+  padding: 14px;
+  min-height: 66px;
+  border: 1px solid var(--preview-line);
+  border-radius: 9px;
+  background: var(--preview-panel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.55 ui-monospace, Consolas, monospace;
+}
+.attachment-preview-content :is(img, canvas, video, audio) { display: block; max-width: 100%; margin-inline: auto; }
+.attachment-preview-content :is(img, canvas, video) { max-height: 62dvh; object-fit: contain; border-radius: 7px; }
+.attachment-pdf-pages { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 12px; }
+.composer-attachment-preview footer { display: flex; justify-content: flex-end; padding: 0 20px 15px; }
+.composer-attachment-preview footer a { color: var(--preview-text); text-underline-offset: 3px; }
+@keyframes attachment-preview-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .composer-attachment-card, .composer-attachment-open, .composer-attachment-remove { transform: none; transition: none; }
+  .composer-attachment-preview[open] { animation: none; }
+}
