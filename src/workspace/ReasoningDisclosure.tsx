@@ -1,11 +1,16 @@
+import { useState, type ReactNode } from 'react';
 import { ThinkingOrb } from 'thinking-orbs';
+import type { ApiRequest } from '../account-api';
 import { HomeIcon } from '../home/HomeIcon';
 import type { ActivityEntry } from './conversation-activity';
+import type { ToolPreview } from './tool-preview';
+import { ToolResultPreview } from './ToolResultPreview';
 import './reasoning-disclosure.css';
 
 interface Props {
   entries: ActivityEntry[];
   theme: 'dark' | 'light';
+  request: ApiRequest;
   active?: boolean;
   pendingLabel?: string;
 }
@@ -18,7 +23,17 @@ function Chevron() {
   return <span className="reasoning-chevron" aria-hidden="true" />;
 }
 
-export function ReasoningDisclosure({ entries, theme, active = false, pendingLabel }: Props) {
+function ToolDetails({ label, name, preview, request }: { label: ReactNode; name: string; preview: ToolPreview; request: ApiRequest }) {
+  const [open, setOpen] = useState(false);
+  return <details className="reasoning-tool" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="reasoning-tool-row">{label}<Chevron /></summary>
+    {open && <div className="reasoning-text reasoning-preview" tabIndex={0} role="region" aria-label={`${name} preview`}>
+      <ToolResultPreview preview={preview} request={request} />
+    </div>}
+  </details>;
+}
+
+export function ReasoningDisclosure({ entries, theme, request, active = false, pendingLabel }: Props) {
   const hasEntries = entries.length > 0;
   if (!hasEntries && !pendingLabel) return null;
   const thoughts = entries.filter(entry => entry.kind === 'reasoning').length;
@@ -42,12 +57,9 @@ export function ReasoningDisclosure({ entries, theme, active = false, pendingLab
             const label = <><span className="reasoning-tool-icon" aria-hidden="true">◇</span>
               <span>Used tool: <strong>{entry.name.replaceAll('_', ' ')}</strong></span>
               <small className="reasoning-tool-status">{status}</small></>;
-            return entry.result ? (
-              <details className="reasoning-tool" key={index}>
-                <summary className="reasoning-tool-row">{label}<Chevron /></summary>
-                <div className="reasoning-text" tabIndex={0} role="region" aria-label={`${entry.name.replaceAll('_', ' ')} result`}>{entry.result}</div>
-              </details>
-            ) : <div className="reasoning-tool-row" key={index}>{label}</div>;
+            return entry.preview
+              ? <ToolDetails key={index} label={label} name={entry.name.replaceAll('_', ' ')} preview={entry.preview} request={request} />
+              : <div className="reasoning-tool-row" key={index}>{label}</div>;
           }
           return (
             <div className="reasoning-thought" key={index}>
