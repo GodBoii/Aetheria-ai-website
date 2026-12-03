@@ -73,3 +73,7 @@ button, input, select, textarea { font: inherit; }
 .pwa-update-banner button {
   margin-inline-start: .375rem;
 }
+
+/* Suppress the native track without changing the scroll container or its input behavior. */
+* { scrollbar-width: none !important; }
+*::-webkit-scrollbar { display: none; }
