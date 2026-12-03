@@ -256,7 +256,6 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
               onSubmit={prompt => startCoding({ project: overlay.source.project, conversationId: overlay.source.conversationId, prompt })} />
           ) : (
             <HistoryWindow request={request} theme={theme} initialSessionId={overlay.sessionId} onClose={closeOverlay}
-              onResume={(id, coder, prompt) => openConversation({ id, coder, restore: true, prompt })}
               onUseContext={sessions => {
                 if (visibleChat) {
                   selectChats(visibleChat, sessions);
