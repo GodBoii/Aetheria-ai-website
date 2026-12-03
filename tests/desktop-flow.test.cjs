@@ -24,7 +24,7 @@ const token = [
     'fixture',
 ].join('.');
 const authSession = { access_token: token, refresh_token: 'fixture-refresh-token', expires_in: 3600, token_type: 'bearer', user };
-let origin = process.env.TEST_DESKTOP_FLOW_URL;
+let origin = process.env.TEST_DESKTOP_FLOW_URL ? new URL(process.env.TEST_DESKTOP_FLOW_URL).origin : undefined;
 let server;
 let browser;
 
@@ -169,7 +169,7 @@ async function signIn(page) {
 async function capture(page, name) {
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name);
-    await page.screenshot({ path: path.join(screenshots, `${name}.png`) });
+    await page.screenshot({ path: path.join(screenshots, `${name}.png`), animations: 'disabled' });
 }
 
 test('first sign-in completes all desktop onboarding steps and persists the account setup', async t => {
@@ -288,6 +288,101 @@ test('Google OAuth starts at the configured Supabase project with PKCE', async t
     assert.deepEqual(errors, []);
 });
 
+test('onboarding keeps one starfield across forward and back transitions', async t => {
+    const { page, errors } = await fixture(t, { width: 1366, height: 820, reducedMotion: 'no-preference' });
+    await page.goto(origin);
+    await signIn(page);
+    const sky = page.locator('.setup-shell[data-particles="active"] canvas');
+    await sky.waitFor();
+    const canvas = await sky.elementHandle();
+    assert.ok(canvas);
+    const goals = page.getByRole('heading', { name: 'What brings you to Aetheria?' });
+    await goals.waitFor();
+    await capture(page, 'onboarding-goals-reference-size');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('heading', { name: 'Where should we start?' }).waitFor();
+    const pages = page.locator('.setup-pages');
+    assert.equal(await pages.getAttribute('data-direction'), 'forward');
+    assert.equal(await canvas.evaluate(element => element === document.querySelector('.setup-starfield')), true);
+    await page.getByRole('button', { name: 'Pause particle animation' }).click();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await goals.waitFor();
+    assert.equal(await pages.getAttribute('data-direction'), 'back');
+    assert.equal(await goals.evaluate(heading => heading === document.activeElement), true);
+    await pages.locator('.setup-previous').waitFor({ state: 'detached' });
+    const pausedFrame = await canvas.evaluate(element => element.toDataURL());
+    await page.getByRole('button', { name: 'Resume particle animation' }).click();
+    await page.waitForFunction(frame => document.querySelector('.setup-starfield').toDataURL() !== frame, pausedFrame);
+    await page.setViewportSize({ width: 390, height: 600 });
+    await capture(page, 'onboarding-goals-phone');
+    assert.equal(await canvas.evaluate(element => element === document.querySelector('.setup-starfield')), true);
+    assert.deepEqual(errors, []);
+});
+
+test('the home dock, voice waveform and composer edges follow desktop motion and reduced motion', async t => {
+    const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
+    await page.addInitScript(() => localStorage.setItem('aetheria-web-device-settings', JSON.stringify({ animatedIcons: true })));
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    const dock = home.getByRole('navigation', { name: 'Workspace shortcuts' });
+    const profile = dock.getByRole('button', { name: 'Profile' });
+    const tasks = dock.getByRole('button', { name: 'Tasks' });
+    assert.equal(await home.getAttribute('data-animated-icons'), 'true');
+    await home.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    await capture(page, 'home-desktop-default');
+
+    const item = await tasks.boundingBox();
+    const before = await profile.boundingBox();
+    assert.ok(item && before);
+    await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
+    await page.waitForFunction(() => {
+        const dock = document.querySelector('.home-dock');
+        const profile = dock.querySelector('[data-label="Profile"]');
+        const tasks = dock.querySelector('[data-label="Tasks"]');
+        return parseFloat(profile.style.getPropertyValue('--dock-scale')) > 1.05
+            && parseFloat(tasks.style.getPropertyValue('--dock-scale')) > 1.4
+            && dock.querySelector('.home-dock-tooltip[data-visible]')?.textContent === 'Tasks';
+    });
+    assert.ok((await profile.boundingBox()).width > before.width);
+    assert.equal(await tasks.evaluate((button, point) => document.elementFromPoint(point.x, point.y)?.closest('button') === button, {
+        x: item.x + 2, y: item.y + item.height / 2,
+    }), true);
+    await capture(page, 'home-desktop-dock');
+    await page.mouse.move(400, 130);
+    await dock.locator('.home-dock-tooltip').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.querySelector('[data-label="Profile"]').style.getPropertyValue('--dock-scale') === '1.0000');
+    await profile.focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await tasks.evaluate(button => button === document.activeElement), true);
+    await page.waitForFunction(() => document.querySelector('.home-dock-tooltip[data-visible]')?.textContent === 'Tasks');
+
+    const composer = home.getByRole('form', { name: 'New conversation' });
+    const edgeAnimation = () => composer.evaluate(form => getComputedStyle(form, '::before').animationName);
+    const voice = composer.getByRole('button', { name: 'Start intelligent voice input' }).locator('.home-voice-wave rect').first();
+    assert.equal(await voice.evaluate(bar => getComputedStyle(bar).animationName), 'aetheria-voice-wave');
+    await composer.getByRole('button', { name: 'Plan Mode' }).click();
+    assert.equal(await edgeAnimation(), 'aetheria-plan-orbit');
+    await composer.getByRole('button', { name: 'Ultra Think' }).click();
+    assert.equal(await composer.getAttribute('data-mode'), 'plan-ultra');
+    assert.equal(await edgeAnimation(), 'aetheria-ultra-orbit');
+    await composer.getByRole('textbox', { name: 'Message' }).fill('Preview the active composer');
+    await capture(page, 'home-desktop-composer');
+
+    await home.getByRole('button', { name: 'Window controls' }).focus();
+    await page.keyboard.press('Enter');
+    await home.getByRole('button', { name: 'Toggle Theme' }).click();
+    assert.equal(await home.getAttribute('data-theme'), 'light');
+    await capture(page, 'home-desktop-light');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await edgeAnimation(), 'none');
+    await composer.getByRole('textbox', { name: 'Message' }).fill('');
+    assert.equal(await voice.evaluate(bar => getComputedStyle(bar).animationName), 'none');
+    await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
+    assert.equal(await tasks.evaluate(button => getComputedStyle(button).transform), 'none');
+    assert.deepEqual(errors, []);
+});
+
 test('returning accounts send an attachment, review a plan and open saved chats in React', async t => {
     const { page, calls, errors } = await fixture(t, { width: 390, height: 844, finished: true });
     await page.goto(origin);
@@ -314,7 +409,7 @@ test('returning accounts send an attachment, review a plan and open saved chats 
     await conversation.getByRole('button', { name: 'Send message', exact: true }).click();
     await conversation.getByRole('textbox', { name: 'Edit plan' }).fill('Edited plan');
     await conversation.getByRole('button', { name: 'Submit plan' }).click();
-    await conversation.getByText('Fixture answer.', { exact: true }).last().waitFor();
+    await conversation.getByText('Fixture answer.', { exact: true }).nth(1).waitFor();
     assert.equal(calls.filter(call => call.event === 'send_message').at(-1).body.message, 'Edited plan');
     await conversation.getByRole('button', { name: 'Home', exact: true }).click();
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
@@ -336,12 +431,13 @@ test('returning accounts send an attachment, review a plan and open saved chats 
 });
 
 test('Account opens over home and saves desktop personalization without loading the workspace', async t => {
-    const { page, calls, errors } = await fixture(t, { finished: true });
+    const { page, calls, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
     await signIn(page);
     const profile = page.getByRole('button', { name: 'Profile', exact: true });
     await profile.click();
     const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    assert.equal(await account.evaluate(element => getComputedStyle(element).animationName), 'account-window-enter');
     await account.getByText('125', { exact: true }).waitFor();
     await capture(page, 'account-desktop');
     await account.getByRole('button', { name: 'Personalization', exact: true }).click();
@@ -368,11 +464,13 @@ test('Account opens over home and saves desktop personalization without loading 
 });
 
 test('Tasks creates a scheduled task and returns to home', async t => {
-    const { page, calls, errors } = await fixture(t, { finished: true, width: 390, height: 680 });
+    const { page, calls, errors } = await fixture(t, { finished: true, width: 390, height: 680, reducedMotion: 'no-preference' });
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('navigation', { name: 'Workspace shortcuts' }).getByRole('button', { name: 'Tasks', exact: true }).click();
     const taskWindow = page.getByRole('dialog', { name: 'Tasks', exact: true });
+    await taskWindow.getByText('Create your first task', { exact: true }).waitFor();
+    await capture(page, 'tasks-phone');
     await taskWindow.getByRole('button', { name: 'New task' }).click();
     await page.getByLabel('Task Name', { exact: true }).fill('Review project notes');
     await page.getByLabel('Repeat', { exact: true }).selectOption('daily');
@@ -388,10 +486,12 @@ test('Tasks creates a scheduled task and returns to home', async t => {
 });
 
 test('Coder design preview selects an element and keeps project binding in the React chat', async t => {
-    const { page, calls } = await fixture(t, { finished: true });
+    const { page, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('button', { name: 'Coder Workspace', exact: true }).click();
+    const coder = page.getByRole('dialog', { name: 'Coder Workspace' });
+    assert.equal(await coder.evaluate(element => getComputedStyle(element).animationName), 'coder-panel-enter');
     await page.getByRole('button', { name: 'Open deployed project…' }).click();
     await page.getByRole('button', { name: 'Demo project' }).click();
     await page.getByRole('button', { name: 'index.html', exact: true }).click();
