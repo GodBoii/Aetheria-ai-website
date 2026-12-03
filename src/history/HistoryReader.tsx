@@ -1,13 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiRequest } from '../account-api';
 import { ReasoningDisclosure } from '../workspace/ReasoningDisclosure';
-import type { TurnRequest } from '../workspace/useConversation';
+import { useConversation, type SelectedChat } from '../workspace/useConversation';
+import { ToolPreferences } from '../workspace/ToolSettings';
+import { ComposerAttachments } from '../workspace/ComposerAttachments';
+import { ArtifactCard } from '../workspace/ArtifactCard';
+import { PresentationCard } from '../workspace/PresentationCard';
+import { QuestionForm } from '../workspace/QuestionForm';
 import { HistoryReply } from './HistoryReply';
 import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistoryFile, type HistorySession, type HistoryTranscript } from './history-data';
 
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T };
+const noContext: readonly SelectedChat[] = [];
+const defaultTools = {};
 
 interface HistoryReaderProps {
   sessionId: string;
@@ -16,7 +23,6 @@ interface HistoryReaderProps {
   request: ApiRequest;
   theme: 'dark' | 'light';
   onBack: () => void;
-  onResume: (sessionId: string, coder: boolean, prompt: TurnRequest) => void;
   onRename: (sessionId: string, title: string) => void;
   onDelete: (sessionId: string, title: string) => void;
 }
@@ -91,12 +97,28 @@ function Markdown({ children }: { children: string }) {
   );
 }
 
-export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onResume, onRename, onDelete }: HistoryReaderProps) {
+export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onRename, onDelete }: HistoryReaderProps) {
   const [transcript, setTranscript] = useState<LoadState<HistoryTranscript>>({ kind: 'loading' });
   const [showContent, setShowContent] = useState(false);
   const [retry, setRetry] = useState(0);
   const back = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLButtonElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const follow = useRef(false);
+  const tools = useContext(ToolPreferences)?.values ?? defaultTools;
+  const details = transcript.kind === 'ready' ? transcript.value : null;
+  const title = titleOverride ?? session?.title ?? details?.title ?? 'Conversation';
+  const workspace = details?.workspace ?? session?.workspace;
+  const project = details?.project ?? session?.project;
+  const canReply = details !== null && workspace !== 'computer';
+  const run = useConversation({
+    request, conversationId: sessionId, restore: false, coder: workspace === 'coder',
+    context: noContext, tools, visible: true, enabled: canReply, catchupActiveOnly: true,
+  });
+
+  useLayoutEffect(() => {
+    if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [run.turns, run.questions]);
 
   useEffect(() => {
     back.current?.focus();
@@ -114,11 +136,6 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
     return () => controller.abort();
   }, [request, retry, sessionId]);
 
-  const details = transcript.kind === 'ready' ? transcript.value : null;
-  const title = titleOverride ?? session?.title ?? details?.title ?? 'Conversation';
-  const workspace = details?.workspace ?? session?.workspace;
-  const project = details?.project ?? session?.project;
-
   return (
     <>
       <header className="history-reader-header" inert={showContent}>
@@ -133,7 +150,10 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
           </div>
         )}
       </header>
-      <div className="history-reader-body" inert={showContent}>
+      <div className="history-reader-body" inert={showContent} ref={scroll} onScroll={event => {
+        const area = event.currentTarget;
+        follow.current = area.scrollHeight - area.clientHeight - area.scrollTop < 95;
+      }}>
         {transcript.kind === 'loading' && <p className="history-state" role="status">Loading conversation…</p>}
         {transcript.kind === 'error' && (
           <div className="history-state" role="alert">
@@ -147,7 +167,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         {details && (
           <>
             {workspace && <p className="history-workspace">{workspace === 'coder' ? 'Coder Workspace' : 'Computer Workspace'}{project ? ` · ${project}` : ''}</p>}
-            {details.turns.length === 0 && <p className="history-state">This session has no conversation history.</p>}
+            {details.turns.length === 0 && run.turns.length === 0 && <p className="history-state">This session has no conversation history.</p>}
             {details.turns.map(({ id, question, answer, activity }) => (
               <article className="history-turn" key={id}>
                 {question && <section aria-label="Your message" className="history-user-message"><Markdown>{question}</Markdown></section>}
@@ -157,12 +177,47 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                 </section>
               </article>
             ))}
+            {run.turns.map(turn => {
+              const active = run.activeTurnId === turn.id;
+              return <article className="history-turn" key={turn.id}>
+                <section aria-label="Your message" className="history-user-message">
+                  {turn.prompt && <Markdown>{turn.prompt}</Markdown>}
+                  <ComposerAttachments files={turn.files} theme={theme} />
+                </section>
+                <section aria-label="Aetheria’s response">
+                  <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={active}
+                    pendingLabel={active && !run.questions
+                      ? run.state === 'stopping' ? 'Stopping response…' : turn.answer ? 'Responding…' : 'Thinking…'
+                      : undefined} />
+                  {turn.answer && <Markdown>{turn.answer}</Markdown>}
+                  {turn.media.map(({ src, title }) => <a key={src} href={src} target="_blank" rel="noreferrer">
+                    <img src={src} alt={title} loading="lazy" />
+                  </a>)}
+                  {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
+                  {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
+                  {turn.error && <p className="history-error" role="alert">{turn.error}</p>}
+                </section>
+              </article>;
+            })}
+            {run.questions && <QuestionForm key={run.questions.requestId} value={run.questions}
+              onSubmit={answers => run.questions ? run.submitAnswers(run.questions, answers) : Promise.resolve()}
+              onStop={() => void run.stop()} />}
           </>
         )}
       </div>
-      {details && (workspace === 'computer'
-        ? <p className="history-desktop-only">Resume in the Aetheria desktop app</p>
-        : <HistoryReply inactive={showContent} onSend={prompt => onResume(sessionId, workspace === 'coder', prompt)} />)}
+      {details && workspace === 'computer' && <p className="history-desktop-only">Resume in the Aetheria desktop app</p>}
+      {canReply && <>
+        {run.notice && <p className="history-reply-status history-error" role="alert">{run.notice}</p>}
+        {!run.notice && run.connection !== 'connected' && <p className="history-reply-status" role="status">
+          {run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Chat disconnected. Reconnecting…'}
+        </p>}
+        <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state}
+          onStop={() => void run.stop()} onSend={input => {
+            follow.current = true;
+            if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+            return run.send(input);
+          }} />
+      </>}
       {showContent && <HistoryContent sessionId={sessionId} request={request} onClose={() => {
         setShowContent(false);
         requestAnimationFrame(() => content.current?.focus());
