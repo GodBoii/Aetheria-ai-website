@@ -68,10 +68,10 @@
   inset: 10px auto auto 10px;
   display: grid;
   place-items: center;
-  width: 48px;
+  width: 60px;
   aspect-ratio: 1;
   color: #dcd8ff;
-  font-size: 36px;
+  font-size: 44px;
   line-height: 1;
   text-shadow: 0 0 13px #8c79ff;
 }
@@ -83,7 +83,7 @@
 .aetheria-home[data-theme='light'] .home-particle-mark { color: #5143a2; text-shadow: none; }
 
 @media (min-width: 721px) {
-  .home-particle-mark { width: 76px; font-size: 54px; }
+  .home-particle-mark { width: 112px; font-size: 80px; }
 }
 
 .home-stage {
