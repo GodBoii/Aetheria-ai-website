@@ -35,6 +35,7 @@ const paths = {
   sliders: 'M5 3v7m0 4v7m7-18v12m0 4v2m7-18v2m0 4v12M2 10h6m1 5h6m1-10h6',
   pie: 'M11 3a9 9 0 1 0 10 10H11zM14 2v8h8a8 8 0 0 0-8-8z',
   edit: 'M12 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8m1 13-4 1 1-4 7-7a2 2 0 0 1 3 3z',
+  trash: 'M3 6h18m-15 0 1 14h10l1-14M9 6V3h6v3m-5 4v6m4-6v6',
   left: 'm15 18-6-6 6-6',
   right: 'm9 18 6-6-6-6',
   down: 'm6 9 6 6 6-6',
