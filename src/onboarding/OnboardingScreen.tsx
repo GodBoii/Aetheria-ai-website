@@ -13,7 +13,7 @@ export type { OnboardingPreferences, OnboardingRequest } from './model'
 const steps = ['goals', 'start', 'responseStyle', 'device', 'terms', 'plan'] as const
 type Step = typeof steps[number]
 const stepDetails = {
-  goals: { label: 'Goals', title: 'What brings you to Aetheria?', description: 'Choose what you want to work on. We’ll put related shortcuts first on your home screen.' },
+  goals: { label: 'Goals', title: 'What brings you to Aetheria?', description: 'Choose what you want to work on.' },
   start: { label: 'Workspace', title: 'Where should we start?', description: 'Choose which part of Aetheria should open when you launch the app.' },
   responseStyle: { label: 'Response style', title: 'How should Aetheria respond?', description: 'Set a default for new replies. You can change this any time in your account settings.' },
   device: { label: 'Browser settings', title: 'Set up this browser', description: 'Choose how Aetheria looks and notifies you. You can change these settings later in Account.' },
