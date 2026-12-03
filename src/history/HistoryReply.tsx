@@ -73,6 +73,7 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
           setExpanded(false);
           requestAnimationFrame(() => trigger.current?.focus());
         }}>
+        <span className="history-reply-particles" aria-hidden="true" />
         {!expanded ? (
           <button ref={trigger} className="history-reply-trigger" type="button" aria-expanded="false"
             onClick={() => setExpanded(true)}>{canSend ? 'Continue your draft' : 'Ask anything'}</button>
