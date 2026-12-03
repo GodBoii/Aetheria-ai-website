@@ -5,6 +5,92 @@
   pointer-events: none;
 }
 
+@property --aetheria-composer-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.home-composer[data-mode='plan'] {
+  border-color: #6fe1f45c;
+  box-shadow: 0 12px 42px #0008, inset 0 0 0 1px #6fe1f414, 0 0 26px #3cbed61f;
+}
+
+.home-composer:is([data-mode='ultra'], [data-mode='plan-ultra']) {
+  border-color: #e0f5f440;
+  box-shadow: 0 16px 48px #0009, inset 0 0 0 1px #ffffff0f, 0 0 32px #7be0ec1f, 0 0 44px #ff8b6f14;
+}
+
+.home-composer[data-mode]:where(:not([data-mode='standard']))::before,
+.home-composer[data-mode]:where(:not([data-mode='standard']))::after {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  content: '';
+}
+
+.home-composer[data-mode]:where(:not([data-mode='standard']))::before {
+  inset: -2px;
+  z-index: 4;
+  padding: 2px;
+  border-radius: 18px;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  transition: opacity 220ms ease, filter 220ms ease;
+}
+
+.home-composer[data-mode]:where(:not([data-mode='standard']))::after {
+  inset: -28px;
+  z-index: -1;
+  padding: 26px;
+  border-radius: 42px;
+  background-origin: content-box;
+  background-repeat: no-repeat;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  transition: opacity 320ms ease;
+}
+
+.home-composer[data-mode='plan']::before {
+  opacity: .84;
+  background: conic-gradient(from var(--aetheria-composer-angle),
+    transparent 0deg 210deg, #44acc414 224deg, #77e8f7 244deg, #f3fdff 253deg, #4fb7d0 264deg, transparent 284deg);
+  filter: drop-shadow(0 0 4px #69e2f585);
+  animation: aetheria-plan-orbit 8s linear infinite;
+}
+
+.home-composer[data-mode='plan']::after {
+  opacity: .5;
+  background-image: radial-gradient(60% 95% at 50% 100%, #49c5dc33, transparent 72%),
+    radial-gradient(45% 75% at 4% 30%, #79e7f71f, transparent 70%);
+  filter: blur(12px);
+  animation: aetheria-plan-breathe 4.8s ease-in-out infinite;
+}
+
+.home-composer:is([data-mode='ultra'], [data-mode='plan-ultra'])::before {
+  opacity: .9;
+  background: conic-gradient(from var(--aetheria-composer-angle), #080909, #e7fcff 30deg,
+    #72deef 54deg, #d8ff91 84deg, #111413 116deg, #ff9184 151deg, #ffd681 187deg,
+    #f8fff3 221deg, #67ddea 258deg, #0a0b0c 303deg, #eefeff 340deg, #080909);
+  filter: brightness(1.12) saturate(1.12) drop-shadow(0 0 5px #78e3ef66);
+  animation: aetheria-ultra-orbit 3.4s linear infinite;
+}
+
+.home-composer:is([data-mode='ultra'], [data-mode='plan-ultra'])::after {
+  opacity: .64;
+  background-image: var(--aetheria-plan-halo, linear-gradient(transparent, transparent)),
+    conic-gradient(from 18deg, #5bdcec57, #ccff8b33, #ff84774d, #ffcf7338, #5bdcec57);
+  filter: blur(18px) saturate(1.18);
+  animation: aetheria-ultra-breathe 3.6s ease-in-out infinite;
+}
+
+.home-composer[data-mode='plan-ultra'] { --aetheria-plan-halo: radial-gradient(58% 100% at 12% 100%, #56ddf152, transparent 72%); }
+.home-composer[data-mode='plan-ultra']::before { filter: brightness(1.18) saturate(1.08) drop-shadow(0 0 6px #70e6f785); }
+.home-composer:is([data-mode='plan'], [data-mode='ultra'], [data-mode='plan-ultra']):focus-within::before {
+  opacity: 1;
+  filter: brightness(1.2) saturate(1.12) drop-shadow(0 0 7px #7be7f499);
+}
+
 .home-composer[data-theme='light'][data-mode='plan'] {
   background: linear-gradient(#f9fdfdfa, #eff8f9fa);
   border-color: #14809752;
@@ -18,6 +104,33 @@
   box-shadow: 0 14px 40px #2d444629, inset 0 0 0 1px #ffffffb8, 0 0 28px #299db01a, 0 0 38px #e0654912;
 }
 
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+.home-composer[data-motion-paused]::before,
+.home-composer[data-motion-paused]::after { animation-play-state: paused; }
+
+@keyframes aetheria-plan-orbit { from { --aetheria-composer-angle: 12deg; } to { --aetheria-composer-angle: 372deg; } }
+@keyframes aetheria-ultra-orbit { to { --aetheria-composer-angle: 360deg; } }
+@keyframes aetheria-plan-breathe {
+  0%, 100% { opacity: .36; }
+  50% { opacity: .56; }
+}
+@keyframes aetheria-ultra-breathe {
+  0%, 100% { opacity: .46; }
+  50% { opacity: .7; }
+}
+
+.home-composer[data-mic-phase]::before,
+.home-composer[data-mic-phase]::after { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
   .composer-border-beam[data-beam] { display: none; }
+  .home-composer[data-mode]::before, .home-composer[data-mode]::after {
+    animation: none;
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .composer-border-beam[data-beam] { display: none; }
+  .home-composer[data-mode]:not([data-mode='standard']) { border-color: Highlight; }
+  .home-composer[data-mode]::before, .home-composer[data-mode]::after { display: none; }
 }
