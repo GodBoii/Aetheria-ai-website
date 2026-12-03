@@ -1,347 +1,61 @@
-// Production service worker for the Aetheria AI PWA.
-const CACHE_VERSION = 'aetheria-web-parity-v3';
-const STATIC_CACHE = `${CACHE_VERSION}-static`;
-const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
-const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
+const CACHE_VERSION = 'aetheria-react';
+const SHELL_CACHE = CACHE_VERSION + '-shell';
 const REACT_ASSETS = [];
+const STATIC_ASSETS = ['/', '/index.html', '/manifest.json', '/assets/icon.png', '/assets/splash-512.png', ...REACT_ASSETS];
+const staticPaths = new Set(STATIC_ASSETS);
 
-// Assets to cache immediately on install
-const STATIC_ASSETS = [
-  '/', '/index.html', '/workspace.html', '/manifest.json', '/assets/icon.png',
-  '/css/design-system.css', '/css/style.css', '/css/web-parity.css',
-  '/js/app-bootstrap.js', '/js/auth-service.js', '/js/supabase-client.js',
-  '/js/config.js', '/js/runtime-config.js', '/js/pwa.js', '/assets/vendor/supabase.js',
-  ...REACT_ASSETS,
-];
-
-// CDN resources (cache but don't block install)
-const CDN_RESOURCES = [
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
-  'https://cdn.jsdelivr.net/npm/marked/marked.min.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js',
-  'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js',
-  'https://cdn.socket.io/4.7.5/socket.io.min.js',
-  'https://cdn-uicons.flaticon.com/2.6.0/uicons-thin-rounded/css/uicons-thin-rounded.css',
-  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css',
-  'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css'
-];
-
-// Install event - cache static assets
-self.addEventListener('install', (event) => {
-  console.log('[SW] Installing service worker...');
-
-  event.waitUntil(
-    caches.open(STATIC_CACHE)
-      .then((cache) => {
-        console.log('[SW] Caching static assets');
-        // Cache static assets, but don't fail install if some fail
-        return cache.addAll(STATIC_ASSETS.map(url => new Request(url, { cache: 'reload' })))
-          .catch((err) => {
-            console.warn('[SW] Failed to cache some static assets:', err);
-            // Cache individually to avoid complete failure
-            return Promise.allSettled(
-              STATIC_ASSETS.map(url =>
-                cache.add(new Request(url, { cache: 'reload' }))
-                  .catch(e => console.warn(`[SW] Failed to cache ${url}:`, e))
-              )
-            );
-          });
-      })
-      .then(() => {
-        console.log('[SW] Static assets cached successfully');
-        // Skip waiting to activate immediately
-        return self.skipWaiting();
-      })
-  );
+self.addEventListener('install', event => {
+    event.waitUntil(caches.open(SHELL_CACHE)
+        .then(cache => cache.addAll(STATIC_ASSETS.map(url => new Request(url, { cache: 'reload' }))))
+        .then(() => self.skipWaiting()));
 });
 
-// Activate event - clean up old caches
-self.addEventListener('activate', (event) => {
-  console.log('[SW] Activating service worker...');
-
-  event.waitUntil(
-    caches.keys()
-      .then((cacheNames) => {
-        return Promise.all(
-          cacheNames
-            .filter((name) => {
-              // Delete caches that don't match current version
-              return name.startsWith('aetheria-') &&
-                !name.startsWith(CACHE_VERSION);
-            })
-            .map((name) => {
-              console.log('[SW] Deleting old cache:', name);
-              return caches.delete(name);
-            })
-        );
-      })
-      .then(() => {
-        console.log('[SW] Service worker activated');
-        // Take control of all pages immediately
-        return self.clients.claim();
-      })
-  );
+self.addEventListener('activate', event => {
+    event.waitUntil(caches.keys().then(names => Promise.all(names
+        .filter(name => name.startsWith('aetheria-') && name !== SHELL_CACHE)
+        .map(name => caches.delete(name)))).then(() => self.clients.claim()));
 });
 
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(clients => {
-    const app = clients.find(client => new URL(client.url).pathname === '/');
-    return app ? app.focus() : self.clients.openWindow('/');
-  }));
+self.addEventListener('notificationclick', event => {
+    event.notification.close();
+    event.waitUntil(self.clients.matchAll({ type: 'window' }).then(clients => {
+        const app = clients.find(client => new URL(client.url).pathname === '/');
+        return app ? app.focus() : self.clients.openWindow('/');
+    }));
 });
 
-// Fetch event - implement caching strategies
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  const url = new URL(request.url);
+self.addEventListener('fetch', event => {
+    const { request } = event;
+    if (request.method !== 'GET' || request.headers.has('Authorization')) return;
+    const url = new URL(request.url);
+    if (url.origin !== self.location.origin) return;
 
-  // Skip non-GET requests
-  if (request.method !== 'GET') {
-    return;
-  }
+    if (request.mode === 'navigate') {
+        const params = url.searchParams;
+        const authCallback = params.has('code') || params.has('error') || params.has('error_description') || params.has('plugin_callback');
+        event.respondWith(authCallback ? fetch(request, { cache: 'no-store' }) : navigation(request));
+        return;
+    }
 
-  // Skip chrome-extension and other non-http(s) requests
-  if (!url.protocol.startsWith('http')) {
-    return;
-  }
-
-  // CRITICAL: Never cache real-time endpoints (socket.io, sessions API)
-  // This prevents stale connection states and ensures fresh data
-  if (url.pathname.includes('socket.io') ||
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/login/') ||
-    url.hostname.endsWith('.supabase.co') ||
-    request.headers.has('Authorization')) {
-    // Direct network request, no caching
-    event.respondWith(fetch(request, { cache: 'no-store' }));
-    return;
-  }
-
-  if (request.mode === 'navigate' && url.origin === self.location.origin) {
-    const params = url.searchParams;
-    const authCallback = params.has('code') || params.has('error') || params.has('error_description');
-    event.respondWith(authCallback ? fetch(request, { cache: 'no-store' }) : networkFirst(request, RUNTIME_CACHE, { cache: 'reload' }));
-    return;
-  }
-
-  // Strategy 1: Network-first for other API calls (with timeout)
-  if (url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/login/') ||
-    url.hostname.includes('api.aetheriaai.website') ||
-    url.hostname.includes('api.aetheriaai.online') ||
-    url.hostname.includes('supabase.co')) {
-    event.respondWith(networkFirstWithTimeout(request, 5000));
-    return;
-  }
-
-  // Strategy 2: Cache-first for static assets
-  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/react/')) {
-    // These immutable files are identical for preloads and crossorigin module requests.
-    event.respondWith(cacheFirst(request, STATIC_CACHE, { ignoreVary: true }));
-    return;
-  }
-  if (STATIC_ASSETS.includes(url.pathname)) {
-    event.respondWith(cacheFirst(request, STATIC_CACHE));
-    return;
-  }
-
-  // Strategy 3: Stale-while-revalidate for CDN resources
-  if (CDN_RESOURCES.some(cdn => request.url.startsWith(cdn)) ||
-    url.hostname.includes('cdnjs.cloudflare.com') ||
-    url.hostname.includes('cdn.jsdelivr.net') ||
-    url.hostname.includes('cdn-uicons.flaticon.com')) {
-    event.respondWith(staleWhileRevalidate(request, DYNAMIC_CACHE));
-    return;
-  }
-
-  // Strategy 4: Network-first with cache fallback for everything else
-  event.respondWith(networkFirst(request, RUNTIME_CACHE));
+    if (staticPaths.has(url.pathname) || url.pathname.startsWith('/assets/react/')) {
+        event.respondWith(immutableAsset(request));
+    }
 });
 
-// Caching Strategies
+async function navigation(request) {
+    try {
+        return await fetch(request, { cache: 'reload' });
+    } catch {
+        const cache = await caches.open(SHELL_CACHE);
+        return await cache.match('/index.html') ?? Response.error();
+    }
+}
 
-// Cache-first: Check cache, fallback to network
-async function cacheFirst(request, cacheName, matchOptions) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request, matchOptions);
-  if (cached) {
-    return cached;
-  }
-
-  try {
+async function immutableAsset(request) {
+    const cache = await caches.open(SHELL_CACHE);
+    const cached = await cache.match(request, { ignoreVary: true });
+    if (cached) return cached;
     const response = await fetch(request);
-    if (response.ok) {
-      cache.put(request, response.clone());
-    }
+    if (response.ok) await cache.put(request, response.clone());
     return response;
-  } catch (error) {
-    console.error('[SW] Cache-first fetch failed:', error);
-    return offlineFallback(request);
-  }
 }
-
-// Network-first: Try network, fallback to cache
-async function networkFirst(request, cacheName, fetchOptions) {
-  try {
-    const response = await fetch(request, fetchOptions);
-    if (response.ok) {
-      const cache = await caches.open(cacheName);
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch (error) {
-    const cached = await caches.match(request);
-    if (cached) {
-      return cached;
-    }
-    console.error('[SW] Network-first fetch failed:', error);
-    return offlineFallback(request);
-  }
-}
-
-// Network-first with timeout
-async function networkFirstWithTimeout(request, timeout) {
-  try {
-    const response = await Promise.race([
-      fetch(request),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Network timeout')), timeout)
-      )
-    ]);
-    return response;
-  } catch (error) {
-    const cached = await caches.match(request);
-    if (cached) {
-      return cached;
-    }
-    console.error('[SW] Network request timed out or failed:', error);
-    // For API calls, return error response instead of offline page
-    return new Response(
-      JSON.stringify({ error: 'Network unavailable', offline: true }),
-      {
-        status: 503,
-        headers: { 'Content-Type': 'application/json' }
-      }
-    );
-  }
-}
-
-// Stale-while-revalidate: Return cache immediately, update in background
-async function staleWhileRevalidate(request, cacheName) {
-  const cached = await caches.match(request);
-
-  const fetchPromise = fetch(request).then((response) => {
-    if (response.ok) {
-      // Clone the response before using it, as response body can only be consumed once
-      const responseToCache = response.clone();
-      caches.open(cacheName).then(cache => {
-        cache.put(request, responseToCache);
-      });
-    }
-    return response;
-  }).catch(err => {
-    console.warn('[SW] Background fetch failed:', err);
-    return cached;
-  });
-
-  return cached || fetchPromise;
-}
-
-// Offline fallback
-async function offlineFallback(request) {
-  const url = new URL(request.url);
-
-  // Serve the cached entry point that owns the requested view.
-  if (request.mode === 'navigate' || request.destination === 'document') {
-    const cached = await caches.match(url.pathname === '/workspace.html' ? '/workspace.html' : '/index.html');
-    if (cached) {
-      return cached;
-    }
-  }
-
-  // For images, return cached icon as placeholder
-  if (request.destination === 'image') {
-    const cached = await caches.match('/assets/icon.png');
-    if (cached) {
-      return cached;
-    }
-  }
-
-  // Generic offline response
-  return new Response(
-    `<!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Offline - Aetheria AI</title>
-      <style>
-        body {
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          min-height: 100vh;
-          margin: 0;
-          background: #1a1a1a;
-          color: #fff;
-        }
-        .offline-container {
-          text-align: center;
-          padding: 2rem;
-        }
-        .offline-icon {
-          font-size: 4rem;
-          margin-bottom: 1rem;
-        }
-        h1 { margin: 0 0 0.5rem; }
-        p { color: #999; }
-        button {
-          margin-top: 1.5rem;
-          padding: 0.75rem 1.5rem;
-          background: #333;
-          color: #fff;
-          border: none;
-          border-radius: 8px;
-          cursor: pointer;
-          font-size: 1rem;
-        }
-        button:hover { background: #444; }
-      </style>
-    </head>
-    <body>
-      <div class="offline-container">
-        <div class="offline-icon">📡</div>
-        <h1>You're Offline</h1>
-        <p>Please check your internet connection and try again.</p>
-        <button onclick="window.location.reload()">Retry</button>
-      </div>
-    </body>
-    </html>`,
-    {
-      status: 503,
-      statusText: 'Service Unavailable',
-      headers: { 'Content-Type': 'text/html' }
-    }
-  );
-}
-
-// Handle messages from clients
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
-
-  if (event.data && event.data.type === 'CACHE_URLS') {
-    const urls = event.data.urls || [];
-    caches.open(DYNAMIC_CACHE).then(cache => {
-      urls.forEach(url => {
-        cache.add(url).catch(err =>
-          console.warn(`[SW] Failed to cache ${url}:`, err)
-        );
-      });
-    });
-  }
-});
