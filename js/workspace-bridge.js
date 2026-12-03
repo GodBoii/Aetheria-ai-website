@@ -1,6 +1,7 @@
 import { setSelectedPresentationTemplate } from './presentation-templates.js';
 import { openToolSettings } from './web-tool-settings.js';
 import { readBrowserDevicePreferences } from './browser-device-preferences.js';
+import { backendRequest } from './backend-api.js';
 
 const workspacePanels = {
     history: () => window.contextHandler.toggleWindow(true),
@@ -27,6 +28,30 @@ async function openRequest(request) {
             }
             await contextHandler.showSessionDetails(request.id);
             break;
+        case 'resume': {
+            if (typeof request.id !== 'string') return;
+            const payload = await backendRequest(`/sessions/${encodeURIComponent(request.id)}/history`);
+            await chat.resumeConversation(request.id, { ...payload, title: payload.session_title });
+            break;
+        }
+        case 'context': {
+            if (!Array.isArray(request.sessions)) return;
+            const ids = new Set();
+            contextHandler.selectedContextSessions = request.sessions.slice(0, 20).flatMap(session => {
+                if (!session || typeof session.id !== 'string' || typeof session.title !== 'string' || ids.has(session.id)) return [];
+                ids.add(session.id);
+                return [{ session_id: session.id, title: session.title }];
+            });
+            contextHandler.renderSessionChips();
+            document.getElementById('floating-input')?.focus();
+            break;
+        }
+        case 'deployment': {
+            const project = request.project;
+            if (!project || typeof project.site_id !== 'string' || typeof project.project_name !== 'string') return;
+            document.dispatchEvent(new CustomEvent('project-workspace:start', { detail: { project } }));
+            break;
+        }
         case 'task': {
             if (typeof request.id !== 'string') return;
             await todo.fetchTasks();
@@ -60,6 +85,20 @@ async function openRequest(request) {
 export function connectWorkspace() {
     if (window.parent === window) return;
     const { origin } = window.location;
+    document.addEventListener('click', event => {
+        if (!(event.target instanceof Element)) return;
+        const button = event.target.closest('#sidebar-profile-btn, #profile-menu-btn, #sidebar-history-btn, #composer-history-btn');
+        if (!button) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const type = button.matches('#sidebar-profile-btn, #profile-menu-btn') ? 'aetheria:show-account' : 'aetheria:show-history';
+        window.parent.postMessage({ type }, origin);
+    }, { capture: true });
+    document.addEventListener('keydown', event => {
+        if (event.key !== ',' || (!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat) return;
+        event.preventDefault();
+        window.parent.postMessage({ type: 'aetheria:show-account' }, origin);
+    });
     document.addEventListener('messageAdded', event => {
         if (event.detail?.role !== 'assistant' || (!document.hidden && window.frameElement?.hidden !== true)) return;
         const preferences = readBrowserDevicePreferences();
