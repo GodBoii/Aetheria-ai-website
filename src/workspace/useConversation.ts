@@ -8,6 +8,7 @@ import { workspaceTools, type ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
 import { parsePresentation, type Presentation } from './PresentationCard';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
+import { appendActivity, type ActivityEntry } from './conversation-activity';
 
 export interface SelectedChat { id: string; title: string }
 export interface TurnRequest {
@@ -23,9 +24,8 @@ export interface Turn {
   prompt: string;
   files: readonly File[];
   answer: string;
-  reasoning: string;
   artifacts: { id: string; name: string }[];
-  activity: string;
+  activity: ActivityEntry[];
   media: { src: string; title: string }[];
   presentations: Presentation[];
   error?: string;
@@ -64,12 +64,7 @@ function parseQuestions(value: Record<string, unknown>): AgentQuestions | null {
 }
 
 function blankTurn(id: string, prompt = '', files: readonly File[] = []): Turn {
-  return { id, prompt, files, answer: '', reasoning: '', artifacts: [], activity: '', media: [], presentations: [] };
-}
-
-function appendReasoning(previous: string, chunk: string) {
-  if (!chunk || previous.endsWith(chunk)) return previous;
-  return chunk.startsWith(previous) ? chunk : previous + chunk;
+  return { id, prompt, files, answer: '', artifacts: [], activity: [], media: [], presentations: [] };
 }
 
 function secureUrl(value: unknown) {
@@ -98,6 +93,7 @@ export function useConversation({ request, conversationId, restore, context, too
   project?: DeploymentProject;
 }) {
   const [state, setState] = useState<RunStatus>('ready');
+  const [activeTurnId, setActiveTurnId] = useState<string>();
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'offline'>('connecting');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [plan, setPlan] = useState<PlanReview | null>(null);
@@ -127,6 +123,7 @@ export function useConversation({ request, conversationId, restore, context, too
     active.current = null;
     window.clearTimeout(stopTimer.current);
     setQuestions(null);
+    setActiveTurnId(undefined);
     setState('ready');
   }
 
@@ -145,8 +142,7 @@ export function useConversation({ request, conversationId, restore, context, too
       setTurns(transcript.turns.map(turn => ({
         ...blankTurn(turn.id, turn.question),
         answer: turn.answer,
-        reasoning: turn.activity.filter(item => item.id.startsWith('reasoning-')).map(item => item.text).join('\n\n'),
-        activity: turn.activity.filter(item => !item.id.startsWith('reasoning-')).map(item => `${item.label}\n${item.text}`).join('\n\n'),
+        activity: turn.activity,
       })));
       setReadStatus('ready');
     }).catch(error => {
@@ -172,11 +168,9 @@ export function useConversation({ request, conversationId, restore, context, too
       if (!isRecord(value) || !hasText(value.id) || active.current?.id !== value.id) return;
       const id = value.id;
       const content = typeof value.content === 'string' ? value.content : '';
-      const reasoning = typeof value.reasoning_content === 'string' ? value.reasoning_content.replace(/<\/?(?:think|reasoning)>/gi, '') : '';
       updateTurn(id, turn => ({ ...turn,
         answer: value.is_log ? turn.answer : turn.answer + content,
-        reasoning: appendReasoning(turn.reasoning, reasoning),
-        activity: turn.activity + (value.is_log ? content : ''),
+        activity: appendActivity(turn.activity, { ...value, channel: 'response' }),
       }));
       if (value.done === true) {
         finishRun(id);
@@ -189,12 +183,9 @@ export function useConversation({ request, conversationId, restore, context, too
         }
       }
     }
-    function activity(value: unknown) {
+    function activity(channel: 'agent_step' | 'reasoning_step', value: unknown) {
       if (!isRecord(value) || !hasText(value.id) || active.current?.id !== value.id) return;
-      const text = typeof value.step === 'string' ? value.step
-        : typeof value.reasoning_content === 'string' ? value.reasoning_content
-          : hasText(value.name) ? `${value.type === 'tool_end' ? 'Completed' : 'Used'} ${value.name.replaceAll('_', ' ')}` : '';
-      if (text) updateTurn(value.id, turn => ({ ...turn, activity: `${turn.activity}\n${text}` }));
+      updateTurn(value.id, turn => ({ ...turn, activity: appendActivity(turn.activity, { ...value, channel }) }));
     }
     function planReply(value: unknown) {
       const run = active.current;
@@ -233,12 +224,8 @@ export function useConversation({ request, conversationId, restore, context, too
     socket.on('disconnect', () => setConnection('offline'));
     socket.on('connect_error', () => setConnection('offline'));
     socket.on('response', reply);
-    socket.on('agent_step', activity);
-    socket.on('reasoning_step', (value: unknown) => {
-      if (!isRecord(value) || !hasText(value.id) || value.id !== active.current?.id || typeof value.step !== 'string') return;
-      const step = value.step.replace(/<\/?(?:think|reasoning)>/gi, '');
-      updateTurn(value.id, turn => ({ ...turn, reasoning: appendReasoning(turn.reasoning, step) }));
-    });
+    socket.on('agent_step', (value: unknown) => activity('agent_step', value));
+    socket.on('reasoning_step', (value: unknown) => activity('reasoning_step', value));
     socket.on('conversation_title', (value: unknown) => {
       if (isRecord(value) && value.conversationId === conversationId && hasText(value.title)) setTitle(value.title);
     });
@@ -341,6 +328,7 @@ export function useConversation({ request, conversationId, restore, context, too
         message += `\n\nCreate the PowerPoint using the selected "${template.name}" template. Use template="${template.id}" with create_presentation_from_outline or create_presentation. Keep the selected template unless the user changes it. Submit the deck in one compact call.`;
       }
       const selected = run.context.map(item => ({ session_id: item.id, title: item.title }));
+      setActiveTurnId(id);
       setTurns(current => [...current, blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files)]);
       await transport.send(input.plan ? 'plan_request' : 'send_message', {
         ...(input.plan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
@@ -416,7 +404,7 @@ export function useConversation({ request, conversationId, restore, context, too
   }
 
   return {
-    conversationId, state, connection, turns, plan, questions, notice, title, readStatus, send, stop, submitAnswers,
+    conversationId, state, activeTurnId, connection, turns, plan, questions, notice, title, readStatus, send, stop, submitAnswers,
     dismissPlan() { setPlan(null); },
     retryRead() { setReadRevision(current => current + 1); },
     async retry() { if (lastRequest.current) await send(lastRequest.current); },
