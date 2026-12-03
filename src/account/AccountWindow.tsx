@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { HomeIcon, type HomeIconName } from '../home/HomeIcon';
 import type { DeviceSettings } from '../onboarding/deviceSettings';
@@ -60,7 +60,6 @@ export function AccountWindow({
   onThemeChanged, onSignOut, onStartCoding, onClose,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const content = useRef<HTMLElement>(null);
   const [active, setActive] = useState<Section>('account');
   const [paymentActive, setPaymentActive] = useState(false);
 
@@ -70,10 +69,6 @@ export function AccountWindow({
     if (paymentActive) element.close();
     else if (!element.open) element.showModal();
   }, [paymentActive]);
-
-  useEffect(() => {
-    content.current?.scrollTo({ top: 0, behavior: 'instant' });
-  }, [active]);
 
   function navItem([id, title, icon]: NavigationItem) {
     return (
@@ -90,7 +85,7 @@ export function AccountWindow({
     || active === 'browser' || active === 'shortcuts' || active === 'desktop' ? active : null;
 
   return (
-    <dialog ref={dialog} className="account-window" data-theme={theme} aria-labelledby="account-window-title"
+    <dialog ref={dialog} className="account-window" data-theme={theme} data-animated-icons={deviceSettings.animatedIcons} aria-labelledby="account-window-title"
       onCancel={event => { event.preventDefault(); onClose(); }}
       onClick={event => { if (event.target === event.currentTarget && !paymentActive) onClose(); }}>
       <div className="account-frame">
@@ -107,7 +102,7 @@ export function AccountWindow({
             </details>
             {secondary.map(navItem)}
           </nav>
-          <main className="account-content" id="account-section" ref={content}>
+          <main className="account-content" id="account-section" key={active}>
             {active === 'account' && <AccountOverview user={user} request={request} onSignOut={onSignOut} onPaymentActive={setPaymentActive} />}
             {active === 'personalization' && (
               <Personalization preferences={preferences} request={request} onSaved={onPreferencesSaved} />
