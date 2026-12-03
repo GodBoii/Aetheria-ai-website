@@ -3,6 +3,7 @@ import { backendUrl } from '../runtime-config';
 import type { ApiRequest } from '../account-api';
 import { supabase } from '../auth/session';
 import { isRecord } from '../onboarding/model';
+import { attachmentError, attachmentInfo, maxAttachments } from './attachment-files';
 
 export interface ChatFile {
   name: string;
@@ -12,35 +13,23 @@ export interface ChatFile {
   path?: string;
 }
 
-const textTypes: Record<string, string> = {
-  js: 'application/x-javascript', jsx: 'application/x-javascript', py: 'application/x-python',
-  txt: 'text/plain', html: 'text/html', htm: 'text/html', css: 'text/css',
-  csv: 'text/csv', xml: 'text/xml', rtf: 'text/rtf',
-};
-const textExtensions = /\.(?:md|json|ts|tsx|java|cpp|c|h|cs|php|rb|go|rs|swift|kt|scala|sh|bat|ps1|ya?ml|sql)$/i;
-const supportedBinary = /\.(?:pdf|docx?|xlsx?|pptx?|png|jpe?g|webp|gif|mp[34]|wav|webm|mov|ogg|m4[av])$/i;
-
-export function isVideo(file: File) {
-  return file.type.startsWith('video/') || /\.(?:mp4|webm|mov|m4v)$/i.test(file.name);
-}
-
 export async function prepareMessageFiles(files: readonly File[], request: ApiRequest, signal: AbortSignal, ultra: boolean) {
-  if (files.length > 20) throw new Error('Attach up to 20 files.');
-  if (ultra && files.some(isVideo)) throw new Error('Remove video attachments to use Ultra Think.');
+  if (files.length > maxAttachments) throw new Error(`Attach up to ${maxAttachments} files.`);
+  for (const file of files) {
+    const error = attachmentError(file, ultra);
+    if (error) throw new Error(error);
+  }
   const attachments: ChatFile[] = [];
   const inline: ChatFile[] = [];
   for (const file of files) {
-    if (file.size > 100 * 1024 * 1024) throw new Error(`${file.name} is larger than 100 MB.`);
-    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-    const type = textTypes[extension] ?? (file.type || 'application/octet-stream');
-    if (Object.hasOwn(textTypes, extension) || type.startsWith('text/') || textExtensions.test(file.name)) {
-      if (file.size > 4 * 1024 * 1024) throw new Error(`${file.name} is too large to attach as text.`);
+    const info = attachmentInfo(file);
+    const { type } = info;
+    if (info.kind === 'text') {
       const attachment = { name: file.name, type, content: await file.text(), isText: true };
-      (Object.hasOwn(textTypes, extension) ? attachments : inline).push(attachment);
+      (info.legacyText ? attachments : inline).push(attachment);
       signal.throwIfAborted();
       continue;
     }
-    if (!supportedBinary.test(file.name) && !/^(?:image|audio|video)\//.test(type)) throw new Error(`Unsupported file type: ${file.name}.`);
     const upload = await request('/api/generate-upload-url', { method: 'POST', body: { fileName: file.name }, signal });
     if (!isRecord(upload) || typeof upload.signedURL !== 'string' || typeof upload.path !== 'string') {
       throw new Error(`Could not upload ${file.name}.`);
