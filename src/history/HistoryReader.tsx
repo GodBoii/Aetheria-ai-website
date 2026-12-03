@@ -3,6 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiRequest } from '../account-api';
 import { ReasoningDisclosure } from '../workspace/ReasoningDisclosure';
+import type { TurnRequest } from '../workspace/useConversation';
+import { HistoryReply } from './HistoryReply';
 import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistoryFile, type HistorySession, type HistoryTranscript } from './history-data';
 
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T };
@@ -14,7 +16,7 @@ interface HistoryReaderProps {
   request: ApiRequest;
   theme: 'dark' | 'light';
   onBack: () => void;
-  onResume: (sessionId: string, coder: boolean) => void;
+  onResume: (sessionId: string, coder: boolean, prompt: TurnRequest) => void;
   onRename: (sessionId: string, title: string) => void;
   onDelete: (sessionId: string, title: string) => void;
 }
@@ -144,18 +146,13 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         )}
         {details && (
           <>
-            <div className="history-resume">
-              {workspace && <span>{workspace === 'coder' ? 'Coder Workspace' : 'Computer Workspace'}{project ? ` · ${project}` : ''}</span>}
-              {workspace === 'computer'
-                ? <span className="history-muted">Resume in the Aetheria desktop app</span>
-                : <button className="history-button" type="button" onClick={() => onResume(sessionId, workspace === 'coder')}>Resume chat</button>}
-            </div>
+            {workspace && <p className="history-workspace">{workspace === 'coder' ? 'Coder Workspace' : 'Computer Workspace'}{project ? ` · ${project}` : ''}</p>}
             {details.turns.length === 0 && <p className="history-state">This session has no conversation history.</p>}
             {details.turns.map(({ id, question, answer, activity }) => (
               <article className="history-turn" key={id}>
                 {question && <section aria-label="Your message" className="history-user-message"><Markdown>{question}</Markdown></section>}
                 <section aria-label="Aetheria’s response">
-                  <ReasoningDisclosure entries={activity} theme={theme} />
+                  <ReasoningDisclosure entries={activity} theme={theme} request={request} />
                   {answer && <Markdown>{answer}</Markdown>}
                 </section>
               </article>
@@ -163,6 +160,9 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
           </>
         )}
       </div>
+      {details && (workspace === 'computer'
+        ? <p className="history-desktop-only">Resume in the Aetheria desktop app</p>
+        : <HistoryReply inactive={showContent} onSend={prompt => onResume(sessionId, workspace === 'coder', prompt)} />)}
       {showContent && <HistoryContent sessionId={sessionId} request={request} onClose={() => {
         setShowContent(false);
         requestAnimationFrame(() => content.current?.focus());
