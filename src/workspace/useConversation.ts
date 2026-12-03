@@ -23,6 +23,8 @@ export interface Turn {
   prompt: string;
   files: readonly File[];
   answer: string;
+  reasoning: string;
+  artifacts: { id: string; name: string }[];
   activity: string;
   media: { src: string; title: string }[];
   presentations: Presentation[];
@@ -62,7 +64,20 @@ function parseQuestions(value: Record<string, unknown>): AgentQuestions | null {
 }
 
 function blankTurn(id: string, prompt = '', files: readonly File[] = []): Turn {
-  return { id, prompt, files, answer: '', activity: '', media: [], presentations: [] };
+  return { id, prompt, files, answer: '', reasoning: '', artifacts: [], activity: '', media: [], presentations: [] };
+}
+
+function appendReasoning(previous: string, chunk: string) {
+  if (!chunk || previous.endsWith(chunk)) return previous;
+  return chunk.startsWith(previous) ? chunk : previous + chunk;
+}
+
+function secureUrl(value: unknown) {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
 }
 
 function inlineImage(value: unknown, type: unknown) {
@@ -130,7 +145,8 @@ export function useConversation({ request, conversationId, restore, context, too
       setTurns(transcript.turns.map(turn => ({
         ...blankTurn(turn.id, turn.question),
         answer: turn.answer,
-        activity: turn.activity.map(item => `${item.label}\n${item.text}`).join('\n\n'),
+        reasoning: turn.activity.filter(item => item.id.startsWith('reasoning-')).map(item => item.text).join('\n\n'),
+        activity: turn.activity.filter(item => !item.id.startsWith('reasoning-')).map(item => `${item.label}\n${item.text}`).join('\n\n'),
       })));
       setReadStatus('ready');
     }).catch(error => {
@@ -159,7 +175,8 @@ export function useConversation({ request, conversationId, restore, context, too
       const reasoning = typeof value.reasoning_content === 'string' ? value.reasoning_content.replace(/<\/?(?:think|reasoning)>/gi, '') : '';
       updateTurn(id, turn => ({ ...turn,
         answer: value.is_log ? turn.answer : turn.answer + content,
-        activity: turn.activity + reasoning + (value.is_log ? content : ''),
+        reasoning: appendReasoning(turn.reasoning, reasoning),
+        activity: turn.activity + (value.is_log ? content : ''),
       }));
       if (value.done === true) {
         finishRun(id);
@@ -217,7 +234,21 @@ export function useConversation({ request, conversationId, restore, context, too
     socket.on('connect_error', () => setConnection('offline'));
     socket.on('response', reply);
     socket.on('agent_step', activity);
-    socket.on('reasoning_step', activity);
+    socket.on('reasoning_step', (value: unknown) => {
+      if (!isRecord(value) || !hasText(value.id) || value.id !== active.current?.id || typeof value.step !== 'string') return;
+      const step = value.step.replace(/<\/?(?:think|reasoning)>/gi, '');
+      updateTurn(value.id, turn => ({ ...turn, reasoning: appendReasoning(turn.reasoning, step) }));
+    });
+    socket.on('conversation_title', (value: unknown) => {
+      if (isRecord(value) && value.conversationId === conversationId && hasText(value.title)) setTitle(value.title);
+    });
+    socket.on('sandbox-artifacts-created', (value: unknown) => {
+      if (!isRecord(value) || !hasText(value.id) || !Array.isArray(value.artifacts)) return;
+      const id = value.id;
+      const artifacts = value.artifacts.flatMap(item => isRecord(item) && hasText(item.artifact_id) && hasText(item.file_path)
+        ? [{ id: item.artifact_id, name: item.file_path.split('/').pop() || item.file_path }] : []);
+      setTurns(turns => turns.map(turn => turn.id === id ? { ...turn, artifacts: [...new Map([...turn.artifacts, ...artifacts].map(file => [file.id, file])).values()] } : turn));
+    });
     socket.on('plan_response', planReply);
     socket.on('run_status', status);
     socket.on('run_catchup', catchup);
@@ -241,7 +272,8 @@ export function useConversation({ request, conversationId, restore, context, too
     socket.on('browser_screenshot', (value: unknown) => {
       if (!isRecord(value) || !active.current) return;
       const id = active.current.id;
-      const src = inlineImage(value.screenshot ?? value.image_base64 ?? value.imageData, value.mime_type);
+      if ((value.session_id && value.session_id !== conversationId) || (value.message_id && value.message_id !== id)) return;
+      const src = secureUrl(value.screenshot_url) ?? inlineImage(value.screenshot ?? value.image_base64 ?? value.imageData, value.mime_type);
       if (!src) return;
       updateTurn(id, turn => ({
         ...turn,
