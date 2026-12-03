@@ -14,7 +14,6 @@
   display: flex;
   padding: 6px;
   gap: 4px;
-  background: var(--history-surface, var(--home-secondary, #7772));
 }
 .output-preview .output-preview-switch button {
   min-block-size: 36px;
@@ -28,6 +27,9 @@
 .output-preview .output-preview-switch button[aria-pressed='true'] {
   border-color: var(--history-border, var(--home-line, #7775));
   background: var(--history-hover, var(--home-hover, #7773));
+}
+@media (pointer: coarse) {
+  .output-preview .output-preview-switch button { min-block-size: 44px; }
 }
 .output-preview-switch button:focus-visible {
   outline: 2px solid currentColor;
@@ -50,6 +52,7 @@
   margin-inline: auto;
 }
 .output-diagram-image { background: #fff; }
+.preview-viewer[open] .output-preview-body > pre { max-block-size: none; }
 .output-preview-body iframe {
   display: block;
   inline-size: 100%;
