@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
+import { lazy, Suspense, useState, type ComponentType } from 'react';
 import type { VoiceBeamProps } from 'voice-glow';
 import type { VoiceStatus } from './useDictation';
+import { useMotionPaused } from '../useMotionPaused';
 import './composer-voice.css';
 
 const VoiceRing = lazy(() => import('voice-ring').then(
@@ -17,21 +18,6 @@ export function DictationWave({ speaking }: { speaking: boolean }) {
   return <span className="composer-dictation-wave" data-speaking={speaking} aria-hidden="true">
     <i /><i /><i /><i /><i />
   </span>;
-}
-
-function useMotionPaused() {
-  const [paused, setPaused] = useState(() => document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches);
-  useEffect(() => {
-    const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    function update() { setPaused(document.hidden || motion.matches); }
-    motion.addEventListener('change', update);
-    document.addEventListener('visibilitychange', update);
-    return () => {
-      motion.removeEventListener('change', update);
-      document.removeEventListener('visibilitychange', update);
-    };
-  }, []);
-  return paused;
 }
 
 export function SmartVoiceRing({ status, theme }: { status: VoiceStatus; theme: Theme }) {
