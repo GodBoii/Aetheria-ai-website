@@ -141,7 +141,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             return route.fulfill({ json: setup });
         }
         if (pathname === '/api/subscription/status') return route.fulfill({ json: { ok: true, summary: {
-            plan_type: 'free', plan_name: 'Core', status_label: 'Free', limit_label: '50,000 tokens/day', plans: setup.plans,
+            plan_type: 'free', plan_name: 'Core', can_create_subscription: true, status_label: 'Free', limit_label: '50,000 tokens/day', plans: setup.plans,
             lifetime_usage: { input_tokens: 25, output_tokens: 100, total_tokens: 125 }, usage: {},
         } } });
         const sessionRows = [{ session_id: 'saved-chat', session_title: 'Saved conversation', created_at: 1780000000 }];
@@ -722,4 +722,42 @@ test('conversation diagrams render and PDF downloads through the React workspace
     await page.getByRole('button', { name: 'Export conversation PDF' }).click();
     assert.match((await download).suggestedFilename(), /\.pdf$/);
     assert.deepEqual(errors, []);
+});
+
+test('Manage Plans compares server prices and keeps Account in place on desktop and mobile', async t => {
+    for (const width of [1536, 390]) {
+        const { page, errors } = await fixture(t, { width, height: 864, finished: true });
+        await page.goto(origin);
+        await signIn(page);
+        await page.getByRole('button', { name: 'Profile', exact: true }).click();
+        const trigger = page.getByRole('button', { name: 'Manage Plans', exact: true });
+        await trigger.click();
+        const plans = page.getByRole('dialog', { name: 'Choose the workspace that fits your output.' });
+        await plans.waitFor();
+        assert.equal(await plans.getByRole('article').count(), 3);
+        assert.match(await plans.getByRole('article', { name: 'Pro', exact: true }).innerText(), /₹499/);
+        assert.ok(await plans.getByRole('button', { name: 'Current plan' }).isDisabled());
+        assert.equal(await plans.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+        assert.equal(await plans.evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
+        const cards = await plans.getByRole('article').evaluateAll(els => els.map(el => el.getBoundingClientRect().y));
+        assert.equal(cards[0] === cards[1], width > 900);
+        await capture(page, 'manage-plans-' + width);
+        if (width < 900) {
+            await plans.hover();
+            await page.mouse.wheel(0, 800);
+            await page.waitForFunction(() => document.querySelector('.billing-window').scrollTop > 0);
+        }
+        if (width > 900) {
+            await page.route('https://checkout.razorpay.com/v1/checkout.js', route => route.abort());
+            await plans.getByRole('button', { name: 'Upgrade to Pro' }).click();
+            await plans.getByRole('alert').filter({ hasText: 'Checkout failed to load' }).waitFor();
+            await plans.getByRole('button', { name: 'Close Manage Plans' }).click();
+        } else {
+            await page.keyboard.press('Escape');
+        }
+        await plans.waitFor({ state: 'detached' });
+        assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
+        assert.equal(await page.locator('.account-content').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
+        assert.deepEqual(errors, []);
+    }
 });
