@@ -12,7 +12,7 @@ interface HistoryReaderProps {
   titleOverride?: string;
   request: ApiRequest;
   onBack: () => void;
-  onResume: (sessionId: string) => void;
+  onResume: (sessionId: string, coder: boolean) => void;
   onRename: (sessionId: string, title: string) => void;
   onDelete: (sessionId: string, title: string) => void;
 }
@@ -146,7 +146,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, onBa
               {workspace && <span>{workspace === 'coder' ? 'Coder Workspace' : 'Computer Workspace'}{project ? ` · ${project}` : ''}</span>}
               {workspace === 'computer'
                 ? <span className="history-muted">Resume in the Aetheria desktop app</span>
-                : <button className="history-button" type="button" onClick={() => onResume(sessionId)}>Resume chat</button>}
+                : <button className="history-button" type="button" onClick={() => onResume(sessionId, workspace === 'coder')}>Resume chat</button>}
             </div>
             {details.turns.length === 0 && <p className="history-state">This session has no conversation history.</p>}
             {details.turns.map(({ id, question, answer, activity }) => (
