@@ -1,64 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { HomeIcon } from './HomeIcon';
-import { featureSlides, getShortcuts, presentationTemplates, promptStarters, shortcuts, type Shortcut } from './homeData';
-import type { HomeRecentItem, HomeRequest } from './HomeScreen';
+import { presentationTemplates } from './homeData';
 
-function FeatureCarousel({ hidden }: { hidden: boolean }) {
-  const [index, setIndex] = useState(0);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const length = featureSlides.length;
-  const slide = featureSlides[index];
-
-  useEffect(() => {
-    if (hidden || hovered || focused) return;
-    let timer: number | undefined;
-    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-
-    function updateTimer() {
-      window.clearInterval(timer);
-      if (!document.hidden && !reducedMotion.matches) {
-        timer = window.setInterval(() => setIndex((current) => (current + 1) % length), 5000);
-      }
-    }
-
-    updateTimer();
-    document.addEventListener('visibilitychange', updateTimer);
-    reducedMotion.addEventListener('change', updateTimer);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', updateTimer);
-      reducedMotion.removeEventListener('change', updateTimer);
-    };
-  }, [hidden, hovered, focused, length]);
-
-  return (
-    <section className="home-feature-carousel" aria-label="Aetheria features" hidden={hidden}
-      onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)} onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
-      }}>
-      <div className="home-feature-track">
-        <div className="home-feature-slide" key={slide.title}>
-          <div>
-            <h2>{slide.title}</h2>
-            <p>{slide.description}</p>
-          </div>
-          <div className="home-feature-image"><img src={slide.image} alt="" width="130" height="76" /></div>
-        </div>
-      </div>
-      <div className="home-feature-controls" aria-label="Feature carousel controls">
-        <button type="button" aria-label="Previous feature" onClick={() => setIndex((index + length - 1) % length)}><HomeIcon name="left" /></button>
-        {featureSlides.map(({ title }, position) => (
-          <button className="home-feature-dot" type="button" key={title} aria-label={`Go to slide ${position + 1}`} title={title} aria-current={position === index ? 'true' : undefined} onClick={() => setIndex(position)} />
-        ))}
-        <button type="button" aria-label="Next feature" onClick={() => setIndex((index + 1) % length)}><HomeIcon name="right" /></button>
-      </div>
-    </section>
-  );
-}
-
-function PresentationTemplates({ templateId, onSelect }: { templateId: string | undefined; onSelect: (id: string | undefined) => void }) {
+export function PresentationTemplates({ templateId, onSelect }: { templateId: string | undefined; onSelect: (id: string | undefined) => void }) {
   const row = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [previewId, setPreviewId] = useState<string>();
@@ -119,80 +63,6 @@ function PresentationTemplates({ templateId, onSelect }: { templateId: string | 
           </div>
         )}
       </dialog>
-    </>
-  );
-}
-
-function RecentItems({ kind, items, onOpenWorkspace }: { kind: 'tasks' | 'sessions'; items: readonly HomeRecentItem[]; onOpenWorkspace: (request: HomeRequest) => void }) {
-  const isTasks = kind === 'tasks';
-  return (
-    <div className="home-recent-content">
-      {items.length ? (
-        <ul className="home-recent-list">
-          {items.slice(0, isTasks ? 3 : 6).map(({ id, title, meta }) => (
-            <li key={id}>
-              <button type="button" onClick={() => onOpenWorkspace({ kind: isTasks ? 'task' : 'session', id })}>
-                <span><strong>{title}</strong><small>{meta}</small></span><HomeIcon name="right" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="home-recent-empty">
-          {isTasks ? 'No recent tasks yet. Tasks will appear here once you create them.' : 'No recent conversations yet. Once you start chatting, your latest sessions will appear here automatically.'}
-        </p>
-      )}
-      {isTasks && <button className="home-recent-action" type="button" onClick={() => onOpenWorkspace({ kind: 'panel', panel: 'tasks' })}>Open Tasks Panel</button>}
-    </div>
-  );
-}
-
-interface HomeShortcutsProps {
-  goals: readonly string[];
-  start?: string;
-  templateId: string | undefined;
-  onSelectTemplate: (id: string | undefined) => void;
-  onPrefill: (prompt: string) => void;
-  onOpenWorkspace: (request: HomeRequest) => void;
-  recentSessions: readonly HomeRecentItem[];
-  recentTasks: readonly HomeRecentItem[];
-}
-
-export function HomeShortcuts({ goals, start, templateId, onSelectTemplate, onPrefill, onOpenWorkspace, recentSessions, recentTasks }: HomeShortcutsProps) {
-  const [selection, setSelection] = useState<Shortcut | null>(start === 'slides' ? 'templates' : null);
-  const visibleShortcuts = getShortcuts(goals);
-  const selected = selection && visibleShortcuts.includes(selection) ? selection : null;
-
-  return (
-    <>
-      <section className="home-shortcuts" aria-label="Welcome overview">
-        <div className="home-pills" aria-label="Prompt shortcuts">
-          {visibleShortcuts.map((key) => (
-            <button type="button" key={key} aria-label={shortcuts[key].label} aria-pressed={selected === key} onClick={() => setSelection(selected === key ? null : key)}>
-              <HomeIcon name={shortcuts[key].icon} /><span>{shortcuts[key].label}</span>
-            </button>
-          ))}
-        </div>
-        {selected && (
-          <div className="home-shortcut-content" key={selected}>
-            {selected === 'templates' ? (
-              <PresentationTemplates templateId={templateId} onSelect={onSelectTemplate} />
-            ) : selected === 'sessions' || selected === 'tasks' ? (
-              <RecentItems kind={selected} items={selected === 'tasks' ? recentTasks : recentSessions} onOpenWorkspace={onOpenWorkspace} />
-            ) : (
-              <div className="home-prompt-grid">
-                {promptStarters[selected].map(({ icon, title, description, prompt }) => (
-                  <button type="button" key={title} onClick={() => onPrefill(prompt)}>
-                    <span className="home-prompt-icon"><HomeIcon name={icon} /></span>
-                    <span><strong>{title}</strong><small>{description}</small></span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-      <FeatureCarousel hidden={selected !== null} />
     </>
   );
 }
