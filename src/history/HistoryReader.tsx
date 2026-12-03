@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiRequest } from '../account-api';
+import { HomeIcon } from '../home/HomeIcon';
 import { ReasoningDisclosure } from '../workspace/ReasoningDisclosure';
 import { useConversation, type SelectedChat } from '../workspace/useConversation';
 import { ToolPreferences } from '../workspace/ToolSettings';
@@ -149,9 +150,16 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         </button></h2>
         {details && (
           <div className="history-reader-actions" aria-label="Conversation actions">
-            <button className="history-action" type="button" onClick={() => onRename(sessionId, title)}>Rename</button>
-            <button className="history-action" type="button" onClick={() => onDelete(sessionId, title)}>Delete</button>
-            <button ref={content} className="history-button" type="button" aria-expanded={showContent} onClick={() => setShowContent(!showContent)}>Content</button>
+            <button className="history-icon" type="button" aria-label="Rename" title="Rename" onClick={() => onRename(sessionId, title)}>
+              <HomeIcon name="pencil" />
+            </button>
+            <button className="history-icon" type="button" aria-label="Delete" title="Delete" onClick={() => onDelete(sessionId, title)}>
+              <HomeIcon name="trash" />
+            </button>
+            <button ref={content} className="history-icon history-content-toggle" type="button" aria-label="Content" title="Content"
+              aria-expanded={showContent} onClick={() => setShowContent(true)}>
+              <HomeIcon name="archive" />
+            </button>
           </div>
         )}
       </header>
