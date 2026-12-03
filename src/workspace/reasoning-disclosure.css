@@ -93,8 +93,8 @@
 }
 
 .reasoning-tool-icon, .reasoning-tool-status { color: var(--reasoning-muted); }
-.reasoning-tool-icon { display: grid; place-items: center; flex: 0 0 16px; }
-.reasoning-tool-icon svg { inline-size: 16px; block-size: 16px; }
+.reasoning-tool-icon { display: block; flex: 0 0 16px; inline-size: 16px; block-size: 16px; }
+.reasoning-tool-icon[data-tool-icon="wisdom"] { background: currentColor; mask: url('./tool-wisdom.svg') center / contain no-repeat; }
 .reasoning-tool-status { margin-inline-start: auto; text-transform: capitalize; }
 .reasoning-tool > .reasoning-text { margin: 0 10px 8px; padding-inline-start: 10px; border-inline-start: 1px solid var(--reasoning-line); }
 .reasoning-preview > :where(p, ul) { margin-block: 0 6px; }
