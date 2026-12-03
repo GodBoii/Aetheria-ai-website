@@ -66,12 +66,9 @@
 .billing-limit small { color: var(--muted); }
 .billing-limit strong { display: block; margin-top: 4px; font-size: 13px; }
 .billing-card button { margin-top: 14px; width: 100%; padding: 12px; min-height: 46px; border-radius: 10px; border: 1px solid var(--line); background: var(--ink); color: var(--panel); font-weight: 750; cursor: pointer; }
-.billing-card[data-tier="pro"] button:enabled {
-  border: 2px solid transparent;
-  background: linear-gradient(var(--ink),var(--ink)) padding-box,
-    conic-gradient(from 35deg, #b08e53, #fff8df 18%, #86714a 35%, #faf8ec 53%, #aa946c 77%, #fff8df) border-box;
-  box-shadow: 0 5px 16px #bda67425;
-}
+.billing-metal { margin-top: 14px; }
+.billing-card:has(.billing-metal) { overflow: clip; }
+.billing-metal button { margin-top: 0; }
 .billing-card button:disabled { background: var(--card); color: var(--muted); opacity: 1; cursor: default; }
 .billing-window footer { display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
 .billing-window footer svg { flex: none; width: 16px; color: var(--teal); }
