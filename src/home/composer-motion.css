@@ -43,6 +43,12 @@
   transition: opacity 320ms ease;
 }
 
+.home-composer[data-mode='standard']:not([data-mic-phase])::before {
+  opacity: .7;
+  background: conic-gradient(from var(--aetheria-composer-angle), transparent 6% 62%, #59dfcd66 70%, #9aa8ee80 78%, #f6bb8955 86%, transparent 96%);
+  animation: aetheria-plan-orbit 9s linear infinite;
+}
+
 .home-composer[data-mode='plan']::before {
   opacity: .84;
   background: conic-gradient(from var(--aetheria-composer-angle),
