@@ -7,6 +7,7 @@ import { ChatComposer } from './ChatComposer';
 import { ComposerAttachments } from './ComposerAttachments';
 import { blankTurn, useConversation, type SelectedChat, type TurnRequest } from './useConversation';
 import { MessageMarkdown } from './MessageMarkdown';
+import { PreviewViewer } from './PreviewViewer';
 import { OutputImage } from './OutputPreview';
 import { PresentationCard } from './PresentationCard';
 import type { ToolSettings } from './tool-config';
@@ -210,11 +211,13 @@ export function ConversationWindow({
                 {turn.answer && <MessageMarkdown text={turn.answer} complete={turn.id !== activeTurnId}
                   media={turn.media} session={{ id, request }} />}
                 {turn.media.map(({ title, src, kind }, index) => (
-                  kind === 'video' ? <video className="conversation-media" key={src} src={src} controls playsInline preload="metadata" aria-label={title} /> :
-                  <button className="conversation-media" key={`${title}-${index}`} type="button" onClick={() => setSelectedImage({ src, title })}>
-                    <OutputImage src={src} alt={title} />
-                    <span>Open {title.toLowerCase()}</span>
-                  </button>
+                  <div key={`${title}-${index}`}>
+                    <PreviewViewer title={title} panByDefault={kind !== 'video'}>
+                      {kind === 'video' ? <video className="conversation-media" src={src} controls playsInline preload="metadata" aria-label={title} />
+                        : <div className="conversation-media"><OutputImage src={src} alt={title} /></div>}
+                    </PreviewViewer>
+                    {kind !== 'video' && <button type="button" onClick={() => setSelectedImage({ src, title })}>Open {title.toLowerCase()}</button>}
+                  </div>
                 ))}
                 {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                 {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
@@ -258,7 +261,9 @@ export function ConversationWindow({
       </footer>
       {showContent && <Attachments request={request} id={run.conversationId} theme={theme} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
-        <OutputImage className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
+        <PreviewViewer title={`${selectedImage.title} preview`} panByDefault>
+          <OutputImage className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
+        </PreviewViewer>
         <a href={selectedImage.src} download={selectedImage.title === 'Browser preview' ? 'browser-preview' : 'generated-image'}>Download image</a>
       </SecondaryDialog>}
     </main>
