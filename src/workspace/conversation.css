@@ -29,7 +29,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.conversation-workspace :where(button):not(.home-icon-button, .home-composer button) {
+.conversation-workspace :where(button):not(.home-icon-button, .home-composer button, .composer-attachment-strip button, .composer-attachment-preview button) {
   border: 1px solid var(--home-line);
   border-radius: 8px;
   min-height: 34px;
@@ -37,7 +37,7 @@
   background: var(--home-secondary);
   color: var(--home-text);
 }
-.conversation-workspace :where(button):not(.home-icon-button, .home-composer button):hover { background: var(--home-hover); }
+.conversation-workspace :where(button):not(.home-icon-button, .home-composer button, .composer-attachment-strip button, .composer-attachment-preview button):hover { background: var(--home-hover); }
 .conversation-topbar button { display: inline-flex; align-items: center; gap: 5px; }
 .conversation-scroll { overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 .conversation-thread { width: min(100%, 760px); margin-inline: auto; padding: 22px 22px 36px; }
@@ -52,7 +52,7 @@
   white-space: pre-wrap;
 }
 .conversation-user-message p { margin: 0; }
-.conversation-user-message ul { margin-block: 2px; padding-inline-start: 18px; color: var(--home-muted); }
+.conversation-user-message .composer-attachment-strip { padding: 6px 0; }
 .conversation-response { min-width: 0; line-height: 1.65; }
 .conversation-response :is(details, .conversation-copy) { color: var(--home-muted); }
 .conversation-markdown :is(pre, table), .conversation-response details pre { max-width: 100%; overflow: auto; white-space: pre-wrap; }
