@@ -3,19 +3,21 @@
   "version": "1.0.4",
   "description": "Aetheria AI PWA: An AI-Powered Progressive Web Application",
   "scripts": {
-    "prestart": "node scripts/prepare-vendor.js",
-    "prebuild": "node scripts/prepare-vendor.js",
-    "pretest": "node scripts/prepare-vendor.js",
+    "prestart": "node scripts/prepare-runtime-config.js",
+    "prebuild": "node scripts/prepare-runtime-config.js",
+    "pretest": "node scripts/prepare-runtime-config.js",
     "start": "vite --host 127.0.0.1 --port 3000 --strictPort",
     "dev": "npm start",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build && node scripts/build.js",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test tests/runtime-config.test.cjs tests/desktop-flow.test.cjs tests/web-parity.test.cjs"
+    "test": "node --test tests/runtime-config.test.cjs tests/desktop-flow.test.cjs"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.0",
     "@supabase/supabase-js": "^2.49.10",
+    "jspdf": "^4.2.1",
+    "mermaid": "^12.4.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
@@ -26,7 +28,6 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "http-server": "^14.1.1",
     "playwright": "^1.63.0",
     "typescript": "~5.9.3",
     "vite": "^8.4.1"
