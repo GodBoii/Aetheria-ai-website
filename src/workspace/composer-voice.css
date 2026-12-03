@@ -66,3 +66,9 @@
 @media (max-width: 300px) {
   .home-composer .home-toolbar-group > .composer-smart-voice[data-voice-active='true'] { width: 24px; flex-basis: 24px; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer-dictation-wave[data-speaking="false"] i { animation: dictation-listening 1.5s ease-in-out infinite alternate; }
+  .composer-dictation-wave[data-speaking="false"] i:nth-child(even) { animation-delay: -.6s; }
+  @keyframes dictation-listening { from { transform: scaleY(.14); } to { transform: scaleY(.32); } }
+}
