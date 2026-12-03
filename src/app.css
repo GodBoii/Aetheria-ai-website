@@ -49,15 +49,6 @@ button, input, select, textarea { font: inherit; }
   white-space: nowrap;
 }
 
-.app-workspace-frame {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: #0d0f21;
-}
-
 .app-overlay-status {
   position: fixed;
   inset: 0;
