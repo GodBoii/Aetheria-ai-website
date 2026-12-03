@@ -1,3 +1,7 @@
+import type { ReactNode } from 'react';
+import { solidIcons as desktopSolidIcons } from './solid-icons';
+import './home-icons.css';
+
 const paths = {
   user: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM16 18c-.8-2-2.2-3-4-3s-3.2 1-4 3m7-8a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   plug: 'M9 2v6m6-6v6M7 8h10v3a5 5 0 0 1-10 0zm5 8v6',
@@ -8,7 +12,7 @@ const paths = {
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM12 11v5m0-8h.01',
   headphones: 'M3 13v-1a9 9 0 0 1 18 0v1m-18 0h3v6H5a2 2 0 0 1-2-2zm18 0h-3v6h1a2 2 0 0 0 2-2z',
   refresh: 'M4 11a8 8 0 0 1 13.7-5.6L20 8m0-5v5h-5m5 5a8 8 0 0 1-13.7 5.6L4 16m0 5v-5h5',
-  settings: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  settings: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z',
   tasks: 'M4 5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M3 17l2 2 4-4 M13 6h8m-8 6h8m-8 6h8',
   code: 'm16 18 6-6-6-6M8 6l-6 6 6 6',
   computer: 'M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M8 21h8m-4-4v4',
@@ -34,10 +38,10 @@ const paths = {
   attach: 'm21 11-8.3 8.3a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9',
   shuffle: 'M3 5h2c4 0 7 14 11 14h5m-4-4 4 4-4 4M3 19h2c1.5 0 3-2 4-4m6-8c.4-1 1-2 2-2h4m-4-4 4 4-4 4',
   chats: 'M14 10c0 3.5-3 6-6.5 6-1 0-2-.2-2.7-.5L2 17l.7-3.1A6 6 0 0 1 1 10c0-3.4 3-6 6.5-6s6.5 2.6 6.5 6zm2-2c3.7.3 6 2.8 6 5.7 0 1.3-.5 2.6-1.4 3.5L22 21l-3.6-1.7c-.9.4-1.7.6-2.7.6a7 7 0 0 1-5.4-2.4',
-  brain: 'M9 22a3 3 0 0 1-3-3 3 3 0 0 1-3-3 3 3 0 0 1 .3-5.5A3.5 3.5 0 0 1 6 5a3 3 0 0 1 6-.4v14.5a3 3 0 0 1-3 2.9zm6 0a3 3 0 0 0 3-3 3 3 0 0 0 3-3 3 3 0 0 0-.3-5.5A3.5 3.5 0 0 0 18 5a3 3 0 0 0-6-.4m-5 9v-2l2-2V8m8 7v-2l-2-2V8',
-  plan: 'M6 18h12a3 3 0 0 0 0-6H6a3 3 0 0 1 0-6h7m2-3v7m0-7h6l-1.5 2L21 7h-6M6 21a3 3 0 1 1 0-6 3 3 0 0 1 0 6z',
+  brain: 'M12 18V5a3 3 0 0 0-6-.1A4 4 0 0 0 3.4 10.7a4 4 0 0 0 .6 6.6A4 4 0 1 0 12 18Zm0 0a4 4 0 1 0 8-.7 4 4 0 0 0 .6-6.6A4 4 0 0 0 18 4.9a3 3 0 0 0-6 .1m0 4H9m0 6v-2l-2-2m5 5h4v-3m0-4 2-2',
+  plan: 'M6 18h12a3 3 0 0 0 0-6H6a3 3 0 0 1 0-6h7m3 2V2m0 0h4l1.5 2L20 6h-4M6 21a3 3 0 1 1 0-6 3 3 0 0 1 0 6z',
   mic: 'M9 5a3 3 0 1 1 6 0v7a3 3 0 0 1-6 0zm-4 6v1a7 7 0 0 0 14 0v-1m-7 8v4m-3 0h6',
-  send: 'm22 2-7 20-4-9-9-4zM22 2 11 13',
+  send: 'M14.54 21.69a.5.5 0 0 0 .93-.03l6.5-19a.5.5 0 0 0-.63-.63l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11zm7.31-19.54L10.91 13.09',
   close: 'm6 6 12 12M18 6 6 18',
   moon: 'M20.9 13.35A9 9 0 1 1 10.65 3.1 7 7 0 0 0 20.9 13.35z',
   sun: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4',
@@ -46,25 +50,86 @@ const paths = {
   check: 'm5 12 4 4L19 6',
 };
 
-export type HomeIconName = keyof typeof paths | 'smart-voice';
+export type HomeIconName = keyof typeof paths | keyof typeof desktopSolidIcons | 'smart-voice';
+const solidIcons: Partial<Record<HomeIconName, { viewBox: string; path: string }>> = desktopSolidIcons;
+
+const animatedParts: Partial<Record<keyof typeof paths, ReactNode>> = {
+  settings: <>
+    <path data-icon-motion="spin" d={paths.settings} />
+    <circle data-icon-motion="pulse" cx="12" cy="12" r="3" />
+  </>,
+  tasks: <>
+    <rect data-icon-motion="pulse" className="home-icon-task-box" x="3" y="5" width="6" height="6" rx="1" />
+    <path data-icon-motion="draw" pathLength="1" d="m3 17 2 2 4-4" />
+    <path data-icon-motion="draw" data-icon-beat="1" pathLength="1" d="M13 6h8" />
+    <path data-icon-motion="draw" data-icon-beat="2" pathLength="1" d="M13 12h8" />
+    <path data-icon-motion="draw" data-icon-beat="3" pathLength="1" d="M13 18h8" />
+  </>,
+  code: <>
+    <polyline data-icon-motion="right" points="16 18 22 12 16 6" />
+    <polyline data-icon-motion="left" points="8 6 2 12 8 18" />
+    <path data-icon-motion="flash" d="m14 4-4 16" />
+  </>,
+  computer: <>
+    <rect data-icon-motion="swell" className="home-icon-monitor" width="20" height="14" x="2" y="3" rx="2" />
+    <path d="M8 21h8m-4 0v-4" />
+    <path data-icon-motion="sweep" d="M5 6h14" />
+  </>,
+  plus: <path data-icon-motion="spin" d={paths.plus} />,
+  attach: <path data-icon-motion="tilt" d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />,
+  shuffle: <>
+    <path data-icon-motion="right" d="m18 14 4 4-4 4m0-20 4 4-4 4" />
+    <path data-icon-motion="draw" pathLength="1" d="M2 18h1.97a4 4 0 0 0 3.3-1.7l5.46-8.6a4 4 0 0 1 3.3-1.7H22" />
+    <path data-icon-motion="draw" data-icon-beat="2" pathLength="1" d="M2 6h1.97a4 4 0 0 1 3.6 2.2M22 18h-6.04a4 4 0 0 1-3.3-1.8l-.36-.45" />
+  </>,
+  mic: <>
+    <rect data-icon-motion="pulse" x="9" y="2" width="6" height="13" rx="3" />
+    <path data-icon-motion="swell" d="M19 10v2a7 7 0 0 1-14 0v-2" />
+    <path d="M12 19v3" />
+  </>,
+  brain: <path data-icon-motion="pulse" pathLength="1" d={paths.brain} />,
+  plan: <path data-icon-motion="draw" pathLength="1" d={paths.plan} />,
+  chats: <path data-icon-motion="swell" d={paths.chats} />,
+  send: <path data-icon-motion="right" d={paths.send} />,
+  sun: <>
+    <circle data-icon-motion="pulse" cx="12" cy="12" r="4" />
+    <path data-icon-motion="spin" d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" />
+  </>,
+  moon: <>
+    <path data-icon-motion="tilt" d={paths.moon} />
+    <circle data-icon-motion="flash" cx="17.5" cy="4.5" r=".7" fill="currentColor" stroke="none" />
+    <circle data-icon-motion="flash" data-icon-beat="2" cx="20.5" cy="8.5" r=".55" fill="currentColor" stroke="none" />
+  </>,
+};
 
 export function HomeIcon({ name }: { name: HomeIconName }) {
   if (name === 'smart-voice') {
     return (
       <svg className="home-smart-voice-icon" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true" focusable="false">
-        <rect x="3.65" y="10.5" width="2.1" height="7" rx="1.05" />
-        <rect x="7.95" y="7.5" width="2.1" height="13" rx="1.05" />
-        <rect x="12.25" y="4.5" width="2.1" height="19" rx="1.05" />
-        <rect x="16.55" y="7" width="2.1" height="14" rx="1.05" />
-        <rect x="20.85" y="10" width="2.1" height="8" rx="1.05" />
-        <path d="M23.45 2.7c.12.93.62 1.43 1.55 1.55-.93.12-1.43.62-1.55 1.55-.12-.93-.62-1.43-1.55-1.55.93-.12 1.43-.62 1.55-1.55Z" />
+        <g className="home-voice-wave">
+          <rect x="3.65" y="10.5" width="2.1" height="7" rx="1.05" />
+          <rect x="7.95" y="7.5" width="2.1" height="13" rx="1.05" />
+          <rect x="12.25" y="4.5" width="2.1" height="19" rx="1.05" />
+          <rect x="16.55" y="7" width="2.1" height="14" rx="1.05" />
+          <rect x="20.85" y="10" width="2.1" height="8" rx="1.05" />
+        </g>
+        <path className="home-voice-glint" d="M23.45 2.7c.12.93.62 1.43 1.55 1.55-.93.12-1.43.62-1.55 1.55-.12-.93-.62-1.43-1.55-1.55.93-.12 1.43-.62 1.55-1.55Z" />
       </svg>
     );
   }
 
+  const solid = solidIcons[name];
+  const outline = name === 'wrench' ? null : animatedParts[name] ?? <path d={paths[name]} />;
   return (
-    <svg data-home-icon={name} viewBox="0 0 24 24" width="18" height="18" fill={name === 'chats' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d={paths[name]} />
-    </svg>
+    <>
+      {solid && <svg className={outline ? 'home-icon-solid' : undefined} data-home-icon={name} viewBox={solid.viewBox} width="18" height="18"
+        fill="currentColor" aria-hidden="true" focusable="false"><path d={solid.path} /></svg>}
+      {outline && (
+        <svg className={solid ? 'home-icon-outline' : undefined} data-home-icon={name} viewBox="0 0 24 24" width="18" height="18"
+          fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+          {outline}
+        </svg>
+      )}
+    </>
   );
 }
