@@ -183,7 +183,7 @@ export function useConversation({ request, conversationId, restore, context, too
         }
       }
     }
-    function activity(channel: 'agent_step' | 'reasoning_step', value: unknown) {
+    function activity(channel: 'agent_step' | 'reasoning_step' | 'computer_tool_result_preview', value: unknown) {
       if (!isRecord(value) || !hasText(value.id) || active.current?.id !== value.id) return;
       updateTurn(value.id, turn => ({ ...turn, activity: appendActivity(turn.activity, { ...value, channel }) }));
     }
@@ -226,6 +226,7 @@ export function useConversation({ request, conversationId, restore, context, too
     socket.on('response', reply);
     socket.on('agent_step', (value: unknown) => activity('agent_step', value));
     socket.on('reasoning_step', (value: unknown) => activity('reasoning_step', value));
+    socket.on('computer_tool_result_preview', (value: unknown) => activity('computer_tool_result_preview', value));
     socket.on('conversation_title', (value: unknown) => {
       if (isRecord(value) && value.conversationId === conversationId && hasText(value.title)) setTitle(value.title);
     });
