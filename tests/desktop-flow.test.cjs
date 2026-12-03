@@ -48,7 +48,7 @@ after(async () => {
 });
 
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
-    reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, serviceWorkers = 'block', savedMedia = false } = {}) {
+    reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, serviceWorkers = 'block', savedMedia = false, savedArtifact = false } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch });
     t.after(() => context.close());
     const page = await context.newPage();
@@ -109,13 +109,17 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                         '<script>try { parent.document.body.dataset.previewEscaped = "yes"; } catch { document.body.dataset.isolated = "yes"; }</script>',
                         '```', '', '```svg', '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect width="60" height="40" fill="blue"/></svg>',
                         '```', '', '```mermaid', 'invalid diagram source', '```', '', '![Missing image](https://preview.example.test/missing.png)',
+                        '', '```csv', 'Name,Notes', 'CPU,"Fast, ""efficient"""', 'GPU,"First line', 'Second line"', '```',
+                        '', '```tsv', 'Signal\tStatus', 'Clock\tReady', '```',
+                        '', '```json', '{"cores":4}', '```',
+                        '', '```md', '## System notes', '**Ready** for launch.', '```',
                     ].join('\n');
                     emit('response', { id: body.id, content, streaming: true });
                     emit('response', { id: body.id, done: true });
                     return;
                 }
                 if (body.message === 'Draw a diagram') {
-                    emit('response', { id: body.id, content: '```mermaid\ngraph TD\n A[Start] --> B[Finish]\n```', streaming: true });
+                    emit('response', { id: body.id, content: '```mermaid\ngraph TD\n A[Start] --> B[Finish]\n CU["Control Unit (CU)<br/>– decodes & orchestrates –"] --> A\n```', streaming: true });
                     emit('response', { id: body.id, done: true });
                     return;
                 }
@@ -190,6 +194,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             return route.fulfill({ json: { files, storage: { used_bytes: 512, quota_bytes: 524288000 } } });
         }
         if (pathname === '/api/sandbox/artifacts/fixture-artifact') return route.fulfill({ json: { artifact: { download_url: 'https://preview.example.test/report.md' } } });
+        if (pathname === '/api/sandbox/artifacts/fixture-saved-artifact') return route.fulfill({ json: { artifact: { download_url: 'https://preview.example.test/table.csv' } } });
         if (pathname === '/api/subscription/status') return route.fulfill({ json: { ok: true, summary: {
             plan_type: 'free', plan_name: 'Core', can_create_subscription: true, status_label: 'Free', limit_label: '50,000 tokens/day', plans: setup.plans,
             lifetime_usage: { input_tokens: 25, output_tokens: 100, total_tokens: 125 }, usage: {},
@@ -197,9 +202,10 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         const sessionRows = [{ session_id: 'saved-chat', session_title: 'Saved conversation', created_at: 1780000000 }];
         if (pathname === '/api/sessions') return route.fulfill({ json: sessionRows });
         if (pathname === '/api/sessions/page') return route.fulfill({ json: { sessions: sessionRows, next_cursor: null } });
-        if (pathname === '/api/sessions/saved-chat/content') return route.fulfill({ json: { content: savedMedia
-            ? [{ content_type: 'upload', reference_id: mediaId, signed_url: mediaUrl, metadata: { filename: 'generated-image.png' } }]
-            : [] } });
+        if (pathname === '/api/sessions/saved-chat/content') return route.fulfill({ json: { content: [
+            ...(savedMedia ? [{ content_type: 'upload', reference_id: mediaId, signed_url: mediaUrl, metadata: { filename: 'generated-image.png' } }] : []),
+            ...(savedArtifact ? [{ content_type: 'artifact', reference_id: 'fixture-saved-artifact', metadata: { filename: 'table.csv' } }] : []),
+        ] } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [
             { run_id: 'saved-run', input: { input_content: 'ACCOUNT RESPONSE PREFERENCE: Prefer concise replies that lead with the result.\n\nCURRENT QUESTION:\nhello' }, content: savedMedia ? mediaReference : 'Saved answer', metadata: { activity_events: [
                 { channel: 'agent_step', type: 'tool_start', name: 'web_search', invocation_id: 'saved-search', sequence: 2 },
@@ -1136,7 +1142,7 @@ test('first send shows one pending prompt and moves the composer before the sock
     }
 });
 
-test('generated HTML, SVG, invalid diagrams, and broken images have usable previews', async t => {
+test('generated markup, data, and document source have usable previews', async t => {
     const { page, errors } = await fixture(t, { finished: true, width: 390, serviceWorkers: 'allow' });
     await page.route('https://preview.example.test/missing.png', route => route.fulfill({ status: 404 }));
     await page.goto(origin);
@@ -1158,7 +1164,75 @@ test('generated HTML, SVG, invalid diagrams, and broken images have usable previ
     await page.getByRole('group', { name: 'Generated diagram display' }).getByRole('button', { name: 'Code' }).click();
     await page.getByText('invalid diagram source', { exact: true }).waitFor();
     await page.getByText('Missing image could not be displayed.', { exact: true }).waitFor();
+    const csv = page.getByRole('region', { name: 'CSV preview' });
+    await csv.getByRole('cell', { name: 'Fast, "efficient"' }).waitFor();
+    await csv.getByRole('cell', { name: 'First line Second line' }).waitFor();
+    await page.getByRole('region', { name: 'TSV preview' }).getByRole('cell', { name: 'Ready', exact: true }).waitFor();
+    await page.locator('.output-preview pre').getByText('"cores": 4', { exact: false }).waitFor();
+    await page.getByRole('heading', { name: 'System notes' }).waitFor();
+    await page.getByRole('group', { name: 'CSV preview display' }).getByRole('button', { name: 'Code' }).press('Enter');
+    await page.locator('code.language-csv').getByText('Name,Notes', { exact: false }).waitFor();
     assert.equal(await page.locator('.conversation-scroll').evaluate(node => node.scrollWidth > node.clientWidth), false);
+    assert.deepEqual(errors, []);
+});
+
+test('Office attachments preview text and cell values with a download fallback', async t => {
+    const { strToU8, zipSync } = require('fflate');
+    const zip = files => Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, data]) => [name, strToU8(data)]))));
+    const rel = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    const files = [
+        { name: 'document.docx', mimeType: 'application/octet-stream', buffer: zip({
+            'word/document.xml': '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Sample document paragraph</w:t></w:r></w:p></w:body></w:document>',
+        }) },
+        { name: 'workbook.xlsx', mimeType: 'application/octet-stream', buffer: zip({
+            'xl/workbook.xml': `<workbook ${rel}><sheets><sheet name="Inventory" r:id="sheet"/></sheets></workbook>`,
+            'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="sheet" Target="worksheets/sheet2.xml"/></Relationships>',
+            'xl/sharedStrings.xml': '<sst><si><t>Parts</t></si></sst>',
+            'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="C1"><v>24</v></c></row></sheetData></worksheet>',
+        }) },
+        { name: 'slides.pptx', mimeType: 'application/octet-stream', buffer: zip({
+            'ppt/presentation.xml': `<presentation ${rel}><sldIdLst><sldId r:id="slide"/></sldIdLst></presentation>`,
+            'ppt/_rels/presentation.xml.rels': '<Relationships><Relationship Id="slide" Target="slides/slide3.xml"/></Relationships>',
+            'ppt/slides/slide3.xml': '<sld><p><t>Slide title</t></p></sld>',
+        }) },
+        { name: 'broken.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('Not a ZIP archive') },
+    ];
+    const { page, errors } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    await home.locator('.home-composer input[type=file]').setInputFiles(files);
+    for (const [name, visibleText] of [['document.docx', 'Sample document paragraph'], ['workbook.xlsx', 'Parts'],
+        ['slides.pptx', 'Slide title'], ['broken.docx', 'This document could not be previewed.']]) {
+        await home.getByRole('button', { name: `Preview ${name}` }).click();
+        const dialog = page.getByRole('dialog', { name });
+        await dialog.getByText(visibleText, { exact: !name.startsWith('broken') }).waitFor();
+        await dialog.getByRole('link', { name: 'Download' }).waitFor();
+        if (name === 'workbook.xlsx') {
+            const table = dialog.getByRole('region', { name: 'Inventory' });
+            assert.deepEqual(await table.getByRole('cell').allTextContents(), ['Parts', '', '24']);
+            await capture(page, 'workbook-preview-desktop');
+        }
+        await dialog.getByRole('button', { name: 'Close attachment preview' }).click();
+    }
+    assert.deepEqual(errors, []);
+});
+
+test('saved generated files open in the shared preview viewer', async t => {
+    const { page, errors } = await fixture(t, { finished: true, savedArtifact: true });
+    await page.route('https://preview.example.test/table.csv', route => route.fulfill({ contentType: 'application/octet-stream', body: 'Component,Quantity\nCPU,4' }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    await page.getByRole('button', { name: 'Content', exact: true }).click();
+    const sidebar = page.getByRole('complementary', { name: 'Conversation content' });
+    await sidebar.getByRole('button', { name: 'Preview', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'table.csv' });
+    await dialog.getByRole('cell', { name: 'CPU' }).waitFor();
+    await dialog.getByRole('button', { name: 'Code' }).click();
+    await dialog.locator('code.language-csv').getByText('Component,Quantity', { exact: false }).waitFor();
+    await dialog.getByRole('button', { name: 'Close attachment preview' }).click();
     assert.deepEqual(errors, []);
 });
 
@@ -1199,6 +1273,10 @@ test('conversation diagrams render and PDF downloads through the React workspace
     const diagram = page.getByAltText('Generated diagram');
     await diagram.waitFor();
     await page.waitForFunction(() => document.querySelector('img[alt="Generated diagram"]').naturalWidth > 0);
+    assert.equal(await diagram.evaluate(img => {
+        const markup = decodeURIComponent(img.src.slice(img.src.indexOf(',') + 1));
+        return /<br(?:\s+[^>]*)?\/>/.test(markup) && markup.includes('decodes &amp; orchestrates');
+    }), true);
     const controls = page.getByRole('group', { name: 'Generated diagram display' });
     await capture(page, 'diagram-preview-desktop');
     assert.equal(await controls.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed'), 'true');
