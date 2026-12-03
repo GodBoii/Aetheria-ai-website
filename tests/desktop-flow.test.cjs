@@ -71,6 +71,13 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                 emit('plan_response', { success: true, requestId: body.requestId, messageId: body.messageId, done: true, plan: 'Draft plan' });
             }
             if (event === 'send_message' && body.type !== 'terminate_session') {
+                if (body.message.startsWith('Inspect the report')) {
+                    emit('conversation_title', { conversationId: body.conversationId, title: 'Report inspection' });
+                    emit('reasoning_step', { id: body.id, step: 'Checking the report.' });
+                    emit('agent_step', { id: body.id, type: 'tool_start', name: 'inspect_report' });
+                    emit('browser_screenshot', { session_id: body.conversationId, message_id: body.id, screenshot_url: 'https://preview.example.test/report.png' });
+                    emit('sandbox-artifacts-created', { id: body.id, artifacts: [{ artifact_id: 'fixture-artifact', file_path: '/output/report.md' }] });
+                }
                 if (body.message === 'Draw a diagram') {
                     emit('response', { id: body.id, content: '```mermaid\ngraph TD\n A[Start] --> B[Finish]\n```', streaming: true });
                     emit('response', { id: body.id, done: true });
@@ -140,6 +147,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             if (body?.action === 'finish') setup.finished = true;
             return route.fulfill({ json: setup });
         }
+        if (pathname === '/api/sandbox/artifacts/fixture-artifact') return route.fulfill({ json: { artifact: { download_url: 'https://preview.example.test/report.md' } } });
         if (pathname === '/api/subscription/status') return route.fulfill({ json: { ok: true, summary: {
             plan_type: 'free', plan_name: 'Core', can_create_subscription: true, status_label: 'Free', limit_label: '50,000 tokens/day', plans: setup.plans,
             lifetime_usage: { input_tokens: 25, output_tokens: 100, total_tokens: 125 }, usage: {},
@@ -760,4 +768,64 @@ test('Manage Plans compares server prices and keeps Account in place on desktop 
         assert.equal(await page.locator('.account-content').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
         assert.deepEqual(errors, []);
     }
+});
+
+test('desktop tools, search, file drop, and streamed conversation controls', async t => {
+    const { page, errors, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
+    await page.route('https://preview.example.test/report.md', route => route.fulfill({ contentType: 'text/plain', body: 'Downloaded report fixture.' }));
+    await page.route('https://preview.example.test/report.png', route => route.fulfill({
+        contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
+    }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Configure memory and tools' }).click();
+    await page.getByRole('button', { name: 'Tools', exact: true }).click();
+    const cloud = page.getByRole('switch', { name: 'Cloud browser' });
+    await cloud.click();
+    await capture(page, 'shuffle-submenu');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    await page.getByRole('button', { name: 'Browser', exact: true }).click();
+    const setting = page.getByRole('checkbox', { name: 'Allow cloud browser' });
+    assert.equal(await setting.isChecked(), false);
+    await setting.check();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await page.getByRole('button', { name: 'Search by file name' }).click();
+    const search = page.getByRole('searchbox', { name: 'Search by file name' });
+    await search.fill('report');
+    await capture(page, 'files-search-expanded');
+    await search.press('Escape');
+    await page.getByRole('button', { name: 'Close Account' }).click();
+    const transfer = await page.evaluateHandle(() => {
+        const data = new DataTransfer();
+        data.items.add(new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+        return data;
+    });
+    await page.dispatchEvent('body', 'dragenter', { dataTransfer: transfer });
+    await page.getByText('Drop files to attach').waitFor();
+    await page.dispatchEvent('body', 'drop', { dataTransfer: transfer });
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Inspect the report');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await page.getByRole('heading', { name: 'Report inspection' }).waitFor();
+    await page.getByText('Reasoning', { exact: true }).click();
+    await page.getByText('Checking the report.').waitFor();
+    await page.getByText('Agent activity', { exact: true }).click();
+    await page.getByText('Used inspect report').waitFor();
+    await page.getByAltText('Browser preview', { exact: true }).waitFor();
+    await page.getByText('report.md', { exact: true }).waitFor();
+    await page.locator('.conversation-artifact').getByRole('button', { name: 'Preview' }).click();
+    await page.getByText('Downloaded report fixture.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Close attachment preview' }).click();
+    await page.getByLabel('Response actions').click();
+    await page.getByRole('button', { name: 'Share response' }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save as Markdown' }).click();
+    assert.equal((await download).suggestedFilename(), 'Aetheria-response.md');
+    await page.getByRole('button', { name: 'Close Share response' }).click();
+    await capture(page, 'conversation-report');
+    const sent = calls.find(call => call.event === 'send_message').body;
+    assert.equal(sent.deviceType, 'web');
+    assert.equal(sent.config.enable_browser, true);
+    assert.deepEqual(errors, []);
 });
