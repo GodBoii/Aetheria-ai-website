@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { isRecord } from '../onboarding/model';
 import { backendUrl } from '../runtime-config';
+import { PreviewViewer } from './PreviewViewer';
 
 export interface Presentation {
   id: string;
@@ -61,11 +62,11 @@ export function PresentationCard({ presentation, request }: { presentation: Pres
         <div><strong>{presentation.title}</strong>{presentation.summary && <p>{presentation.summary}</p>}</div>
         <button type="button" disabled={loading} onClick={() => void download()}>{loading ? 'Preparing…' : 'Download PowerPoint'}</button>
       </header>
-      {presentation.slides.length > 0 && <ol>
+      {presentation.slides.length > 0 && <PreviewViewer title={presentation.title}><ol>
         {presentation.slides.map((slide, index) => (<li key={index}><b>{slide.title}</b>
           {slide.body.length > 0 && <ul>{slide.body.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}</ul>}
         </li>))}
-      </ol>}
+      </ol></PreviewViewer>}
       {status && <p role="status">{status}</p>}
     </section>
   );
