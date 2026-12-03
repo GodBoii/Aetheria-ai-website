@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import type { ApiRequest } from '../account-api';
 import { parseHistoryFiles } from '../history/history-data';
 import type { ConversationMedia } from './useConversation';
+import { PreviewViewer } from './PreviewViewer';
 import { OutputImage, OutputPreview, previewLanguage } from './OutputPreview';
 
 const RenderOptions = createContext<{
@@ -38,8 +39,10 @@ function GeneratedMedia({ artifactId, kind }: { artifactId: string; kind: 'image
   if (!url && session && saved?.id !== artifactId) return <p role="status">Opening generated {kind}…</p>;
   if (!url) return <p role="status">Generated {kind} is unavailable.</p>;
   return <div className="output-generated-media">
-    {kind === 'image' ? <OutputImage src={url} alt="Generated Image" />
-      : <video src={url} controls playsInline preload="metadata" aria-label="Generated Video" />}
+    <PreviewViewer title={kind === 'image' ? 'Generated Image' : 'Generated Video'} panByDefault={kind === 'image'}>
+      {kind === 'image' ? <OutputImage src={url} alt="Generated Image" />
+        : <video src={url} controls playsInline preload="metadata" aria-label="Generated Video" />}
+    </PreviewViewer>
     <a href={url} target="_blank" rel="noreferrer" download={`generated-${kind}`}>Open generated {kind}</a>
   </div>;
 }
@@ -66,6 +69,14 @@ const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => 
 
 const components: Components = {
   pre: Block,
+  p: ({ node, children, ...props }) => {
+    const child = node?.children[0];
+    if (node?.children.length === 1 && child?.type === 'element' && child.tagName === 'img') {
+      const alt = child.properties.alt;
+      return <PreviewViewer title={typeof alt === 'string' && alt ? alt : 'Image preview'} panByDefault>{children}</PreviewViewer>;
+    }
+    return <p {...props}>{children}</p>;
+  },
   a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
   img: ({ alt, src }) => src ? <OutputImage src={src} alt={alt ?? ''} /> : <span role="status">Image unavailable{alt ? `: ${alt}` : '.'}</span>,
   table: ({ children }) => <div className="message-table"><table>{children}</table></div>,
