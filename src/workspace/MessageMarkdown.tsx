@@ -1,38 +1,84 @@
-import { useEffect, useId, useState } from 'react';
-import Markdown from 'react-markdown';
+import { createContext, useContext, useEffect, useState } from 'react';
+import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import type { ApiRequest } from '../account-api';
+import { parseHistoryFiles } from '../history/history-data';
+import type { ConversationMedia } from './useConversation';
+import { OutputImage, OutputPreview, previewLanguage } from './OutputPreview';
 
-function Diagram({ source }: { source: string }) {
-  const id = useId().replace(/[^a-z0-9_-]/gi, '');
-  const [result, setResult] = useState<{ source: string; image?: string }>({ source: '' });
+const RenderOptions = createContext<{
+  complete: boolean;
+  media: readonly ConversationMedia[];
+  session?: { id: string; request: ApiRequest };
+}>({ complete: true, media: [] });
+
+const mediaId = /^(?:image-artifact-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function GeneratedMedia({ artifactId, kind }: { artifactId: string; kind: 'image' | 'video' }) {
+  const { session } = useContext(RenderOptions);
+  const [saved, setSaved] = useState<{ id: string; url?: string }>();
+  const request = session?.request;
+  const sessionId = session?.id;
 
   useEffect(() => {
-    if (!source || source.length > 20_000) return;
-    let cancelled = false;
-    void import('mermaid').then(async ({ default: mermaid }) => {
-      if (cancelled) return;
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', maxTextSize: 20_000, suppressErrorRendering: true });
-      const { svg } = await mermaid.render(`aetheria-diagram-${id}`, source);
-      if (!cancelled) setResult({ source, image: `data:image/svg+xml,${encodeURIComponent(svg)}` });
+    if (!sessionId || !request) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void request(`/api/sessions/${encodeURIComponent(sessionId)}/content`, { signal }).then(value => {
+      const file = parseHistoryFiles(value).find(item => item.id === `upload-${artifactId}`);
+      const url = file?.links.find(link => link.label === 'Open file' && link.href.startsWith('https://'))?.href;
+      if (!signal.aborted) setSaved({ id: artifactId, url });
     }).catch(() => {
-      if (!cancelled) setResult({ source });
+      if (!signal.aborted) setSaved({ id: artifactId });
     });
-    return () => { cancelled = true; };
-  }, [id, source]);
+    return () => controller.abort();
+  }, [artifactId, request, sessionId]);
 
-  return result.source === source && result.image
-    ? <img src={result.image} alt="Generated diagram" />
-    : <code className="language-mermaid">{source}</code>;
+  const url = saved?.id === artifactId ? saved.url : undefined;
+  if (!url && session && saved?.id !== artifactId) return <p role="status">Opening generated {kind}…</p>;
+  if (!url) return <p role="status">Generated {kind} is unavailable.</p>;
+  return <div className="output-generated-media">
+    {kind === 'image' ? <OutputImage src={url} alt="Generated Image" />
+      : <video src={url} controls playsInline preload="metadata" aria-label="Generated Video" />}
+    <a href={url} target="_blank" rel="noreferrer" download={`generated-${kind}`}>Open generated {kind}</a>
+  </div>;
 }
 
-export function MessageMarkdown({ text, complete = true }: { text: string; complete?: boolean }) {
-  return (
-    <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
-      code: ({ className, children, node: _node, ...props }) => (
-        complete && className === 'language-mermaid' && typeof children === 'string'
-          ? <Diagram source={children.trim()} />
-          : <code {...props} className={className}>{children}</code>
-      ),
-    }}>{text}</Markdown>
-  );
+const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => {
+  const { complete, media } = useContext(RenderOptions);
+  const code = node?.children[0];
+  if (code?.type === 'element' && code.tagName === 'code') {
+    const classes = code.properties.className;
+    const language = Array.isArray(classes) ? classes.find(value => typeof value === 'string' && value.startsWith('language-')) : undefined;
+    const name = typeof language === 'string' ? language.slice('language-'.length) : '';
+    const kind = previewLanguage(name);
+    const source = code.children.flatMap(child => child.type === 'text' ? [child.value] : []).join('');
+    const artifactId = source.trim();
+    if ((name === 'image' || name === 'video') && mediaId.test(artifactId)) {
+      if (media.some(item => item.artifactId === artifactId && item.kind === name)) return null;
+      return complete ? <GeneratedMedia artifactId={artifactId} kind={name} /> : null;
+    }
+    if (complete && kind && artifactId) return <OutputPreview kind={kind} source={source} />;
+  }
+  return <pre {...props}>{children}</pre>;
+};
+
+const components: Components = {
+  pre: Block,
+  a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+  img: ({ alt, src }) => src ? <OutputImage src={src} alt={alt ?? ''} /> : <span role="status">Image unavailable{alt ? `: ${alt}` : '.'}</span>,
+  table: ({ children }) => <div className="message-table"><table>{children}</table></div>,
+};
+
+export function MessageMarkdown({ text, complete = true, media = [], session }: {
+  text: string;
+  complete?: boolean;
+  media?: readonly ConversationMedia[];
+  session?: { id: string; request: ApiRequest };
+}) {
+  return <div className="conversation-markdown">
+    <RenderOptions.Provider value={{ complete, media, session }}>
+      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</Markdown>
+    </RenderOptions.Provider>
+  </div>;
 }
