@@ -209,12 +209,41 @@
 .account-bars span { flex: 1; min-width: 0; border-radius: 4px 4px 0 0; background: var(--account-accent); }
 .account-usage-chart details { margin-block: 12px 0; }
 .account-usage-chart th, .account-usage-chart td { padding: 2px 14px 2px 0; text-align: start; }
-.account-plan-summary { display: grid; grid-template-columns: 1fr auto; margin-top: 14px; border-top: 1px solid var(--account-border); padding-top: 12px; }
-.account-plan-summary strong { display: block; font-size: 23px; }
-.account-plan-summary small, .account-plan-summary > span { color: var(--account-muted); }
-.account-plan-summary .account-stats, .account-plan-summary progress { grid-column: 1 / -1; }
-.account-plan-summary progress { width: 100%; margin-top: 14px; accent-color: var(--account-accent); }
-.account-plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
+.account-subscription {
+  background: radial-gradient(circle at 18% 0%, #b5823721, transparent 38%), var(--account-surface);
+}
+.account-subscription .account-card-header { align-items: start; }
+.account-subscription .account-card-header p { font-size: 13px; margin-bottom: 0; }
+.account-subscription .account-button { flex: none; font-weight: 650; }
+.account-plan-summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 16px;
+  border: 1px solid var(--account-border);
+  border-radius: 14px;
+  background: color-mix(in srgb,var(--account-text) 6%,transparent);
+  box-shadow: inset 0 1px #ffffff12;
+}
+.account-plan-summary strong { display: block; margin-top: 6px; font-size: 28px; }
+.account-plan-summary small, .account-plan-summary dt, .account-usage-totals > span, .account-usage-totals dt {
+  color: var(--account-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em;
+}
+.account-plan-summary > span { padding: 8px 18px; border: 1px solid var(--account-border); border-radius: 8px; color: var(--account-accent); text-transform: uppercase; font-size: 11px; font-weight: 700; }
+.account-plan-summary .account-stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(145px,100%),1fr)); gap: 12px; }
+.account-plan-summary .account-stats div, .account-usage-totals .account-stats {
+  border: 1px solid var(--account-border); border-radius: 12px; padding: 12px;
+  background: color-mix(in srgb,var(--account-text) 7%,transparent);
+}
+.account-plan-summary dd { margin-top: 8px; overflow-wrap: anywhere; }
+.account-plan-summary progress { grid-column: 1 / -1; width: 100%; height: 10px; margin-top: 16px; accent-color: var(--account-accent); }
+.account-plan-summary .account-usage-caption { grid-column: 1 / -1; margin-top: 8px; text-transform: none; font-size: 12px; font-weight: 400; letter-spacing: 0; }
+.account-usage-totals { padding-block: 40px 66px; }
+.account-usage-totals > strong { font-size: clamp(40px, 5vw, 72px); font-weight: 750; margin-top: 10px; }
+.account-usage-totals .account-stats { text-align: center; gap: 0; padding: 15px 0; }
+.account-usage-totals .account-stats div { padding: 0 20px; }
+.account-usage-totals .account-stats div + div { border-inline-start: 1px solid var(--account-border); }
+.account-usage-totals dd { font-size: 20px; font-weight: 700; }
 .account-shortcuts-list { margin: 0; }
 .account-shortcuts-list div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
 .account-shortcuts-list div + div { border-top: 1px solid var(--account-border); }
