@@ -26,10 +26,16 @@ export interface Turn {
   answer: string;
   artifacts: { id: string; name: string }[];
   activity: ActivityEntry[];
-  media: { src: string; title: string }[];
+  media: ConversationMedia[];
   presentations: Presentation[];
   error?: string;
 }
+export type ConversationMedia = {
+  src: string;
+  title: string;
+  kind?: 'image' | 'video';
+  artifactId?: string;
+};
 export type RunStatus = 'ready' | 'running' | 'stopping';
 type Run = {
   id: string;
@@ -63,7 +69,7 @@ function parseQuestions(value: Record<string, unknown>): AgentQuestions | null {
   return questions.length ? { requestId: value.requestId, messageId: value.id, questions } : null;
 }
 
-function blankTurn(id: string, prompt = '', files: readonly File[] = []): Turn {
+export function blankTurn(id: string, prompt = '', files: readonly File[] = []): Turn {
   return { id, prompt, files, answer: '', artifacts: [], activity: [], media: [], presentations: [] };
 }
 
@@ -246,6 +252,15 @@ export function useConversation({ request, conversationId, restore, context, too
     socket.on('plan_response', planReply);
     socket.on('run_status', status);
     socket.on('run_catchup', catchup);
+    socket.on('media_generated', (value: unknown) => {
+      if (!isRecord(value) || value.conversationId !== conversationId) return;
+      const { id, artifactId, mediaType } = value;
+      const src = secureUrl(value.mediaUrl);
+      if (!hasText(id) || active.current?.id !== id || !hasText(artifactId) || !src || (mediaType !== 'image' && mediaType !== 'video')) return;
+      const title = mediaType === 'image' ? 'Generated Image' : 'Generated Video';
+      updateTurn(id, turn => turn.media.length >= 8 || turn.media.some(item => item.artifactId === artifactId)
+        ? turn : { ...turn, media: [...turn.media, { src, title, kind: mediaType, artifactId }] });
+    });
     socket.on('image_generated', (value: unknown) => {
       if (!isRecord(value)) return;
       const id = value.id ?? value.messageId;
@@ -301,12 +316,12 @@ export function useConversation({ request, conversationId, restore, context, too
     };
   }, [conversationId, readStatus, enabled, catchupActiveOnly]);
 
-  const send = useCallback(async (input: TurnRequest, approved?: Run) => {
+  const send = useCallback(async (input: TurnRequest, { approved, queuedId }: { approved?: Run; queuedId?: string } = {}) => {
     const transport = wire.current;
     if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     if (active.current) throw new Error('Wait for the current response to finish.');
     if (!input.prompt.trim() && !input.files.length && !context.length && !approved) return;
-    const id = crypto.randomUUID();
+    const id = queuedId ?? crypto.randomUUID();
     const run: Run = {
       id,
       requestId: input.plan ? crypto.randomUUID() : undefined,
@@ -322,6 +337,8 @@ export function useConversation({ request, conversationId, restore, context, too
     active.current = run;
     setState('running');
     setNotice('');
+    setActiveTurnId(id);
+    setTurns(current => [...current, blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files)]);
     lastRequest.current = input;
     try {
       let message = input.prompt.trim();
@@ -335,8 +352,6 @@ export function useConversation({ request, conversationId, restore, context, too
         message += `\n\nCreate the PowerPoint using the selected "${template.name}" template. Use template="${template.id}" with create_presentation_from_outline or create_presentation. Keep the selected template unless the user changes it. Submit the deck in one compact call.`;
       }
       const selected = run.context.map(item => ({ session_id: item.id, title: item.title }));
-      setActiveTurnId(id);
-      setTurns(current => [...current, blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files)]);
       await transport.send(input.plan ? 'plan_request' : 'send_message', {
         ...(input.plan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
         conversationId,
@@ -364,6 +379,7 @@ export function useConversation({ request, conversationId, restore, context, too
     if (!run || state === 'stopping') return;
     if (!run.sent) {
       run.controller.abort();
+      setTurns(current => current.filter(turn => turn.id !== run.id));
       finishRun(run.id);
       return;
     }
