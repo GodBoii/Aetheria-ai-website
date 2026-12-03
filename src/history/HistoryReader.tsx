@@ -9,6 +9,7 @@ import { ComposerAttachments } from '../workspace/ComposerAttachments';
 import { ArtifactCard } from '../workspace/ArtifactCard';
 import { PresentationCard } from '../workspace/PresentationCard';
 import { QuestionForm } from '../workspace/QuestionForm';
+import { ReplyActions, ReplyActionFeedback, useReplyActions } from '../workspace/ReplyActions';
 import { HistoryReply } from './HistoryReply';
 import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistoryFile, type HistorySession, type HistoryTranscript } from './history-data';
 
@@ -115,6 +116,10 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
     request, conversationId: sessionId, restore: false, coder: workspace === 'coder',
     context: noContext, tools, visible: true, enabled: canReply, catchupActiveOnly: true,
   });
+  const replyActions = useReplyActions(title, [
+    ...(details?.turns.map(({ question, answer }) => ({ prompt: question, answer, files: [] })) ?? []),
+    ...run.turns.filter(turn => turn.id !== run.activeTurnId),
+  ]);
 
   useLayoutEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -173,7 +178,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                 {question && <section aria-label="Your message" className="history-user-message"><Markdown>{question}</Markdown></section>}
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={activity} theme={theme} request={request} />
-                  {answer && <Markdown>{answer}</Markdown>}
+                  {answer && <><Markdown>{answer}</Markdown><ReplyActions answer={answer} actions={replyActions} /></>}
                 </section>
               </article>
             ))}
@@ -196,6 +201,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                   {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                   {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
                   {turn.error && <p className="history-error" role="alert">{turn.error}</p>}
+                  {turn.answer && !active && <ReplyActions answer={turn.answer} actions={replyActions} />}
                 </section>
               </article>;
             })}
@@ -222,6 +228,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         setShowContent(false);
         requestAnimationFrame(() => content.current?.focus());
       }} />}
+      <ReplyActionFeedback actions={replyActions} />
     </>
   );
 }
