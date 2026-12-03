@@ -192,11 +192,6 @@ export function AccountOverview({ user, request, onSignOut, onPaymentActive }: P
   return (
     <section>
       <h3 className="account-heading">Account</h3>
-      <div className="account-settings-card account-local">
-        <h4>Local</h4>
-        <p><strong>Qwen2.5-Omni 3B</strong><br />4-bit MNN · Offline speech-to-speech</p>
-        <span>Desktop app</span>
-      </div>
       <div className="account-identity">
         {user.avatarUrl && !avatarFailed
           ? <img src={user.avatarUrl} alt="" width="48" height="48" onError={() => setAvatarFailed(true)} />
