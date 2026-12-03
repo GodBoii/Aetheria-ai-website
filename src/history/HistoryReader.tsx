@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiRequest } from '../account-api';
+import { ReasoningDisclosure } from '../workspace/ReasoningDisclosure';
 import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistoryFile, type HistorySession, type HistoryTranscript } from './history-data';
 
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T };
@@ -11,6 +12,7 @@ interface HistoryReaderProps {
   session?: HistorySession;
   titleOverride?: string;
   request: ApiRequest;
+  theme: 'dark' | 'light';
   onBack: () => void;
   onResume: (sessionId: string, coder: boolean) => void;
   onRename: (sessionId: string, title: string) => void;
@@ -87,7 +89,7 @@ function Markdown({ children }: { children: string }) {
   );
 }
 
-export function HistoryReader({ sessionId, session, titleOverride, request, onBack, onResume, onRename, onDelete }: HistoryReaderProps) {
+export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onResume, onRename, onDelete }: HistoryReaderProps) {
   const [transcript, setTranscript] = useState<LoadState<HistoryTranscript>>({ kind: 'loading' });
   const [showContent, setShowContent] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -153,17 +155,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, onBa
               <article className="history-turn" key={id}>
                 {question && <section aria-label="Your message" className="history-user-message"><Markdown>{question}</Markdown></section>}
                 <section aria-label="Aetheria’s response">
-                  {activity.length > 0 && (
-                    <details className="history-activity">
-                      <summary>Agent activity · {activity.length}</summary>
-                      {activity.map(item => (
-                        <div key={item.id}>
-                          <strong>{item.label}</strong>
-                          {item.text && <pre>{item.text}</pre>}
-                        </div>
-                      ))}
-                    </details>
-                  )}
+                  <ReasoningDisclosure entries={activity} theme={theme} />
                   {answer && <Markdown>{answer}</Markdown>}
                 </section>
               </article>
