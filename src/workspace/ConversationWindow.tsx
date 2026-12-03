@@ -57,7 +57,7 @@ function SecondaryDialog({ title, children, onClose }: {
   );
 }
 
-function Attachments({ request, id, onClose }: { request: ApiRequest; id: string; onClose: () => void }) {
+function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id: string; theme: 'dark' | 'light'; onClose: () => void }) {
   const [state, setState] = useState<{ kind: 'loading' } | { kind: 'ready'; files: HistoryFile[] } | { kind: 'error'; message: string }>({ kind: 'loading' });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -77,8 +77,11 @@ function Attachments({ request, id, onClose }: { request: ApiRequest; id: string
       {state.kind === 'error' && <><p className="conversation-error" role="alert">{state.message}</p><button type="button" onClick={() => setRetry(retry + 1)}>Retry</button></>}
       {state.kind === 'ready' && (state.files.length ? (
         <ul className="conversation-files">{state.files.map(file => <li key={file.id}>
-          <strong>{file.name}</strong>
-          {file.links.map(link => <a key={link.href} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>)}
+          {file.artifactId
+            ? <ArtifactCard file={{ id: file.artifactId, name: file.name }} request={request} theme={theme} />
+            : <><strong>{file.name}</strong>
+              {file.links.map(link => <a key={link.href} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>)}
+            </>}
         </li>)}</ul>
       ) : <p>No files in this conversation.</p>)}
     </SecondaryDialog>
@@ -253,7 +256,7 @@ export function ConversationWindow({
           onOpenContent={() => setShowContent(true)} />
         <ReplyActionFeedback actions={replyActions} />
       </footer>
-      {showContent && <Attachments request={request} id={run.conversationId} onClose={() => setShowContent(false)} />}
+      {showContent && <Attachments request={request} id={run.conversationId} theme={theme} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
         <OutputImage className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
         <a href={selectedImage.src} download={selectedImage.title === 'Browser preview' ? 'browser-preview' : 'generated-image'}>Download image</a>
