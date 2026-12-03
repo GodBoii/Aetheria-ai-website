@@ -437,17 +437,17 @@
 .setup-plan button { min-width: 104px; justify-self: end; padding-inline: 7px; }
 
 /* Page side-by-side motion adapted from https://github.com/Jakubantalik/transitions.dev */
-.setup-pages { position: relative; --setup-direction: 1; }
+.setup-pages { position: relative; isolation: isolate; --setup-direction: 1; }
 .setup-pages[data-direction="back"] { --setup-direction: -1; }
 .setup-previous {
     position: absolute;
-    inset: 0;
+    inset: 0 0 auto;
     pointer-events: none;
     animation: setup-page-out var(--page-slide-dur) var(--page-slide-ease) both;
 }
 .setup-current {
     position: relative;
-    filter: blur(0);
+    z-index: 1;
     animation: setup-page-in var(--page-fade-dur) var(--page-slide-ease) both;
 }
 
@@ -457,11 +457,12 @@
 
 @keyframes setup-page-in {
     from { opacity: 0; transform: translateX(calc(var(--page-slide-distance) * var(--setup-direction))); filter: blur(var(--page-blur)); }
+    to { opacity: 1; transform: none; filter: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .setup-previous { visibility: hidden; }
-    .setup-current, .setup-previous { filter: none; animation: none; }
+    .setup-previous { visibility: hidden; animation-duration: 0s; }
+    .setup-current { filter: none; animation: none; }
     .setup-choice, .setup-choice-description, .setup-device-switch::before { transition: none; }
 }
 
