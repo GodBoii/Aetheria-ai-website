@@ -276,3 +276,20 @@
   .account-services .service-button, .account-services .service-view-control .service-button { min-block-size: 44px; }
   .account-services .service-icon-button, .account-services .service-view-control .service-button { inline-size: 44px; }
 }
+
+.service-file-controls { padding: 12px; border: 1px solid var(--account-border); border-radius: 12px; }
+.file-search-pill { position: relative; display: flex; align-items: center; min-width: 0; height: 40px; width: 114px; max-width: 100%; color: var(--account-content); }
+.file-search-pill[data-expanded="true"] { width: 250px; }
+.file-search-pill > svg { position: absolute; }
+.file-search-shapes { position: absolute; inset: 0; pointer-events: none; }
+.file-search-shapes i { position: absolute; inset: 0; background: var(--account-text); border-radius: 24px; }
+.file-search-shapes i:first-child { width: 40px; }
+.file-search-pill[data-expanded="true"] .file-search-shapes i:last-child { left: 50px; }
+.file-search-pill button, .account-services .file-search-pill input { z-index: 1; height: 40px; color: inherit; background: transparent; border: 0; }
+.file-search-pill button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; cursor: pointer; }
+.file-search-pill[data-expanded="true"] button { flex: 0 0 40px; }
+.account-services .file-search-pill input { margin-left: 10px; padding-inline: 16px; min-width: 0; width: 100%; border-radius: 24px; }
+.file-search-pill input::placeholder { color: inherit; opacity: .65; }
+@media (prefers-reduced-motion: no-preference) {
+  .file-search-pill, .file-search-shapes i { transition: width .4s cubic-bezier(.22,1,.36,1), left .4s cubic-bezier(.22,1,.36,1); }
+}
