@@ -2,17 +2,19 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import { HomeIcon } from './HomeIcon';
 import { presentationTemplates } from './homeData';
 import type { HomeRequest, WorkspacePanel } from './HomeScreen';
+import './composer-motion.css';
 
 interface HomeComposerProps {
   prompt: string;
   setPrompt: (value: string) => void;
   promptInput: RefObject<HTMLTextAreaElement | null>;
   templateId: string | undefined;
+  theme: 'dark' | 'light';
   onSelectTemplate: (id: string | undefined) => void;
   onOpenWorkspace: (request: HomeRequest) => void;
 }
 
-export function HomeComposer({ prompt, setPrompt, promptInput, templateId, onSelectTemplate, onOpenWorkspace }: HomeComposerProps) {
+export function HomeComposer({ prompt, setPrompt, promptInput, templateId, theme, onSelectTemplate, onOpenWorkspace }: HomeComposerProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [plan, setPlan] = useState(false);
   const [ultra, setUltra] = useState(false);
@@ -23,7 +25,7 @@ export function HomeComposer({ prompt, setPrompt, promptInput, templateId, onSel
   const toolsTrigger = useRef<HTMLButtonElement>(null);
   const template = presentationTemplates.find(({ id }) => id === templateId);
   const canSend = Boolean(prompt.trim() || files.length);
-  const mode = ultra ? 'ultra' : plan ? 'plan' : 'standard';
+  const mode = plan && ultra ? 'plan-ultra' : ultra ? 'ultra' : plan ? 'plan' : 'standard';
 
   useEffect(() => {
     if (!showTools) return;
@@ -62,7 +64,7 @@ export function HomeComposer({ prompt, setPrompt, promptInput, templateId, onSel
   }
 
   return (
-    <form className="home-composer" aria-label="New conversation" data-mode={mode} onSubmit={sendPrompt}
+    <form className="home-composer" aria-label="New conversation" data-theme={theme} data-mode={mode} onSubmit={sendPrompt}
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
       onDrop={(event) => {
         if (!event.dataTransfer.files.length) return;
@@ -113,7 +115,7 @@ export function HomeComposer({ prompt, setPrompt, promptInput, templateId, onSel
                 <HomeIcon name="brain" /> Memory <span className="home-memory-switch" />
               </button>
               <button type="button" onClick={() => openPanel('tools')}>
-                <HomeIcon name="sliders" /> Tools <HomeIcon name="right" />
+                <HomeIcon name="wrench" /> Tools <HomeIcon name="right" />
               </button>
             </div>
           </div>
