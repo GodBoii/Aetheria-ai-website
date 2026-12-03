@@ -375,15 +375,24 @@ test('the home dock, voice waveform and composer edges follow desktop motion and
     await page.waitForFunction(() => document.querySelector('.home-dock-tooltip[data-visible]')?.textContent === 'Tasks');
 
     const composer = home.getByRole('form', { name: 'New conversation' });
-    const edgeAnimation = () => composer.evaluate(form => getComputedStyle(form, '::before').animationName);
+    const edge = composer.locator('.composer-border-beam');
+    const message = composer.getByRole('textbox', { name: 'Message' });
+    await edge.locator('[data-beam-bloom]').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => document.querySelector('.composer-border-beam')?.hasAttribute('data-active'));
+    assert.notEqual(await edge.evaluate(beam => getComputedStyle(beam).animationName), 'none');
+    const border = await composer.evaluate(form => getComputedStyle(form).borderColor);
+    await message.click();
+    assert.equal(await message.evaluate(input => getComputedStyle(input).outlineStyle), 'none');
+    assert.equal(await composer.evaluate(form => getComputedStyle(form).borderColor), border);
     const voice = composer.getByRole('button', { name: 'Start intelligent voice input' }).locator('.home-voice-wave rect').first();
     assert.equal(await voice.evaluate(bar => getComputedStyle(bar).animationName), 'aetheria-voice-wave');
     await composer.getByRole('button', { name: 'Plan Mode' }).click();
-    assert.equal(await edgeAnimation(), 'aetheria-plan-orbit');
+    assert.equal(await composer.getAttribute('data-mode'), 'plan');
     await composer.getByRole('button', { name: 'Ultra Think' }).click();
     assert.equal(await composer.getAttribute('data-mode'), 'plan-ultra');
-    assert.equal(await edgeAnimation(), 'aetheria-ultra-orbit');
-    await composer.getByRole('textbox', { name: 'Message' }).fill('Preview the active composer');
+    assert.equal(await composer.evaluate(form => getComputedStyle(form).backgroundColor), 'rgb(0, 0, 0)');
+    assert.equal(await composer.evaluate(form => getComputedStyle(form).backgroundImage), 'none');
+    await message.fill('Preview the active composer');
     await capture(page, 'home-desktop-composer');
 
     await home.getByRole('button', { name: 'Window controls' }).focus();
@@ -392,7 +401,7 @@ test('the home dock, voice waveform and composer edges follow desktop motion and
     assert.equal(await home.getAttribute('data-theme'), 'light');
     await capture(page, 'home-desktop-light');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    assert.equal(await edgeAnimation(), 'none');
+    await edge.waitFor({ state: 'hidden' });
     await composer.getByRole('textbox', { name: 'Message' }).fill('');
     assert.equal(await voice.evaluate(bar => getComputedStyle(bar).animationName), 'none');
     await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
@@ -408,6 +417,20 @@ test('normal dictation stays in the composer and uses no Aetheria transcription 
         await route.abort();
     });
     await page.addInitScript(() => {
+        const createStreamSource = AudioContext.prototype.createMediaStreamSource;
+        AudioContext.prototype.createMediaStreamSource = function (stream) {
+            if (stream === window.dictationAudio?.stream) window.dictationAudio.metering = true;
+            return createStreamSource.call(this, stream);
+        };
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+            const context = new AudioContext();
+            const oscillator = context.createOscillator();
+            const output = context.createMediaStreamDestination();
+            oscillator.connect(output);
+            oscillator.start();
+            window.dictationAudio = { context, stream: output.stream };
+            return output.stream;
+        } });
         class BrowserSpeech {
             start() {
                 window.recognizer = this;
@@ -430,6 +453,11 @@ test('normal dictation stays in the composer and uses no Aetheria transcription 
     await home.getByRole('button', { name: 'Normal voice dictation' }).click();
     const stop = home.getByRole('button', { name: 'Stop normal voice dictation' });
     await stop.waitFor();
+    const glow = home.locator('.composer-voice-beam canvas').first();
+    await glow.waitFor();
+    await page.waitForFunction(() => window.dictationAudio.metering);
+    const glowFrame = await glow.evaluate(canvas => canvas.toDataURL());
+    await page.waitForFunction(previous => document.querySelector('.composer-voice-beam canvas').toDataURL() !== previous, glowFrame);
     assert.equal(await stop.locator('.composer-dictation-wave i').count(), 5);
     assert.equal(await stop.locator('i').first().evaluate(bar => getComputedStyle(bar).animationName), 'aetheria-dictation-meter');
     assert.equal(await home.getByRole('button', { name: 'Send message' }).isDisabled(), true);
@@ -438,10 +466,14 @@ test('normal dictation stays in the composer and uses no Aetheria transcription 
     await page.waitForFunction(previous => getComputedStyle(document.querySelector('.composer-dictation-wave i:nth-child(3)')).transform !== previous, frame);
     await page.screenshot({ path: path.join(screenshots, 'normal-mic-mobile.png') });
     await stop.click();
+    await glow.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.dictationAudio.stream.getAudioTracks()[0].readyState), 'ended');
+    await page.evaluate(() => window.dictationAudio.context.close());
     await page.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'A draft with dictated words');
     await home.getByRole('button', { name: 'Normal voice dictation' }).click();
     await page.evaluate(() => window.recognizer.onerror({ error: 'not-allowed' }));
     await home.getByRole('alert').getByText(/Allow microphone access/).waitFor();
+    await page.evaluate(() => window.dictationAudio.context.close());
     await page.evaluate(() => {
         window.SpeechRecognition = undefined;
         window.webkitSpeechRecognition = undefined;
@@ -484,7 +516,7 @@ test('smart mic renders the live ring and processing glow before returning a dra
     const stop = home.getByRole('button', { name: 'Stop intelligent voice input' });
     const ring = stop.locator('canvas');
     await ring.waitFor();
-    await home.locator('.composer-smart-beam canvas').waitFor();
+    await home.locator('.composer-voice-beam canvas').first().waitFor();
     const frame = await ring.evaluate(canvas => canvas.toDataURL());
     await page.waitForFunction(previous => document.querySelector('.composer-smart-ring canvas').toDataURL() !== previous, frame);
     assert.equal(await home.getByRole('button', { name: 'Normal voice dictation' }).isDisabled(), true);
@@ -774,6 +806,61 @@ test('Manage Plans compares server prices and keeps Account in place on desktop 
         assert.equal(await page.locator('.account-content').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
         assert.deepEqual(errors, []);
     }
+});
+
+test('the vault grid shows large images, first PDF pages and text snippets', async t => {
+    const { jsPDF } = require('jspdf');
+    const pdf = new jsPDF();
+    pdf.text('First page of the vault PDF', 15, 25);
+    const pdfBytes = Buffer.from(pdf.output('arraybuffer'));
+    const png = fs.readFileSync(path.join(root, 'assets', 'icon.png'));
+    const files = [
+        { id: 'image', file_name: 'photo.png', mime_type: 'image/png', size_bytes: 11 * 1024 * 1024 },
+        { id: 'pdf', file_name: 'report.pdf', mime_type: 'application/pdf', size_bytes: pdfBytes.length },
+        { id: 'text', file_name: 'notes.txt', mime_type: 'text/plain; charset=UTF-8', size_bytes: 512 },
+        { id: 'broken', file_name: 'unreadable.png', mime_type: 'image/png', size_bytes: 128 },
+    ];
+    const { page, errors } = await fixture(t, { finished: true });
+    const previewRequests = [];
+    await page.route(`${backendOrigin}/api/user-files?*`, route => route.fulfill({ json: { files } }));
+    await page.route(`${backendOrigin}/api/user-files/**`, route => {
+        const url = new URL(route.request().url());
+        previewRequests.push(url.pathname);
+        if (url.pathname.endsWith('/image/download')) return route.fulfill({ contentType: 'image/png', body: png });
+        if (url.pathname.endsWith('/pdf/download')) return route.fulfill({ contentType: 'application/pdf', body: pdfBytes });
+        if (url.pathname.endsWith('/text/content')) {
+            assert.equal(url.searchParams.get('max_chars'), '1000');
+            return route.fulfill({ json: { file: { content: 'A vault text snippet.' } } });
+        }
+        return route.fulfill({ contentType: 'image/png', body: 'Invalid PNG' });
+    });
+
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await page.getByRole('heading', { name: 'photo.png' }).waitFor();
+    assert.deepEqual(previewRequests, []);
+    await page.getByRole('button', { name: 'Preview view' }).click();
+
+    for (const kind of ['image', 'pdf']) {
+        const preview = page.locator(`.service-file-thumbnail[data-kind="${kind}"] img`);
+        await preview.waitFor();
+        await page.waitForFunction(node => node.naturalWidth > 0, await preview.elementHandle());
+    }
+    await page.locator('.service-file-thumbnail pre').getByText('A vault text snippet.').waitFor();
+    const unreadable = page.locator('.service-file').filter({ has: page.getByRole('heading', { name: 'unreadable.png' }) });
+    await unreadable.scrollIntoViewIfNeeded();
+    await unreadable.locator('.service-file-thumbnail svg').waitFor();
+    await capture(page, 'files-grid-previews');
+    await page.setViewportSize({ width: 390, height: 680 });
+    const grid = page.locator('.service-file-list');
+    assert.equal(await grid.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    await page.getByRole('heading', { name: 'photo.png' }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(screenshots, 'files-grid-previews-mobile.png') });
+    await page.getByRole('button', { name: 'Detailed view' }).click();
+    assert.equal(await page.locator('.service-file-thumbnail').count(), 0);
+    assert.deepEqual(errors, []);
 });
 
 test('desktop tools, search, file drop, and streamed conversation controls', async t => {
