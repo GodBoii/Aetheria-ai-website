@@ -1,0 +1,97 @@
+.reasoning-disclosure {
+  --reasoning-muted: var(--history-muted, var(--home-muted));
+  --reasoning-line: var(--history-border, var(--home-line));
+  --reasoning-ink: var(--history-text, var(--home-text));
+  margin-block: 6px 12px;
+  color: var(--reasoning-ink);
+}
+
+.reasoning-disclosure summary {
+  list-style: none;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.reasoning-disclosure summary::-webkit-details-marker { display: none; }
+
+.reasoning-disclosure :is(summary, .reasoning-text):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.reasoning-summary {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-inline-end: 12px;
+  color: var(--reasoning-ink);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.reasoning-disclosure summary:not([aria-disabled]):hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.reasoning-summary[aria-disabled] { cursor: default; }
+.reasoning-summary small { display: block; color: var(--reasoning-muted); font-size: 12px; }
+
+.reasoning-chevron {
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline: 4px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.reasoning-disclosure[open] > summary .reasoning-chevron,
+.reasoning-tool[open] > summary .reasoning-chevron { transform: rotate(225deg); }
+
+.reasoning-entries {
+  display: grid;
+  gap: 8px;
+  margin-block: 4px 14px;
+  color: var(--reasoning-ink);
+}
+
+.reasoning-thought {
+  padding: 12px 14px;
+  border: 1px solid var(--reasoning-line);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.reasoning-thought-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--reasoning-muted);
+}
+
+.reasoning-thought-header svg { inline-size: 16px; block-size: 16px; }
+
+.reasoning-text {
+  max-block-size: 260px;
+  overflow: auto;
+  scrollbar-width: thin;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.reasoning-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  padding-inline: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.reasoning-tool-icon, .reasoning-tool-status { color: var(--reasoning-muted); }
+.reasoning-tool-status { margin-inline-start: auto; text-transform: capitalize; }
+.reasoning-tool > .reasoning-text { margin: 0 10px 8px; padding-inline-start: 10px; border-inline-start: 1px solid var(--reasoning-line); }
