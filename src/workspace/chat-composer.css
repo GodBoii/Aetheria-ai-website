@@ -53,14 +53,6 @@
 .chat-composer[data-theme="light"] :is(.home-toolbar-group > button, .home-tools-anchor > button) { color: var(--home-text); }
 .chat-composer[data-theme="light"] .home-toolbar-group button:is(.home-mode-button, .home-send-button) { background: #fff; border-color: #cbd5e1; box-shadow: none; }
 .chat-composer[data-theme="light"] .home-toolbar-group button:is(.home-send-button[type="submit"], [aria-pressed="true"], [aria-expanded="true"]) { color: #fff; background: #2d3748; border-color: #2d3748; }
-.chat-composer[data-theme="light"][data-mode="plan"] { background: linear-gradient(#e8f9fc, #edf4fa); border-color: #4f97aa; }
-.chat-composer[data-theme="light"][data-mode="ultra"] { background: linear-gradient(130deg, #e9f8f9, #fbf8f3 52%, #faefe9); border-color: #80999d; }
-.chat-composer[data-mode="plan-ultra"] {
-  background: radial-gradient(circle at 96% 100%, #201717, #0c1d21 50%, #0c1215 85%);
-  border-color: #62999e;
-  box-shadow: -7px -3px 24px #7be0ec1f, 8px 6px 34px #ff8b6f14;
-}
-.chat-composer[data-theme="light"][data-mode="plan-ultra"] { background: linear-gradient(130deg, #e8f9fc, #fbf8f3 55%, #faefe9); border-color: #6c989f; }
 
 .chat-composer-error,
 .chat-composer-voice-status {
