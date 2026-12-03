@@ -5,32 +5,25 @@ import { startAuthParticles } from '../auth/authParticles';
 import { presentationTemplates } from './homeData';
 import { HomeDock } from './HomeDock';
 import { HomeIcon } from './HomeIcon';
-import { HomeShortcuts } from './HomeShortcuts';
+import { PresentationTemplates } from './HomeShortcuts';
 import './home.css';
 
 export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'profile';
 
 export type HomeRequest =
   | { kind: 'prompt'; prompt: string; files: File[]; plan: boolean; ultra: boolean; memory: boolean; templateId?: string }
-  | { kind: 'panel'; panel: WorkspacePanel }
-  | { kind: 'session'; id: string }
-  | { kind: 'task'; id: string };
-
-export type HomeRecentItem = { id: string; title: string; meta: string };
+  | { kind: 'panel'; panel: WorkspacePanel };
 
 interface HomeScreenProps {
   request: ApiRequest;
   composerActive: boolean;
   displayName: string;
   avatarUrl?: string | null;
-  goals?: readonly string[];
   start?: string;
   animatedIcons?: boolean;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenWorkspace: (request: HomeRequest) => void;
-  recentSessions?: readonly HomeRecentItem[];
-  recentTasks?: readonly HomeRecentItem[];
 }
 
 function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, 'theme' | 'onToggleTheme'>) {
@@ -80,7 +73,7 @@ function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, 'theme' 
 }
 
 export function HomeScreen({
-  request, composerActive, displayName, avatarUrl, goals = [], start, animatedIcons = false, theme, onToggleTheme, onOpenWorkspace, recentSessions = [], recentTasks = [],
+  request, composerActive, displayName, avatarUrl, start, animatedIcons = false, theme, onToggleTheme, onOpenWorkspace,
 }: HomeScreenProps) {
   const [prompt, setPrompt] = useState('');
   const [templateId, setTemplateId] = useState<string>();
@@ -103,11 +96,6 @@ export function HomeScreen({
 
   function openPanel(panel: WorkspacePanel) {
     onOpenWorkspace({ kind: 'panel', panel });
-  }
-
-  function prefillPrompt(text: string) {
-    setPrompt(text);
-    promptInput.current?.focus();
   }
 
   function selectTemplate(id: string | undefined) {
@@ -141,7 +129,11 @@ export function HomeScreen({
             onOpenWorkspace({ kind: 'prompt', ...input, templateId });
             setTemplateId(undefined);
           }} />
-        <HomeShortcuts goals={goals} start={start} templateId={templateId} onSelectTemplate={selectTemplate} onPrefill={prefillPrompt} onOpenWorkspace={onOpenWorkspace} recentSessions={recentSessions} recentTasks={recentTasks} />
+        {start === 'slides' && (
+          <section className="home-templates" aria-label="Presentation templates">
+            <PresentationTemplates templateId={templateId} onSelect={selectTemplate} />
+          </section>
+        )}
       </div>
     </main>
   );
