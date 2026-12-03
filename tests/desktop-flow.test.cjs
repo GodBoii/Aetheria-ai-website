@@ -378,6 +378,8 @@ test('the home dock, voice waveform and composer edges follow desktop motion and
     const tasks = dock.getByRole('button', { name: 'Tasks' });
     assert.equal(await home.getAttribute('data-animated-icons'), 'true');
     await home.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    assert.equal(await home.getByRole('button', { name: 'Create slides' }).count(), 0);
+    assert.equal(await home.getByRole('region', { name: 'Aetheria features' }).count(), 0);
     await capture(page, 'home-desktop-default');
 
     const item = await tasks.boundingBox();
@@ -770,8 +772,8 @@ test('returning accounts send an attachment, review a plan and open saved chats 
     await conversation.getByRole('button', { name: 'Start new conversation' }).click();
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '');
-    await page.getByRole('button', { name: 'Past Chats', exact: true }).click();
-    await page.getByRole('button', { name: /Saved conversation/ }).click();
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
     await page.getByText('Saved answer', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Close Chats', exact: true }).click();
@@ -793,8 +795,8 @@ test('saved chats show selected tool previews and can continue from the reply pi
     const { page, errors, calls } = await fixture(t, { finished: true, historyStream: { reasoning: reasoning.promise, finish: finish.promise } });
     await page.goto(origin);
     await signIn(page);
-    await page.getByRole('button', { name: 'Past Chats', exact: true }).click();
-    await page.getByRole('button', { name: /Saved conversation/ }).click();
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
     const history = page.getByRole('dialog', { name: 'Conversation history' });
     const question = history.getByRole('region', { name: 'Your message' }).getByText('hello', { exact: true });
     await question.waitFor();
