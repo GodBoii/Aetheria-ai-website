@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { startCheckout } from '../onboarding/checkout';
-import { isRecord } from '../onboarding/model';
+import { isRecord, parsePlans } from '../onboarding/model';
 import { HomeIcon } from '../home/HomeIcon';
+
+import { PlansDialog } from './PlansDialog';
 
 type AsyncValue<T> = { kind: 'loading' } | { kind: 'ready'; data: T } | { kind: 'error'; message: string };
 const counts = new Intl.NumberFormat();
-const money = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const periodChoices = [7, 14, 30, 90];
 
 function payloadError(value: unknown, fallback: string) {
@@ -101,6 +102,7 @@ export function AccountOverview({ user, request, onSignOut, onPaymentActive }: P
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const managePlans = useRef<HTMLButtonElement>(null);
   const checkout = useRef<AbortController>(null);
 
   function refresh() { setRevision(previous => previous + 1); }
@@ -133,8 +135,8 @@ export function AccountOverview({ user, request, onSignOut, onPaymentActive }: P
       if (subscription) {
         setShowPlans(false);
         setMessage('Subscription updated.');
+        refresh();
       }
-      refresh();
     } catch (error) {
       if (!controller.signal.aborted) setMessage(payloadError(error, 'Could not complete checkout.'));
     } finally {
@@ -158,39 +160,13 @@ export function AccountOverview({ user, request, onSignOut, onPaymentActive }: P
 
   const summary = stats.kind === 'ready' ? stats.data : null;
   const lifetime = summary && isRecord(summary.lifetime_usage) ? summary.lifetime_usage : null;
-  const plans: unknown[] = Array.isArray(summary?.plans) ? summary.plans : [];
+  const plans = Array.isArray(summary?.plans) ? parsePlans(summary.plans) : [];
   const renewal = typeof summary?.current_period_end === 'string' ? new Date(summary.current_period_end) : null;
-
-  if (showPlans && summary) return (
-    <section>
-      <button type="button" className="account-button" onClick={() => setShowPlans(false)}>Back to Account</button>
-      <h3 className="account-heading">Manage Plans</h3>
-      <div className="account-plan-grid">
-        {plans.map(plan => {
-          if (!isRecord(plan) || typeof plan.name !== 'string' || !['free', 'pro', 'elite'].includes(String(plan.type))) return null;
-          const key = String(plan.type);
-          const active = key === summary.plan_type;
-          const isPaidChange = (summary.plan_type === 'pro' || summary.plan_type === 'elite')
-            && (summary.subscription_status === 'active' || summary.subscription_status === 'authenticated');
-          return (
-            <section key={key} className="account-settings-card">
-              <h4>{plan.name}</h4>
-              <p>₹{money.format(tokenCount(plan.price_inr))} / month</p>
-              <p>{displayValue(plan.token_limit_label)}</p>
-              <button type="button" className="account-primary" disabled={busy || active || key === 'free'
-                || (summary.can_create_subscription !== true && !isPaidChange)} onClick={() => {
-                if (key === 'pro' || key === 'elite') void choosePlan(key);
-              }}>{active ? 'Current Plan' : key === 'free' ? 'Included' : `Choose ${plan.name}`}</button>
-            </section>
-          );
-        })}
-      </div>
-      {message && <p className="account-error" role="status">{message}</p>}
-    </section>
-  );
 
   return (
     <section>
+      {showPlans && !busy && summary && <PlansDialog plans={plans} summary={summary} message={message}
+        onSelect={choosePlan} onClose={() => { setShowPlans(false); managePlans.current?.focus({ preventScroll: true }); }} />}
       <h3 className="account-heading">Account</h3>
       <div className="account-identity">
         {user.avatarUrl && !avatarFailed
@@ -223,10 +199,10 @@ export function AccountOverview({ user, request, onSignOut, onPaymentActive }: P
         {stats.kind === 'loading' && <p role="status">Loading account usage…</p>}
         {stats.kind === 'error' && <p className="account-error" role="alert">{stats.message}</p>}
       </div>
-      <div className="account-settings-card">
+      <div className="account-settings-card account-subscription">
         <div className="account-card-header">
-          <div><h4>Subscription</h4><p>Track your plan and upgrade when you need more headroom.</p></div>
-          <button type="button" className="account-button" disabled={!plans.length} onClick={() => setShowPlans(true)}>Manage Plans</button>
+          <div><h4>Subscription</h4><p>{summary ? [summary.plan_name, summary.limit_label].filter(Boolean).join(' · ') : 'Subscription details'}</p></div>
+          <button type="button" className="account-button" ref={managePlans} disabled={!plans.length} onClick={() => { setMessage(''); setShowPlans(true); }}>Manage Plans</button>
         </div>
         {summary && (
           <div className="account-plan-summary">
@@ -234,10 +210,13 @@ export function AccountOverview({ user, request, onSignOut, onPaymentActive }: P
             <span>{displayValue(summary.status_label)}</span>
             <dl className="account-stats">
               <div><dt>Limit</dt><dd>{displayValue(summary.limit_label)}</dd></div>
-              <div><dt>Remaining</dt><dd>{typeof summary.remaining_tokens === 'number' ? counts.format(summary.remaining_tokens) : '—'}</dd></div>
+              <div><dt>Remaining</dt><dd>{typeof summary.remaining_tokens === 'number' ? counts.format(summary.remaining_tokens) + ' tokens' : '—'}</dd></div>
               <div><dt>Reset / renewal</dt><dd>{renewal && Number.isFinite(renewal.getTime()) ? renewal.toLocaleString() : '—'}</dd></div>
             </dl>
             <progress aria-label="Plan usage" max={100} value={Math.min(100, tokenCount(summary.usage_percent))} />
+            {isRecord(summary.usage) && typeof summary.limit_tokens === 'number' && <small className="account-usage-caption">
+              {counts.format(tokenCount(summary.usage.total_tokens))} / {counts.format(summary.limit_tokens)} tokens used
+            </small>}
           </div>
         )}
       </div>
