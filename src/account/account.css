@@ -126,10 +126,10 @@
 .account-primary { background: var(--account-text); color: var(--account-content); font-weight: 550; }
 .account-window button:disabled { opacity: .55; cursor: default; }
 .account-error { color: var(--account-danger); }
-.account-goals { margin: 0; padding: 18px 0 21px; border: 0; border-top: 1px solid var(--account-border); }
-.account-goals > legend { float: left; width: 100%; padding: 6px 0 0; font-weight: 650; }
-.account-goals > p { clear: both; margin: 6px 0 8px; font-size: 13px; color: var(--account-muted); }
-.account-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
+.account-preferences { padding-block-start: 18px; border-block-start: 1px solid var(--account-border); }
+.account-goals { min-inline-size: 0; margin: 0; padding: 0 0 21px; border: 0; }
+.account-goals > legend { padding: 0; font-weight: 650; }
+.account-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin-block-start: 6px; }
 .account-choice-grid label, .account-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .account-choice-grid label { min-height: 44px; padding: 4px 8px; font-size: 13px; font-weight: 550; }
 .account-setting-row { padding: 16px 0; border-top: 1px solid var(--account-border); }
