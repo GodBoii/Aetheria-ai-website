@@ -35,6 +35,13 @@
   color-scheme: light;
 }
 .account-window::backdrop { background: #000c; }
+.account-window[open] { animation: account-window-enter 250ms cubic-bezier(.22, 1, .36, 1) backwards; }
+.account-window[open]::backdrop { animation: account-backdrop-enter 250ms ease-out backwards; }
+@keyframes account-window-enter {
+  from { opacity: 0; transform: scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes account-backdrop-enter { from { opacity: 0; } }
 .account-frame { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .account-window-header {
   display: flex;
@@ -89,6 +96,11 @@
   scroll-padding: 24px;
   scrollbar-width: thin;
   background: var(--account-content);
+}
+.account-content > * { animation: account-section-enter 150ms cubic-bezier(.4, 0, .2, 1) backwards; }
+@keyframes account-section-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 .account-heading { margin: 0 0 12px; font-size: 23px; font-weight: 650; letter-spacing: -.03em; }
 .account-intro { margin: 0 0 24px; color: var(--account-muted); }
@@ -228,5 +240,6 @@
   .account-window :is(.account-button, .account-primary, .account-icon) { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .account-window[open], .account-window[open]::backdrop, .account-content > * { animation: none; }
   .account-window *, .account-window *::before { transition-duration: 0s; }
 }
