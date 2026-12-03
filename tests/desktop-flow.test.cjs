@@ -6,8 +6,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const root = path.join(__dirname, '..');
-const browserServices = fs.readFileSync(path.join(__dirname, 'fixtures/browser-services.js'), 'utf8');
-const config = fs.readFileSync(path.join(root, 'js/runtime-config.js'), 'utf8');
+const config = fs.readFileSync(path.join(root, 'src/runtime-config.ts'), 'utf8');
 const supabaseOrigin = JSON.parse(config.match(/supabaseSettings = (\{[^\n]+\});/)[1]).url;
 const backendOrigin = JSON.parse(config.match(/backendUrl = ("[^"]+");/)[1]);
 const screenshots = path.join(os.tmpdir(), 'aetheria-desktop-flow');
@@ -48,11 +47,41 @@ after(async () => {
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce' } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion });
     t.after(() => context.close());
-    await context.addInitScript({ content: browserServices });
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
     const errors = [];
     const calls = [];
+    const tasks = [];
+    const backendHost = new URL(backendOrigin).host;
+    await context.routeWebSocket(url => url.host === backendHost && url.pathname === '/socket.io/', socket => {
+        socket.send('0{"sid":"fixture","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}');
+        const emit = (name, data) => socket.send('42' + JSON.stringify([name, data]));
+        socket.onMessage(message => {
+            if (typeof message !== 'string') return;
+            if (message.startsWith('40')) {
+                socket.send('40{"sid":"fixture-socket"}');
+                return;
+            }
+            if (!message.startsWith('42')) return;
+            const [event, data] = JSON.parse(message.slice(2));
+            const body = typeof data === 'string' ? JSON.parse(data) : data;
+            if (!body) return;
+            calls.push({ type: 'socket', event, body });
+            if (event === 'plan_request') {
+                emit('plan_response', { success: true, requestId: body.requestId, messageId: body.messageId, done: true, plan: 'Draft plan' });
+            }
+            if (event === 'send_message' && body.type !== 'terminate_session') {
+                if (body.message === 'Draw a diagram') {
+                    emit('response', { id: body.id, content: '```mermaid\ngraph TD\n A[Start] --> B[Finish]\n```', streaming: true });
+                    emit('response', { id: body.id, done: true });
+                    return;
+                }
+                emit('response', { id: body.id, content: 'Fixture ', streaming: true });
+                emit('response', { id: body.id, content: '**answer**.', streaming: true });
+                emit('response', { id: body.id, done: true });
+            }
+        });
+    });
     const setup = {
         preferences: { goals: [], start: 'chat', responseStyle: 'default' },
         terms: { version: '1.0.0', url: 'https://aetheriaai.online/terms', privacyUrl: 'https://aetheriaai.online/privacy-policy', acceptedAt: finished ? '2026-10-01T00:00:00Z' : null },
@@ -81,6 +110,14 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         }
         if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204 });
         if (url.pathname === '/auth/v1/user') return route.fulfill({ json: user });
+        if (url.pathname === '/rest/v1/tasks') {
+            if (request.method() === 'POST') {
+                const task = request.postDataJSON();
+                tasks.push(task);
+                calls.push({ type: 'create-task', body: task });
+            }
+            return route.fulfill({ json: tasks });
+        }
         if (url.pathname === '/rest/v1/profiles') return route.fulfill({ json: { id: user.id, full_name: 'Robin' } });
         return route.fulfill({ json: [] });
     });
@@ -111,6 +148,12 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         if (pathname === '/api/sessions') return route.fulfill({ json: sessionRows });
         if (pathname === '/api/sessions/page') return route.fulfill({ json: { sessions: sessionRows, next_cursor: null } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [{ run_id: 'saved-run', input: { input_content: 'Saved question' }, content: 'Saved answer' }] } });
+        if (pathname === '/api/deploy/projects') return route.fulfill({ json: { projects: [
+            { site_id: 'site-fixture', project_name: 'Demo project', hostname: 'demo.example.test', deployment_id: 'v1' },
+        ] } });
+        if (pathname === '/api/deploy/files') return route.fulfill({ json: { files: [{ path: 'index.html', size: 220 }] } });
+        if (pathname === '/api/deploy/file-content') return route.fulfill({ json: { content:
+            '<h1 id="heading">Project preview</h1><script>parent.__previewExecuted = true</script>', is_binary: false } });
         return route.fulfill({ json: { ok: true } });
     });
     return { page, calls, errors };
@@ -245,8 +288,8 @@ test('Google OAuth starts at the configured Supabase project with PKCE', async t
     assert.deepEqual(errors, []);
 });
 
-test('returning accounts open the home composer and send through the existing workspace', async t => {
-    const { page, errors } = await fixture(t, { width: 390, height: 844, finished: true });
+test('returning accounts send an attachment, review a plan and open saved chats in React', async t => {
+    const { page, calls, errors } = await fixture(t, { width: 390, height: 844, finished: true });
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
@@ -260,14 +303,20 @@ test('returning accounts open the home composer and send through the existing wo
     await page.getByRole('button', { name: 'Ultra Think', exact: true }).click();
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
 
-    const workspace = page.frameLocator('iframe[title="Aetheria workspace"]');
-    const frame = await page.locator('iframe[title="Aetheria workspace"]').elementHandle().then(element => element.contentFrame());
-    await frame.waitForFunction(() => window.__testSocket.emitted.some(event => event.name === 'send_message'));
-    const sent = await frame.evaluate(() => JSON.parse(window.__testSocket.emitted.find(event => event.name === 'send_message').payload));
+    const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
+    await conversation.getByText('Fixture answer.', { exact: true }).waitFor();
+    const sent = calls.find(call => call.event === 'send_message').body;
     assert.equal(sent.accessToken, token);
     assert.equal(sent.thinking_mode, 'ultra');
     assert.equal(sent.files[0].name, 'notes.txt');
-    await workspace.getByRole('link', { name: 'Home', exact: true }).filter({ visible: true }).click();
+    await conversation.getByRole('button', { name: 'Plan Mode' }).click();
+    await conversation.getByRole('textbox', { name: 'Message' }).fill('Plan a review');
+    await conversation.getByRole('button', { name: 'Send message', exact: true }).click();
+    await conversation.getByRole('textbox', { name: 'Edit plan' }).fill('Edited plan');
+    await conversation.getByRole('button', { name: 'Submit plan' }).click();
+    await conversation.getByText('Fixture answer.', { exact: true }).last().waitFor();
+    assert.equal(calls.filter(call => call.event === 'send_message').at(-1).body.message, 'Edited plan');
+    await conversation.getByRole('button', { name: 'Home', exact: true }).click();
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '');
     await page.getByRole('button', { name: 'Past Chats', exact: true }).click();
@@ -281,6 +330,7 @@ test('returning accounts open the home composer and send through the existing wo
     page.once('dialog', dialog => dialog.accept());
     await account.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await page.getByRole('main', { name: 'Aetheria conversation' }).count(), 0);
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
     assert.deepEqual(errors, []);
 });
@@ -314,5 +364,67 @@ test('Account opens over home and saves desktop personalization without loading 
     await account.waitFor({ state: 'hidden' });
     assert.equal(await profile.evaluate(button => button === document.activeElement), true);
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
+    assert.deepEqual(errors, []);
+});
+
+test('Tasks creates a scheduled task and returns to home', async t => {
+    const { page, calls, errors } = await fixture(t, { finished: true, width: 390, height: 680 });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('navigation', { name: 'Workspace shortcuts' }).getByRole('button', { name: 'Tasks', exact: true }).click();
+    const taskWindow = page.getByRole('dialog', { name: 'Tasks', exact: true });
+    await taskWindow.getByRole('button', { name: 'New task' }).click();
+    await page.getByLabel('Task Name', { exact: true }).fill('Review project notes');
+    await page.getByLabel('Repeat', { exact: true }).selectOption('daily');
+    await page.getByRole('button', { name: 'Create Task', exact: true }).click();
+    await taskWindow.getByRole('button', { name: 'Open Review project notes' }).waitFor();
+    const created = calls.find(call => call.type === 'create-task').body;
+    assert.equal(created.user_id, user.id);
+    assert.equal(created.metadata.repeat, 'daily');
+    assert.ok(created.metadata.next_run_at);
+    await taskWindow.getByRole('button', { name: 'Close tasks' }).click();
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('Coder design preview selects an element and keeps project binding in the React chat', async t => {
+    const { page, calls } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Coder Workspace', exact: true }).click();
+    await page.getByRole('button', { name: 'Open deployed project…' }).click();
+    await page.getByRole('button', { name: 'Demo project' }).click();
+    await page.getByRole('button', { name: 'index.html', exact: true }).click();
+    await page.getByRole('button', { name: 'Preview and edit design' }).click();
+    const preview = page.frameLocator('iframe[title="Sandboxed project preview"]');
+    const cspErrors = [];
+    page.on('console', message => { if (message.type() === 'error') cspErrors.push(message.text()); });
+    await preview.getByRole('heading', { name: 'Project preview', exact: true }).click();
+    await page.getByText('1 selected · Project preview').waitFor().catch(error => {
+        throw new Error(cspErrors.join('\n') || error.message);
+    });
+    assert.equal(await page.evaluate(() => window.__previewExecuted), undefined);
+    await page.getByLabel('Describe changes').fill('Use a smaller heading');
+    await page.getByRole('button', { name: 'Send to Coder' }).click();
+    await page.getByText('Fixture answer.', { exact: true }).waitFor();
+    const sent = calls.find(call => call.event === 'send_message').body;
+    assert.equal(sent.agent_mode, 'coder');
+    assert.equal(sent.workspace_context.site_id, 'site-fixture');
+    assert.match(sent.message, /#heading/);
+    assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
+});
+
+test('conversation diagrams render and PDF downloads through the React workspace', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Draw a diagram');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    const diagram = page.getByAltText('Generated diagram');
+    await diagram.waitFor();
+    await page.waitForFunction(() => document.querySelector('img[alt="Generated diagram"]').naturalWidth > 0);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export conversation PDF' }).click();
+    assert.match((await download).suggestedFilename(), /\.pdf$/);
     assert.deepEqual(errors, []);
 });
