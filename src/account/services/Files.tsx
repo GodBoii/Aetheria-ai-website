@@ -1,7 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ApiRequest } from '../../account-api';
 import { ServiceDialog, ServiceError, ServiceHeader, ServiceIcon } from './ServiceControls';
 import { dateText, errorText, list, object, optionalText, sizeText, useServiceData } from './service-data';
+
+function FileSearch({ query, onChange }: { query: string; onChange: (query: string) => void }) {
+  const [expanded, setExpanded] = useState(Boolean(query));
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (expanded) field.current?.focus(); }, [expanded]);
+  function collapse() {
+    onChange('');
+    setExpanded(false);
+    trigger.current?.focus();
+  }
+  return <div className="file-search-pill" data-expanded={expanded} onBlur={event => {
+    if (!query && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+  }}>
+    <svg width="0" height="0" aria-hidden="true"><defs><filter id={id}>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="blur" />
+      <feColorMatrix in="blur" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -10" />
+      <feComposite in="SourceGraphic" operator="atop" /></filter></defs></svg>
+    <span className="file-search-shapes" aria-hidden="true" style={{ filter: 'url(#' + id + ')' }}><i /><i /></span>
+    <button type="button" ref={trigger} aria-expanded={expanded} aria-label={expanded ? 'Close file search' : 'Search by file name'}
+      onClick={() => expanded ? collapse() : setExpanded(true)}><ServiceIcon name="search" />{!expanded && 'Search'}</button>
+    {expanded && <input ref={field} type="search" aria-label="Search by file name" placeholder="Search by file name" value={query}
+      onChange={event => onChange(event.target.value)} onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); collapse(); }
+      }} />}
+  </div>;
+}
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const fileTypes = { all: 'All files', document: 'Documents', image: 'Images', audio: 'Audio', video: 'Video' };
@@ -233,10 +261,7 @@ export function Files({ request }: { request: ApiRequest }) {
     <p className="service-meta" role="status">{state.kind === 'ready' && state.value.used
       ? `${state.value.used} of ${state.value.quota} used · 50 MB per file` : '500 MB per account · 50 MB per file'}</p>
     <div className="service-file-controls">
-      <label className="service-search">
-        <ServiceIcon name="search" />
-        <input type="search" placeholder="Search by file name" aria-label="Search by file name" value={query} onChange={event => setQuery(event.target.value)} />
-      </label>
+      <FileSearch query={query} onChange={setQuery} />
       <div className="service-actions">
         <input type="file" hidden multiple ref={fileInput} onChange={event => {
           const files = Array.from(event.currentTarget.files ?? []);
