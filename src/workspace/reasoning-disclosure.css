@@ -32,7 +32,24 @@
 
 .reasoning-disclosure summary:not([aria-disabled]):hover { background: color-mix(in srgb, currentColor 5%, transparent); }
 .reasoning-summary[aria-disabled] { cursor: default; }
-.reasoning-summary small { display: block; color: var(--reasoning-muted); font-size: 12px; }
+.reasoning-label { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 9px; }
+.reasoning-summary small { color: var(--reasoning-muted); font-size: 12px; }
+.reasoning-title { position: relative; }
+.reasoning-title[data-shimmer] { color: var(--reasoning-muted); }
+.reasoning-title[data-shimmer]::after {
+  content: attr(data-shimmer) / '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 40%, var(--reasoning-ink) 50%, transparent 60%) 100% 0 / 400% 100% no-repeat;
+  background-clip: text;
+  color: transparent;
+  animation: reasoning-shimmer 1.8s linear infinite;
+}
+@keyframes reasoning-shimmer { to { background-position: 0% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .reasoning-title[data-shimmer]::after { animation: none; }
+}
 
 .reasoning-chevron {
   inline-size: 7px;
