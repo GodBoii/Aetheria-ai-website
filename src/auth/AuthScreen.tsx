@@ -187,7 +187,7 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
         </div>
 
         <section className="auth-form-pane" ref={formPane} aria-labelledby="auth-dynamic-title">
-          <h1 id="auth-dynamic-title">{isLogin ? 'Sign in' : 'Sign up'}</h1>
+          <h1 id="auth-dynamic-title" key={mode}>{isLogin ? 'Sign in' : 'Sign up'}</h1>
           <p id="auth-signup-status" className="auth-status" role="status">
             {feedback.kind === 'verification' ? 'Check your email to verify your account.' : ''}
           </p>
