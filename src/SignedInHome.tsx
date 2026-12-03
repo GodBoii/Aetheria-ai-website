@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { HomeScreen, type HomeRequest } from './home/HomeScreen';
 import type { OnboardingPreferences } from './onboarding/model';
-import { signOut, supabase } from './auth/session';
+import { signOut } from './auth/session';
 import type { ApiRequest } from './account-api';
 import { getBrowserDeviceSettings, saveBrowserDeviceSettings, type DeviceSettings } from './onboarding/deviceSettings';
 import type { DeploymentProject } from './account/services/AccountServices';
@@ -26,14 +26,8 @@ interface Props {
   onPreferencesSaved: (preferences: OnboardingPreferences) => void;
 }
 
-interface RecentItem {
-  id: string;
-  title: string;
-  meta: string;
-}
-
 type Theme = 'light' | 'dark';
-type Overlay = { kind: 'account' } | { kind: 'history'; sessionId?: string } | { kind: 'tasks'; taskId?: string }
+type Overlay = { kind: 'account' } | { kind: 'history' } | { kind: 'tasks' }
   | { kind: 'coder'; project?: DeploymentProject; conversationId?: string } | { kind: 'design'; source: CoderAdvancedAction };
 type Conversation = {
   key: string;
@@ -52,25 +46,6 @@ function readTheme(): Theme {
   return localStorage.getItem(themeKey) === 'light' ? 'light' : 'dark';
 }
 
-function recentItems(payload: unknown, kind: 'session' | 'task'): RecentItem[] {
-  if (!Array.isArray(payload)) return [];
-  const idKey = kind === 'session' ? 'session_id' : 'id';
-  const titleKey = kind === 'session' ? 'session_title' : 'text';
-  return payload.flatMap((item: unknown) => {
-    if (!item || typeof item !== 'object') return [];
-    const id: unknown = Reflect.get(item, idKey);
-    const title: unknown = Reflect.get(item, titleKey);
-    const created: unknown = Reflect.get(item, 'created_at');
-    if (typeof id !== 'string' && typeof id !== 'number') return [];
-    const date = new Date(typeof created === 'number' ? created * 1000 : typeof created === 'string' ? created : NaN);
-    return [{
-      id: String(id),
-      title: typeof title === 'string' && title.trim() ? title.trim() : kind === 'session' ? 'Untitled conversation' : 'Untitled task',
-      meta: Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined, { dateStyle: 'medium' }) : '',
-    }];
-  });
-}
-
 export function SignedInHome({ user, name, preferences, request, onPreferencesSaved }: Props) {
   const [device, setDevice] = useState(getBrowserDeviceSettings);
   const followSystem = device.followSystemTheme;
@@ -79,11 +54,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [visibleChat, setVisibleChat] = useState<string | null>(null);
   const conversationVisible = visibleChat !== null;
-  const [recentSessions, setRecentSessions] = useState<RecentItem[]>([]);
-  const [recentTasks, setRecentTasks] = useState<RecentItem[]>([]);
   const [overlay, setOverlay] = useState<Overlay | null>(startsInTasks ? { kind: 'tasks' } : null);
-  const [historyRevision, setHistoryRevision] = useState(0);
-  const [tasksRevision, setTasksRevision] = useState(0);
   const [tools, setTools] = useState<ToolValues>({});
   const homeFocus = useRef<HTMLElement | null>(null);
   const overlayFocus = useRef<HTMLElement | null>(null);
@@ -119,22 +90,6 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       window.removeEventListener('storage', onStoredTheme);
     };
   }, [followSystem]);
-
-  useEffect(() => {
-    if (conversationVisible) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void request('/api/sessions?limit=6&offset=0', { signal }).then(
-      result => { if (!signal.aborted) setRecentSessions(recentItems(result, 'session')); },
-      () => { /* History remains available through the workspace. */ },
-    );
-    void supabase.from('tasks').select('id,text,created_at').eq('user_id', user.id)
-      .order('created_at', { ascending: false }).limit(6).abortSignal(signal).then(
-        ({ data }) => { if (!signal.aborted && data) setRecentTasks(recentItems(data, 'task')); },
-        () => { /* The Tasks panel handles its own loading errors. */ },
-      );
-    return () => controller.abort();
-  }, [request, user.id, conversationVisible, historyRevision, tasksRevision]);
 
   function openConversation(next: Partial<Omit<Conversation, 'key' | 'selected'>> = {}, selection: readonly SelectedChat[] = []) {
     if (!conversationVisible) homeFocus.current = overlayFocus.current;
@@ -173,9 +128,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   function openWorkspace(request: HomeRequest) {
     const source = document.activeElement;
     overlayFocus.current = source instanceof HTMLElement ? source : null;
-    if (request.kind === 'session') setOverlay({ kind: 'history', sessionId: request.id });
-    else if (request.kind === 'task') setOverlay({ kind: 'tasks', taskId: request.id });
-    else if (request.kind === 'prompt') openConversation({ prompt: request });
+    if (request.kind === 'prompt') openConversation({ prompt: request });
     else if (request.kind === 'panel' && request.panel === 'history') setOverlay({ kind: 'history' });
     else if (request.kind === 'panel' && request.panel === 'profile') setOverlay({ kind: 'account' });
     else if (request.kind === 'panel' && request.panel === 'tasks') setOverlay({ kind: 'tasks' });
@@ -209,14 +162,11 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           composerActive={!conversationVisible && overlay === null}
           displayName={name}
           avatarUrl={avatarUrl}
-          goals={preferences.goals}
           start={preferences.start}
           animatedIcons={device.animatedIcons}
           theme={theme}
           onToggleTheme={() => chooseTheme(theme === 'dark' ? 'light' : 'dark')}
           onOpenWorkspace={openWorkspace}
-          recentSessions={recentSessions}
-          recentTasks={recentTasks}
         />
       </div>
       {conversations.map(conversation => (
@@ -244,8 +194,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
               onSettingsChanged={updateDevice} onThemeChanged={chooseTheme} onSignOut={signOut} onClose={closeOverlay}
               onStartCoding={project => setOverlay({ kind: 'coder', project })} />
           ) : overlay.kind === 'tasks' ? (
-            <TasksWindow theme={theme} userId={user.id} initialTaskId={overlay.taskId} onClose={closeOverlay}
-              onTasksChanged={() => setTasksRevision(value => value + 1)} />
+            <TasksWindow theme={theme} userId={user.id} onClose={closeOverlay} />
           ) : overlay.kind === 'coder' ? (
             <CoderWindow request={request} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
               conversationId={overlay.conversationId} onOpenChat={startCoding}
@@ -255,14 +204,13 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
               onClose={() => setOverlay({ kind: 'coder', conversationId: overlay.source.conversationId, project: overlay.source.project })}
               onSubmit={prompt => startCoding({ project: overlay.source.project, conversationId: overlay.source.conversationId, prompt })} />
           ) : (
-            <HistoryWindow request={request} theme={theme} initialSessionId={overlay.sessionId} onClose={closeOverlay}
+            <HistoryWindow request={request} theme={theme} onClose={closeOverlay}
               onUseContext={sessions => {
                 if (visibleChat) {
                   selectChats(visibleChat, sessions);
                   closeOverlay();
                 } else openConversation({}, sessions);
-              }}
-              onHistoryChanged={() => setHistoryRevision(value => value + 1)} />
+              }} />
           )}
         </Suspense>
       )}
