@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
 import type { ApiRequest } from '../account-api';
+import { makeRefractionMap } from '../refraction-map';
 import { historyDate, historyError, parseHistoryPage, type HistoryPage, type HistorySession } from './history-data';
 import { HistoryReader } from './HistoryReader';
 import './history.css';
@@ -21,6 +22,15 @@ type PageState =
 type EditAction = { kind: 'rename' | 'delete'; id: string; title: string };
 const firstPage = { kind: 'loading', page: null } satisfies PageState;
 const limit = 20;
+
+function GlassFilter({ id, map, scale }: { id: string; map: string; scale: number }) {
+  return (
+    <filter id={id} x="0" y="0" width="100%" height="100%" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
+      <feImage href={map} x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="rim" />
+      <feDisplacementMap in="SourceGraphic" in2="rim" scale={scale} xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+  );
+}
 
 function HistoryIcon({ name }: { name: 'search' | 'attachment' | 'tips' }) {
   return (
@@ -182,6 +192,20 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onHistory
   const searchBox = useRef<HTMLInputElement>(null);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const searchFilter = `history-search-${useId()}`;
+  const glassFilter = `history-glass-${useId()}`;
+  const [glassMaps, setGlassMaps] = useState<{ control?: string; pill?: string }>();
+  const isReader = Boolean(reader);
+  const glassStyle: CSSProperties & Record<`--history-${string}-lens`, string | undefined> = {
+    '--history-control-lens': glassMaps?.control && `url(#${glassFilter}-control)`,
+    '--history-pill-lens': glassMaps?.pill && `url(#${glassFilter}-pill)`,
+  };
+
+  useEffect(() => {
+    if (isReader && !glassMaps) setGlassMaps({
+      control: makeRefractionMap(44, 44, 22, 8),
+      pill: makeRefractionMap(288, 54, 27, 11),
+    });
+  }, [isReader, glassMaps]);
   const activeRequest = useRef<AbortController>(null);
   const lastReader = useRef<string | null>(initialSessionId ?? null);
   const page = pageState.page;
@@ -294,6 +318,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onHistory
 
   return (
     <dialog ref={dialog} className="history-window" data-theme={theme} data-view={reader ? 'reader' : 'list'}
+      style={glassStyle}
       aria-label={reader ? 'Conversation history' : 'Chats'} onClick={close}
       onCancel={event => {
         event.preventDefault();
@@ -301,12 +326,18 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onHistory
         if (reader) setReader(null);
         else onClose();
       }}>
-      {reader ? (
+      {reader ? <>
+        <svg className="history-glass-filters" aria-hidden="true" width="0" height="0">
+          <defs>
+            {glassMaps?.control && <GlassFilter id={`${glassFilter}-control`} map={glassMaps.control} scale={0.24} />}
+            {glassMaps?.pill && <GlassFilter id={`${glassFilter}-pill`} map={glassMaps.pill} scale={0.11} />}
+          </defs>
+        </svg>
         <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
           onBack={() => setReader(null)}
           onRename={(id, title) => setEdit({ kind: 'rename', id, title })}
           onDelete={(id, title) => setEdit({ kind: 'delete', id, title })} />
-      ) : (
+      </> : (
         <>
           <header className="history-list-header">
             <div>
