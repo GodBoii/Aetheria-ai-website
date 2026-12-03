@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { startAuthParticles } from '../auth/authParticles'
 import { startCheckout } from './checkout'
-import { deviceDefaults, deviceOptions, extraDeviceOptions, getBrowserDeviceSettings, saveBrowserDeviceSettings, unavailableReason } from './deviceSettings'
+import { deviceDefaults, deviceOptions, getBrowserDeviceSettings, saveBrowserDeviceSettings, unavailableReason } from './deviceSettings'
 import type { DeviceSettings } from './deviceSettings'
 import { defaultPreferences, goals, isRecord, parseSetup, parseSubscription, responseStyles, workspaces } from './model'
 import type { OnboardingPreferences, OnboardingRequest, OnboardingSetup, Subscription } from './model'
@@ -16,7 +16,7 @@ const stepDetails = {
   goals: { label: 'Goals', title: 'What brings you to Aetheria?', description: 'Choose what you want to work on. We’ll put related shortcuts first on your home screen.' },
   start: { label: 'Workspace', title: 'Where should we start?', description: 'Choose which part of Aetheria should open when you launch the app.' },
   responseStyle: { label: 'Response style', title: 'How should Aetheria respond?', description: 'Set a default for new replies. You can change this any time in your account settings.' },
-  device: { label: 'Desktop settings', title: 'Set up this device', description: 'Choose how Aetheria runs on this device. You can change these settings later in Account.' },
+  device: { label: 'Browser settings', title: 'Set up this browser', description: 'Choose how Aetheria looks and notifies you. You can change these settings later in Account.' },
   terms: { label: 'Terms', title: 'Review the terms', description: 'Please review the Terms of Service before you enter your workspace.' },
   plan: { label: 'Plan', title: 'Choose your plan', description: 'Start on Core for free, or choose a paid plan for a higher usage allowance.' },
 }
@@ -76,38 +76,29 @@ function DeviceOptions({ settings, disabled, onChange, onRecommended }: {
 }) {
   const id = useId()
 
-  function renderOptions(options: typeof deviceOptions) {
-    return options.map(option => {
-      const reason = unavailableReason(option)
-      const hintId = `${id}-${option.key}-hint`
-      return (
-        <label key={option.key} className="setup-device-option" title={reason}>
-          <span><strong>{option.label}</strong><small id={hintId}>{option.hint}{reason && <span className="setup-visually-hidden"> {reason}</span>}</small></span>
-          <input
-            type="checkbox" role="switch" aria-label={option.label} aria-describedby={hintId}
-            name={option.key} checked={!reason && settings[option.key]} disabled={disabled || Boolean(reason)}
-            onChange={event => onChange(option.key, event.target.checked)}
-          />
-          <span className="setup-device-switch" aria-hidden="true" />
-        </label>
-      )
-    })
-  }
-
   return (
     <>
       <div className="setup-device-preset">
         <span className="setup-device-visual" aria-hidden="true"><i /><i /><i /></span>
-        <span><strong>Recommended settings</strong><small>Alerts and update checks on. Startup and background operation off.</small></span>
+        <span><strong>Recommended settings</strong><small>Show updates and allow task completion alerts with browser permission.</small></span>
         <button type="button" className="setup-quiet" disabled={disabled} onClick={onRecommended}>Use recommended</button>
       </div>
-      <div className="setup-device-list">{renderOptions(deviceOptions)}</div>
-      <button type="button" className="setup-quiet setup-device-more" popoverTarget={`${id}-extra`} disabled={disabled}>
-        <span className="setup-device-chevron" aria-hidden="true" />More desktop settings
-      </button>
-      <div className="setup-device-popover" id={`${id}-extra`} popover="auto" role="group" aria-label="More desktop settings">
-        <div className="setup-device-list">{renderOptions(extraDeviceOptions)}</div>
-      </div>
+      <div className="setup-device-list">{deviceOptions.map(option => {
+        const reason = unavailableReason(option)
+        const hintId = `${id}-${option.key}-hint`
+        const permitted = option.key !== 'nativeNotifications' || ('Notification' in window && Notification.permission === 'granted')
+        return (
+          <label key={option.key} className="setup-device-option" title={reason}>
+            <span><strong>{option.label}</strong><small id={hintId}>{reason ?? option.hint}</small></span>
+            <input
+              type="checkbox" role="switch" aria-label={option.label} aria-describedby={hintId}
+              name={option.key} checked={!reason && permitted && settings[option.key]} disabled={disabled || Boolean(reason)}
+              onChange={event => onChange(option.key, event.target.checked)}
+            />
+            <span className="setup-device-switch" aria-hidden="true" />
+          </label>
+        )
+      })}</div>
     </>
   )
 }
@@ -283,8 +274,8 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
     setDeviceSettings(current => ({ ...current, [key]: checked }))
     if (key === 'nativeNotifications' && checked && Notification.permission === 'default') {
       void Notification.requestPermission().then(permission => {
-        if (permission === 'denied') setDeviceSettings(current => ({ ...current, nativeNotifications: false }))
-      }).catch(() => setError('Could not enable desktop notifications. Check your browser settings.'))
+        setDeviceSettings(current => ({ ...current, nativeNotifications: permission === 'granted' }))
+      }).catch(() => setError('Could not enable browser notifications. Check your browser settings.'))
     }
   }
 
