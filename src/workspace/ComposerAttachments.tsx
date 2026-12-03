@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } fr
 import { HomeIcon } from '../home/HomeIcon';
 import { attachmentIcons } from '../home/solid-icons';
 import { attachmentInfo, fileKey } from './attachment-files';
+import { OutputPreview, previewLanguage, type PreviewKind } from './OutputPreview';
 import './composer-attachments.css';
 
 const PdfAttachmentPreview = lazy(() => import('./PdfAttachmentPreview').catch(() => ({
@@ -51,7 +52,7 @@ function AttachmentCard({ file, onPreview, onRemove }: { file: File; onPreview: 
   );
 }
 
-function TextPreview({ file }: { file: File }) {
+function TextPreview({ file, preview }: { file: File; preview?: PreviewKind }) {
   const [result, setResult] = useState<{ text: string } | { error: string }>();
   useEffect(() => {
     let active = true;
@@ -65,16 +66,20 @@ function TextPreview({ file }: { file: File }) {
   if ('error' in result) return <p role="alert">{result.error}</p>;
   return (
     <>
-      {result.text ? <pre>{result.text}</pre> : <p>This file is empty.</p>}
+      {result.text ? preview && file.size <= maxTextPreview
+        ? <OutputPreview kind={preview} source={result.text} title={file.name} />
+        : <pre>{result.text}</pre>
+        : <p>This file is empty.</p>}
       {file.size > maxTextPreview && <p>Showing the first 256 KB.</p>}
     </>
   );
 }
 
-function PreviewBody({ file, url }: { file: File; url?: string }) {
+function PreviewBody({ file, url, sourcePreview }: { file: File; url?: string; sourcePreview?: boolean }) {
   const [failed, setFailed] = useState(false);
   const { kind } = attachmentInfo(file);
-  if (kind === 'text') return <TextPreview file={file} />;
+  const preview = sourcePreview ? previewLanguage(file.name.split('.').at(-1)?.toLowerCase() ?? '') : undefined;
+  if (kind === 'text' || preview) return <TextPreview file={file} preview={preview} />;
   if (kind === 'pdf') return <Suspense fallback={<p role="status">Opening PDF…</p>}><PdfAttachmentPreview file={file} /></Suspense>;
   if (kind === 'binary') return <p>Download this file to open it.</p>;
   if (failed) return <p role="alert">This browser couldn’t display the file. You can download it below.</p>;
@@ -84,7 +89,7 @@ function PreviewBody({ file, url }: { file: File; url?: string }) {
   return <video src={url} controls playsInline onError={() => setFailed(true)} />;
 }
 
-export function AttachmentPreview({ file, theme, onClose }: { file: File; theme: 'dark' | 'light'; onClose: () => void }) {
+export function AttachmentPreview({ file, theme, onClose, sourcePreview }: { file: File; theme: 'dark' | 'light'; onClose: () => void; sourcePreview?: boolean }) {
   const title = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const url = useFileUrl(file);
@@ -112,7 +117,7 @@ export function AttachmentPreview({ file, theme, onClose }: { file: File; theme:
           <div><h2 id={title}>{file.name}</h2><p>{size} · {info.type}</p></div>
           <button type="button" aria-label="Close attachment preview" onClick={onClose} autoFocus><HomeIcon name="close" /></button>
         </header>
-        <div className="attachment-preview-content"><PreviewBody file={file} url={url} /></div>
+        <div className="attachment-preview-content"><PreviewBody file={file} url={url} sourcePreview={sourcePreview} /></div>
         {url && <footer><a href={url} download={file.name}>Download</a></footer>}
       </div>
     </dialog>
