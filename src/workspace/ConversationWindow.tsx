@@ -4,8 +4,8 @@ import { parseHistoryFiles, type HistoryFile } from '../history/history-data';
 import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
+import { ComposerAttachments } from './ComposerAttachments';
 import { useConversation, type AgentQuestions, type SelectedChat, type TurnRequest } from './useConversation';
-import { useDictation } from './useDictation';
 import { MessageMarkdown } from './MessageMarkdown';
 import { PresentationCard } from './PresentationCard';
 import type { ToolSettings } from './tool-config';
@@ -18,12 +18,12 @@ interface Props {
   animatedIcons: boolean;
   avatarUrl: string | null;
   visible: boolean;
+  composerActive: boolean;
   id: string;
   restore?: boolean;
   coder?: boolean;
   project?: DeploymentProject;
   initialPrompt?: TurnRequest;
-  initialVoice?: 'dictation' | 'smart';
   initialFiles?: File[];
   tools: ToolSettings;
   selected: readonly SelectedChat[];
@@ -127,10 +127,11 @@ function QuestionForm({ value, onSubmit, onStop }: {
 }
 
 export function ConversationWindow({
-  request, theme, animatedIcons, avatarUrl, visible, id, restore = false, coder = false, project, initialPrompt, initialVoice, initialFiles,
+  request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, coder = false, project, initialPrompt, initialFiles,
   tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenTools, onOpenCoder, onHome,
 }: Props) {
   const [draft, setDraft] = useState('');
+  const [failedFiles, setFailedFiles] = useState<File[]>();
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
@@ -139,29 +140,14 @@ export function ConversationWindow({
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const sent = useRef<TurnRequest>(null);
-  const beganVoice = useRef(false);
   const run = useConversation({ request, conversationId: id, restore, coder, project, context: selected, tools, visible });
-  const voice = useDictation({
-    request,
-    onText: value => setDraft(text => text ? `${text.trimEnd()} ${value}` : value),
-    onError: setLocalError,
-  });
-
-  useEffect(() => {
-    if (!visible || !initialVoice || beganVoice.current) return;
-    beganVoice.current = true;
-    void voice.toggle(initialVoice);
-  }, [initialVoice, visible]);
-
-  useEffect(() => {
-    if (!visible && voice.status) voice.discard();
-  }, [visible, voice.status]);
 
   useEffect(() => {
     if (!visible || run.connection !== 'connected' || run.state !== 'ready' || !initialPrompt || sent.current === initialPrompt) return;
     sent.current = initialPrompt;
     void run.send(initialPrompt).catch(error => {
-      setDraft(initialPrompt.prompt);
+      setDraft(current => current || initialPrompt.prompt);
+      if (initialPrompt.files.length) setFailedFiles(initialPrompt.files);
       setLocalError(error instanceof Error ? error.message : 'Could not send your message.');
     });
   }, [initialPrompt, run.connection, run.state, visible]);
@@ -171,7 +157,6 @@ export function ConversationWindow({
   }, [run.turns, run.plan, run.questions, visible]);
 
   function goHome() {
-    voice.discard();
     setShowContent(false);
     setSelectedImage(undefined);
     onHome();
@@ -216,9 +201,9 @@ export function ConversationWindow({
           {run.readStatus === 'error' && <button type="button" onClick={run.retryRead}>Retry loading conversation</button>}
           {run.turns.map(turn => (
             <section className="conversation-turn" key={turn.id}>
-              {(turn.prompt || turn.fileNames.length > 0) && <div className="conversation-user-message">
+              {(turn.prompt || turn.files.length > 0) && <div className="conversation-user-message">
                 {turn.prompt && <p>{turn.prompt}</p>}
-                {turn.fileNames.length > 0 && <ul>{turn.fileNames.map((name, index) => <li key={`${index}-${name}`}>{name}</li>)}</ul>}
+                <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
               <div className="conversation-response">
                 {turn.activity && <details><summary>Agent activity</summary><pre>{turn.activity}</pre></details>}
@@ -266,14 +251,13 @@ export function ConversationWindow({
       <footer className="conversation-composer-slot">
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Chat disconnected. Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        <ChatComposer theme={theme} draft={draft} onDraftChange={setDraft} stage={run.state}
+        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage} theme={theme} draft={draft} onDraftChange={setDraft} stage={run.state}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
-          initialFiles={initialFiles}
+          initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async input => { setLocalError(''); await run.send(input); }}
           onStop={() => void run.stop()} onNewChat={goHome} onOpenHistory={onOpenHistory}
-          onOpenTools={onOpenTools} onOpenContent={() => setShowContent(true)}
-          onVoice={mode => { setLocalError(''); void voice.toggle(mode); }} voiceStatus={voice.status} />
+          onOpenTools={onOpenTools} onOpenContent={() => setShowContent(true)} />
       </footer>
       {showContent && <Attachments request={request} id={run.conversationId} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
