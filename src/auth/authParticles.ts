@@ -7,7 +7,7 @@ const TAU = 2 * Math.PI;
 const FRAME_INTERVAL = 1000 / 30;
 const clampUnit = (value: number) => Math.min(1, Math.max(0, value));
 
-function sampleScene(mask: CanvasRenderingContext2D, space: boolean) {
+function sampleScene(mask: CanvasRenderingContext2D, { space, compactScene }: { space: boolean; compactScene: boolean }) {
   let seed = 876512;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -35,10 +35,10 @@ function sampleScene(mask: CanvasRenderingContext2D, space: boolean) {
   }
 
   const randomColor = () => Math.floor(random() * PALETTE.length);
-  const particles = Array.from({ length: 4600 }, () => ({
+  const particles = Array.from({ length: compactScene ? 430 : 4600 }, () => ({
     ...starPoint(), phase: random() * TAU, size: random(), color: randomColor(),
   }));
-  const stars = Array.from({ length: space ? 1120 : 850 }, () => {
+  const stars = Array.from({ length: compactScene ? 540 : space ? 1120 : 850 }, () => {
     const x = random();
     const y = random();
     const depth = random();
@@ -72,6 +72,7 @@ interface ParticleOptions {
   artwork: HTMLElement;
   toggle: HTMLButtonElement;
   space?: boolean;
+  compactScene?: boolean;
   focusFallback?: () => void;
 }
 
@@ -85,13 +86,13 @@ interface SceneBounds {
 }
 
 export function startAuthParticles({
-  layout, canvas, artwork, toggle, space = false, focusFallback,
+  layout, canvas, artwork, toggle, space = false, compactScene = false, focusFallback,
 }: ParticleOptions): (() => void) | undefined {
   const context = canvas.getContext('2d');
   const mask = document.createElement('canvas').getContext('2d');
   if (!context || !mask || typeof Path2D === 'undefined') return;
 
-  const { particles, stars } = sampleScene(mask, space);
+  const { particles, stars } = sampleScene(mask, { space, compactScene });
   const palette = space ? SPACE_PALETTE : PALETTE;
   const dots = palette.map((color) => makeSprite(color, false));
   const sparks = palette.map((color) => makeSprite(color, true));
@@ -100,7 +101,8 @@ export function startAuthParticles({
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const compact = window.matchMedia('(max-width: 720px)');
   const starSpeed = space ? 0.18 : 1;
-  const backdropOpacity = space ? 0.76 : 1;
+  const backdropOpacity = compactScene ? 0.66 : space ? 0.76 : 1;
+  const compactMarkSize = compactScene ? 0.73 : 0.58;
   const listeners = new AbortController();
   const listenerOptions = { signal: listeners.signal };
   let paused = false;
@@ -121,7 +123,7 @@ export function startAuthParticles({
     const rollSin = Math.sin(roll);
 
     context.clearRect(0, 0, width, height);
-    const starCount = small ? 380 : stars.length;
+    const starCount = compactScene ? (compact.matches ? 220 : stars.length) : small ? 380 : stars.length;
     for (let index = 0; index < starCount; index++) {
       const star = stars[index];
       if (!star) break;
@@ -138,7 +140,7 @@ export function startAuthParticles({
       context.drawImage(sprite, x - size / 2, y - size / 2, size, size);
     }
 
-    const particleCount = small ? (space ? 850 : 1700) : particles.length;
+    const particleCount = small && !compactScene ? (space ? 850 : 1700) : particles.length;
     for (let index = 0; index < particleCount; index++) {
       const point = particles[index];
       if (!point) break;
@@ -153,7 +155,7 @@ export function startAuthParticles({
       const hue = band > 0.69 ? 4 : band < -0.35 ? (point.color % 2 === 0 ? 0 : 5) : point.color;
       const bright = point.size > 0.96 && light > 0.47;
       const size = ((small ? 1.45 : 1.8) + point.size ** 2 * 2.7 + (bright ? 2.1 : 0))
-        * perspective * (space && small ? 0.58 : 1);
+        * perspective * (space && small ? compactMarkSize : 1);
       const sprite = (bright ? markSparks : markDots)[hue];
       if (!sprite) continue;
       context.globalAlpha = 0.36 + light * 0.63;
@@ -169,7 +171,11 @@ export function startAuthParticles({
     const bounds = canvas.getBoundingClientRect();
     const mark = artwork.getBoundingClientRect();
     const { width, height } = bounds;
-    if (!width || !height) return;
+    if (!width || !height) {
+      scene = undefined;
+      syncMotion();
+      return;
+    }
 
     const small = compact.matches || (space && mark.width <= 80);
     const density = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 1.75);
@@ -180,6 +186,7 @@ export function startAuthParticles({
       canvas.height = pixelHeight;
     }
     context.setTransform(density, 0, 0, density, 0, 0);
+    const firstPaint = !scene;
     scene = {
       width,
       height,
@@ -189,6 +196,7 @@ export function startAuthParticles({
       scale: Math.min(mark.width * (space ? 0.46 : 0.38), mark.height * 0.43, 220),
     };
     draw();
+    if (firstPaint) syncMotion();
   }
 
   function animate(now: number) {
@@ -206,7 +214,7 @@ export function startAuthParticles({
     const hideToggle = reducedMotion.matches || contextLost;
     if (hideToggle && document.activeElement === toggle) focusFallback?.();
     toggle.hidden = hideToggle;
-    if (!paused && !hideToggle && !document.hidden) frame = requestAnimationFrame(animate);
+    if (scene && !paused && !hideToggle && !document.hidden) frame = requestAnimationFrame(animate);
   }
 
   toggle.addEventListener('click', () => {
@@ -233,7 +241,6 @@ export function startAuthParticles({
   observer.observe(layout);
   observer.observe(artwork);
   resize();
-  syncMotion();
 
   return () => {
     cancelAnimationFrame(frame);
