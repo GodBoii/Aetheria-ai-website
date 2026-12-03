@@ -41,13 +41,13 @@ function ProcessingBeam({ theme, paused }: { theme: Theme; paused: boolean }) {
   }} />;
 }
 
-export function SmartVoiceBeam({ status, theme }: { status: VoiceStatus; theme: Theme }) {
-  const paused = useMotionPaused();
+export function ComposerVoiceBeam({ status, theme, paused }: { status: VoiceStatus; theme: Theme; paused: boolean }) {
   return (
-    <div className="composer-smart-beam" aria-hidden="true">
+    <div className="composer-voice-beam" aria-hidden="true">
       <Suspense>
-        {status.mode === 'smart' && status.phase === 'listening'
-          ? <VoiceBeam stream={status.stream} theme={theme} paused={paused} borderRadius={16} style={{ height: '100%' }} children={null} />
+        {status.phase === 'listening'
+          ? <VoiceBeam stream={status.stream} level={status.mode === 'dictation' && status.speaking ? .65 : 0}
+              colorVariant="colorful" theme={theme} paused={paused} borderRadius={16} style={{ height: '100%' }} children={null} />
           : <ProcessingBeam theme={theme} paused={paused} />}
       </Suspense>
     </div>
