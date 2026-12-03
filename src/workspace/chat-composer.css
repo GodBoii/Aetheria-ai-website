@@ -1,6 +1,6 @@
 .chat-composer {
   --home-text: #f0f0f0;
-  --home-composer: #0e0e0e;
+  --home-composer: #000;
   --home-secondary: #ffffff0d;
   --home-hover: #ffffff1a;
   --home-icon: #8d8d8d;
@@ -38,11 +38,15 @@
 .chat-composer[data-surface='conversation'] textarea { max-height: min(200px, 28dvh); }
 .chat-composer button { cursor: pointer; }
 .chat-composer button:disabled { opacity: .64; cursor: wait; transform: none; }
-.chat-composer :is(button, textarea):focus-visible {
+.chat-composer button:focus-visible {
   outline: 2px solid var(--home-focus);
   outline-offset: 2px;
 }
-.chat-composer textarea:focus-visible { outline-offset: -4px; }
+.chat-composer textarea:focus::placeholder { color: var(--home-text); }
+
+@media (forced-colors: active) {
+  .chat-composer textarea:focus-visible { outline: 2px solid Highlight; outline-offset: -4px; }
+}
 
 .chat-composer[data-theme="light"] {
   border-color: #2d3748;
