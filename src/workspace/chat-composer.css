@@ -104,3 +104,20 @@
   .chat-composer .home-toolbar-group button,
   .chat-composer .home-memory-switch::before { animation: none; transition: none; }
 }
+
+.composer-drop-overlay { pointer-events: none; position: absolute; z-index: 8; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--home-text); background: color-mix(in srgb,var(--home-card) 90%,transparent); backdrop-filter: blur(8px); border: 2px dashed var(--home-muted); border-radius: inherit; }
+.home-composer .home-composer-tools, .shuffle-submenu { border: 1px solid var(--home-line); background: color-mix(in srgb,var(--home-card) 94%,transparent); color: var(--home-text); backdrop-filter: blur(16px); }
+.home-composer .home-composer-tools button { color: var(--home-text); }
+.home-composer .home-composer-tools button:hover { background: var(--home-hover); }
+.shuffle-submenu { position: absolute; left: calc(100% + 4px); bottom: 8px; width: 240px; max-height: min(345px,39dvh); overflow-y: auto; overscroll-behavior: contain; border-radius: 14px; padding: 10px; box-shadow: 0 12px 36px #0004; }
+.shuffle-submenu h3 { margin: 2px 8px 6px; border-bottom: 1px solid var(--home-line); padding: 4px 0 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--home-muted); }
+.shuffle-submenu :is(img,svg) { width: 18px; height: 18px; flex: none; }
+.home-composer-tools .home-memory-switch { background: var(--home-hover); border: 1px solid var(--home-line); }
+.home-composer-tools button[aria-checked=true] .home-memory-switch { background: var(--home-text); }
+.home-composer-tools button[aria-checked=true] .home-memory-switch::before { background: var(--home-bg); }
+@media (max-width: 760px) {
+  .shuffle-submenu { position: static; width: 100%; max-height: min(220px,24dvh); margin-top: 4px; box-shadow: none; }
+  .home-composer-tools:has(.shuffle-submenu) { max-height: 38dvh; overflow: auto; }
+}
+
+.home-composer .home-composer-tools button[aria-expanded="true"] { color: var(--home-text); background: var(--home-hover); }
