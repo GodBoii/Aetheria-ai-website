@@ -5,8 +5,9 @@ import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
 import { ComposerAttachments } from './ComposerAttachments';
-import { useConversation, type SelectedChat, type TurnRequest } from './useConversation';
+import { blankTurn, useConversation, type SelectedChat, type TurnRequest } from './useConversation';
 import { MessageMarkdown } from './MessageMarkdown';
+import { OutputImage } from './OutputPreview';
 import { PresentationCard } from './PresentationCard';
 import type { ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
@@ -28,6 +29,8 @@ interface Props {
   coder?: boolean;
   project?: DeploymentProject;
   initialPrompt?: TurnRequest;
+  initialPromptId?: string;
+  composerOrigin?: DOMRect;
   initialFiles?: File[];
   tools: ToolSettings;
   selected: readonly SelectedChat[];
@@ -84,7 +87,7 @@ function Attachments({ request, id, onClose }: { request: ApiRequest; id: string
 
 export function ConversationWindow({
   request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, coder = false, project, initialPrompt, initialFiles,
-  tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenCoder, onHome,
+  initialPromptId, composerOrigin, tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenCoder, onHome,
 }: Props) {
   const [draft, setDraft] = useState('');
   const [failedFiles, setFailedFiles] = useState<File[]>();
@@ -93,19 +96,74 @@ export function ConversationWindow({
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const sent = useRef<TurnRequest>(null);
+  const composerSlot = useRef<HTMLElement>(null);
+  const firstMessage = useRef<HTMLDivElement>(null);
+  const handled = useRef<string>(undefined);
+  const [handledPromptId, setHandledPromptId] = useState<string>();
   const run = useConversation({ request, conversationId: id, restore, coder, project, context: selected, tools, visible });
   const replyActions = useReplyActions(run.title, run.turns);
 
+  const queuedTurn = initialPrompt && initialPromptId && handledPromptId !== initialPromptId
+    ? blankTurn(initialPromptId, initialPrompt.prompt, initialPrompt.files)
+    : undefined;
+  const turns = queuedTurn ? [...run.turns, queuedTurn] : run.turns;
+  const activeTurnId = run.activeTurnId ?? queuedTurn?.id;
+
+  function handlePrompt(promptId: string) {
+    handled.current = promptId;
+    setHandledPromptId(promptId);
+  }
+
+  function restoreDraft(input: TurnRequest) {
+    setDraft(current => current || input.prompt);
+    if (input.files.length) setFailedFiles(input.files);
+  }
+
   useEffect(() => {
-    if (!visible || run.connection !== 'connected' || run.state !== 'ready' || !initialPrompt || sent.current === initialPrompt) return;
-    sent.current = initialPrompt;
-    void run.send(initialPrompt).catch(error => {
-      setDraft(current => current || initialPrompt.prompt);
-      if (initialPrompt.files.length) setFailedFiles(initialPrompt.files);
-      setLocalError(error instanceof Error ? error.message : 'Could not send your message.');
+    if (run.connection !== 'connected' || run.state !== 'ready' || !initialPrompt || !initialPromptId || handled.current === initialPromptId) return;
+    handlePrompt(initialPromptId);
+    void run.send(initialPrompt, { queuedId: initialPromptId }).catch(error => {
+      restoreDraft(initialPrompt);
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setLocalError(error instanceof Error ? error.message : 'Could not send your message.');
+      }
     });
-  }, [initialPrompt, run.connection, run.state, visible]);
+  }, [initialPrompt, initialPromptId, run.connection, run.state, run.send]);
+
+  useLayoutEffect(() => {
+    if (!composerOrigin?.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const composer = composerSlot.current?.querySelector('.home-composer');
+    const motion = { duration: 420, easing: 'cubic-bezier(.2,.75,.25,1)' };
+    const animations: Animation[] = [];
+    if (composer) {
+      const rect = composer.getBoundingClientRect();
+      if (rect.width && rect.height) {
+        const x = composerOrigin.x + (composerOrigin.width - rect.width) / 2 - rect.x;
+        const y = composerOrigin.y + (composerOrigin.height - rect.height) / 2 - rect.y;
+        animations.push(composer.animate([
+          { transform: `translate(${x}px, ${y}px) scale(${composerOrigin.width / rect.width}, ${composerOrigin.height / rect.height})` },
+          { transform: 'none' },
+        ], motion));
+      }
+    }
+    const message = firstMessage.current;
+    if (message) {
+      const rect = message.getBoundingClientRect();
+      const x = composerOrigin.left - rect.left + 16;
+      const y = composerOrigin.top - rect.top + 24;
+      animations.push(message.animate([{ transform: `translate(${x}px, ${y}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], motion));
+    }
+    return () => animations.forEach(animation => animation.cancel());
+  }, [composerOrigin]);
+
+  function stop() {
+    if (queuedTurn && initialPrompt && handled.current !== queuedTurn.id) {
+      handlePrompt(queuedTurn.id);
+      restoreDraft(initialPrompt);
+      return;
+    }
+    void run.stop();
+  }
 
   useLayoutEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -116,7 +174,7 @@ export function ConversationWindow({
     setSelectedImage(undefined);
     onHome();
   }
-  const lastTurn = run.turns.at(-1);
+  const lastTurn = turns.at(-1);
 
   const dockActions = {
     profile: onOpenAccount,
@@ -128,7 +186,7 @@ export function ConversationWindow({
     <main className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria conversation" hidden={!visible}>
       <HomeDock avatarUrl={avatarUrl} onOpen={panel => dockActions[panel]()} />
       <header className="conversation-topbar">
-        <h1>{run.title || run.turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
+        <h1>{run.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
       </header>
       <div className="conversation-scroll" ref={scroll} onScroll={event => {
         const area = event.currentTarget;
@@ -137,21 +195,21 @@ export function ConversationWindow({
         <div className="conversation-thread" aria-label="Messages">
           {run.readStatus === 'loading' && <p role="status">Loading conversation…</p>}
           {run.readStatus === 'error' && <button type="button" onClick={run.retryRead}>Retry loading conversation</button>}
-          {run.turns.map(turn => (
+          {turns.map(turn => (
             <section className="conversation-turn" key={turn.id}>
-              {(turn.prompt || turn.files.length > 0) && <div className="conversation-user-message">
+              {(turn.prompt || turn.files.length > 0) && <div className="conversation-user-message" ref={turn.id === initialPromptId ? firstMessage : undefined}>
                 {turn.prompt && <p>{turn.prompt}</p>}
                 <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
               <div className="conversation-response">
-                <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === run.activeTurnId}
-                  pendingLabel={turn.id === run.activeTurnId && !run.questions && !run.plan
-                    ? run.state === 'stopping' ? 'Stopping response…' : turn.answer ? 'Responding…' : 'Thinking…'
-                    : undefined} />
-                {turn.answer && <div className="conversation-markdown"><MessageMarkdown text={turn.answer} complete={turn !== lastTurn || run.state === 'ready'} /></div>}
-                {turn.media.map(({ title, src }, index) => (
+                <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === activeTurnId}
+                  status={turn.id === activeTurnId && run.state === 'stopping' ? 'Stopping response…' : undefined} />
+                {turn.answer && <MessageMarkdown text={turn.answer} complete={turn.id !== activeTurnId}
+                  media={turn.media} session={{ id, request }} />}
+                {turn.media.map(({ title, src, kind }, index) => (
+                  kind === 'video' ? <video className="conversation-media" key={src} src={src} controls playsInline preload="metadata" aria-label={title} /> :
                   <button className="conversation-media" key={`${title}-${index}`} type="button" onClick={() => setSelectedImage({ src, title })}>
-                    <img src={src} alt={title} loading="lazy" />
+                    <OutputImage src={src} alt={title} />
                     <span>Open {title.toLowerCase()}</span>
                   </button>
                 ))}
@@ -172,7 +230,7 @@ export function ConversationWindow({
             const body = new FormData(event.currentTarget).get('plan');
             const plan = run.plan;
             if (!plan || typeof body !== 'string' || !body.trim()) return;
-            void run.send({ ...plan.run.request, plan: false, prompt: body.trim() }, plan.run)
+            void run.send({ ...plan.run.request, plan: false, prompt: body.trim() }, { approved: plan.run })
               .catch(error => setLocalError(error instanceof Error ? error.message : 'Could not submit the plan.'));
           }}>
             <h2>Review plan</h2>
@@ -183,21 +241,21 @@ export function ConversationWindow({
           {lastTurn?.error && run.state === 'ready' && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry message</button>}
         </div>
       </div>
-      <footer className="conversation-composer-slot">
+      <footer className="conversation-composer-slot" ref={composerSlot}>
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Chat disconnected. Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage && replyActions.sharedAnswer === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={run.state}
+        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage && replyActions.sharedAnswer === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async input => { setLocalError(''); await run.send(input); }}
-          onStop={() => void run.stop()} onNewChat={goHome} onOpenHistory={onOpenHistory}
+          onStop={stop} onNewChat={goHome} onOpenHistory={onOpenHistory}
           onOpenContent={() => setShowContent(true)} />
         <ReplyActionFeedback actions={replyActions} />
       </footer>
       {showContent && <Attachments request={request} id={run.conversationId} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
-        <img className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
+        <OutputImage className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
         <a href={selectedImage.src} download={selectedImage.title === 'Browser preview' ? 'browser-preview' : 'generated-image'}>Download image</a>
       </SecondaryDialog>}
     </main>
