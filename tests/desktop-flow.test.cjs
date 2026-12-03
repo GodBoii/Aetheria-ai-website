@@ -1281,6 +1281,10 @@ test('preview zoom, mouse and touch pan, and fullscreen preserve the diagram', a
         const zoomIn = controls.getByRole('button', { name: 'Zoom in', exact: true });
         const expand = controls.getByRole('button', { name: 'Full screen', exact: true });
         await page.waitForFunction(() => document.querySelector('img[alt="Generated diagram"]')?.naturalWidth > 0);
+        const resetZoom = controls.getByRole('button', { name: /^Reset zoom/ });
+        assert.deepEqual(await controls.getByRole('button').allTextContents(), ['', '', '', '', '']);
+        const display = page.getByRole('group', { name: 'Generated diagram display' });
+        assert.deepEqual(await display.getByRole('button').allTextContents(), ['', '']);
         await zoomIn.click();
         await controls.getByRole('button', { name: 'Reset zoom, currently 125%' }).waitFor();
         await area.evaluate(element => element.scrollTo(0, 0));
@@ -1300,18 +1304,23 @@ test('preview zoom, mouse and touch pan, and fullscreen preserve the diagram', a
             assert.ok(await area.evaluate(element => element.scrollLeft) > left);
         } else {
             await page.mouse.move(x, y);
-            await page.mouse.down();
+            await page.mouse.wheel(0, -120);
+            await controls.getByRole('button', { name: 'Reset zoom, currently 206%' }).waitFor();
+            await page.mouse.wheel(0, 120);
+            await controls.getByRole('button', { name: 'Reset zoom, currently 125%' }).waitFor();
+            await area.evaluate(element => element.scrollTo(0, 0));
+            await page.mouse.down({ button: 'left' });
             await page.mouse.move(x - 65, y, { steps: 5 });
-            await page.mouse.up();
+            await page.mouse.up({ button: 'left' });
             assert.ok(await area.evaluate(element => element.scrollLeft) > 0);
         }
 
-        const zoomLabel = await controls.getByRole('button', { name: /^Reset zoom/ }).textContent();
+        const zoomLabel = await resetZoom.getAttribute('aria-label');
         await expand.click();
         const fullscreen = page.getByRole('dialog', { name: 'Generated diagram', exact: true });
         await fullscreen.waitFor();
         assert.ok(await fullscreen.evaluate(el => el.getBoundingClientRect().width >= innerWidth - 1));
-        assert.equal(await fullscreen.getByRole('button', { name: /^Reset zoom/ }).textContent(), zoomLabel);
+        assert.equal(await fullscreen.getByRole('button', { name: /^Reset zoom/ }).getAttribute('aria-label'), zoomLabel);
         const expandedArea = fullscreen.getByRole('region', { name: 'Generated diagram viewport' });
         await expandedArea.evaluate(element => element.scrollTo(0, 0));
         const expandedBox = await expandedArea.boundingBox();
@@ -1324,20 +1333,23 @@ test('preview zoom, mouse and touch pan, and fullscreen preserve the diagram', a
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         } else {
             await page.mouse.move(startX, startY);
-            await page.mouse.down();
+            await page.mouse.wheel(0, -120);
+            await fullscreen.getByRole('button', { name: 'Reset zoom, currently 206%' }).waitFor();
+            await expandedArea.evaluate(element => element.scrollTo(0, 0));
+            await page.mouse.down({ button: 'left' });
             await page.mouse.move(startX - 60, startY, { steps: 5 });
             await page.mouse.up();
         }
         assert.ok(await expandedArea.evaluate(element => element.scrollLeft) > 0);
         await fullscreen.getByRole('button', { name: 'Zoom out', exact: true }).click();
-        const zoomedOut = await fullscreen.getByRole('button', { name: /^Reset zoom/ }).textContent();
+        const zoomedOut = await fullscreen.getByRole('button', { name: /^Reset zoom/ }).getAttribute('aria-label');
         assert.notEqual(zoomedOut, zoomLabel);
         await capture(page, hasTouch ? 'preview-fullscreen-mobile' : 'preview-fullscreen-desktop');
         if (hasTouch) await fullscreen.getByRole('button', { name: 'Exit full screen' }).click();
         else await page.keyboard.press('Escape');
         await fullscreen.waitFor({ state: 'hidden' });
-        await page.waitForFunction(() => document.activeElement?.textContent === 'Full screen');
-        assert.equal(await controls.getByRole('button', { name: /^Reset zoom/ }).textContent(), zoomedOut);
+        await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Full screen');
+        assert.equal(await resetZoom.getAttribute('aria-label'), zoomedOut);
         await area.press('0');
         await controls.getByRole('button', { name: 'Reset zoom, currently 100%' }).waitFor();
         assert.deepEqual(errors, []);
