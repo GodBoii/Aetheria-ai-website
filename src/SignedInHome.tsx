@@ -16,7 +16,7 @@ const TasksWindow = lazy(() => import('./tasks/TasksWindow').then(module => ({ d
 const ConversationWindow = lazy(() => import('./workspace/ConversationWindow').then(module => ({ default: module.ConversationWindow })));
 const CoderWindow = lazy(() => import('./coder/CoderWindow').then(module => ({ default: module.CoderWindow })));
 const DesignPreview = lazy(() => import('./workspace/DesignPreview').then(module => ({ default: module.DesignPreview })));
-const ToolSettings = lazy(() => import('./workspace/ToolSettings').then(module => ({ default: module.ToolSettings })));
+import { ToolPreferences } from './workspace/ToolSettings';
 
 interface Props {
   user: User;
@@ -34,7 +34,7 @@ interface RecentItem {
 
 type Theme = 'light' | 'dark';
 type Overlay = { kind: 'account' } | { kind: 'history'; sessionId?: string } | { kind: 'tasks'; taskId?: string }
-  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string } | { kind: 'design'; source: CoderAdvancedAction } | { kind: 'tools' };
+  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string } | { kind: 'design'; source: CoderAdvancedAction };
 type Conversation = {
   key: string;
   id: string;
@@ -180,7 +180,6 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     else if (request.kind === 'panel' && request.panel === 'profile') setOverlay({ kind: 'account' });
     else if (request.kind === 'panel' && request.panel === 'tasks') setOverlay({ kind: 'tasks' });
     else if (request.kind === 'panel' && request.panel === 'coder') setOverlay({ kind: 'coder' });
-    else if (request.kind === 'panel' && request.panel === 'tools') setOverlay({ kind: 'tools' });
   }
 
   function closeOverlay() {
@@ -203,7 +202,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const avatarUrl = typeof avatar === 'string' && /^https:\/\//i.test(avatar) ? avatar : null;
 
   return (
-    <>
+    <ToolPreferences.Provider value={{ values: tools, toggle: (key, enabled) => setTools(previous => ({ ...previous, [key]: enabled })) }}>
       <div hidden={conversationVisible} inert={overlay !== null}>
         <HomeScreen
           request={request}
@@ -231,7 +230,6 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
             onOpenAccount={() => openWorkspace({ kind: 'panel', panel: 'profile' })}
             onOpenHistory={() => openWorkspace({ kind: 'panel', panel: 'history' })}
             onOpenTasks={() => openWorkspace({ kind: 'panel', panel: 'tasks' })}
-            onOpenTools={() => openWorkspace({ kind: 'panel', panel: 'tools' })}
             onOpenCoder={id => {
               overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
               setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project });
@@ -256,9 +254,6 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
             <DesignPreview source={overlay.source} theme={theme}
               onClose={() => setOverlay({ kind: 'coder', conversationId: overlay.source.conversationId, project: overlay.source.project })}
               onSubmit={prompt => startCoding({ project: overlay.source.project, conversationId: overlay.source.conversationId, prompt })} />
-          ) : overlay.kind === 'tools' ? (
-            <ToolSettings theme={theme} values={tools} onClose={closeOverlay}
-              onToggle={(key, enabled) => setTools(previous => ({ ...previous, [key]: enabled }))} />
           ) : (
             <HistoryWindow request={request} theme={theme} initialSessionId={overlay.sessionId} onClose={closeOverlay}
               onResume={(id, coder) => openConversation({ id, coder, restore: true })}
@@ -272,6 +267,6 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           )}
         </Suspense>
       )}
-    </>
+    </ToolPreferences.Provider>
   );
 }
