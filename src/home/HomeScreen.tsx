@@ -122,7 +122,7 @@ export function HomeScreen({
     <main className="aetheria-home" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria home">
       <div className="home-space" ref={space} aria-hidden="true">
         <canvas className="home-starfield" ref={starfield} />
-        <div className="home-particle-mark" ref={mark}><span>✦</span></div>
+        <div className="home-particle-mark" ref={mark} />
       </div>
       <HomeDock avatarUrl={avatarUrl} onOpen={openPanel} />
       <WindowControls theme={theme} onToggleTheme={onToggleTheme} />
