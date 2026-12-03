@@ -834,6 +834,9 @@ test('saved chats show selected tool previews and can continue from the reply pi
     }), true);
     const toolbar = history.locator('.history-reader-actions');
     assert.deepEqual(await toolbar.getByRole('button').allTextContents(), ['', '', '']);
+    const plainControls = history.locator('.history-reader-header .history-back, .reasoning-disclosure summary');
+    assert.equal(await plainControls.evaluateAll(controls =>
+        controls.length > 1 && controls.every(control => getComputedStyle(control).backdropFilter === 'none')), true);
     await capture(page, 'history-glass-desktop');
     const rename = toolbar.getByRole('button', { name: 'Rename' });
     await rename.press('Enter');
@@ -869,6 +872,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
         assert.match(entries[2], /Deep reasoning.*Reviewing search results\./);
         await journal.locator('[data-tool-icon="search"]').waitFor();
         await journal.getByText('web search', { exact: true }).click();
+        assert.equal(await journal.locator('.reasoning-tool summary').evaluate(node => getComputedStyle(node).backdropFilter), 'none');
         const preview = journal.getByRole('region', { name: 'web search preview' });
         await preview.getByRole('link', { name: 'https://example.test/posts' }).waitFor();
         assert.equal(await preview.getByRole('link').count(), 1);
