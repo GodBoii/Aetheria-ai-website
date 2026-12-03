@@ -143,7 +143,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     if (!existing || next.files?.length || next.prompt) {
       const entry = { ...next, key, id: next.id ?? crypto.randomUUID(), selected: existing ? existing.selected : selection };
       setConversations(current => existing
-        ? current.map(chat => chat.key === key ? { ...chat, ...entry } : chat)
+        ? current.map(chat => chat.key === key ? { ...chat, ...entry, restore: chat.restore } : chat)
         : [...current, entry]);
     }
     setOverlay(null);
@@ -256,7 +256,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
               onSubmit={prompt => startCoding({ project: overlay.source.project, conversationId: overlay.source.conversationId, prompt })} />
           ) : (
             <HistoryWindow request={request} theme={theme} initialSessionId={overlay.sessionId} onClose={closeOverlay}
-              onResume={(id, coder) => openConversation({ id, coder, restore: true })}
+              onResume={(id, coder, prompt) => openConversation({ id, coder, restore: true, prompt })}
               onUseContext={sessions => {
                 if (visibleChat) {
                   selectChats(visibleChat, sessions);
