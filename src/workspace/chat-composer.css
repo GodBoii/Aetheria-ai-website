@@ -223,11 +223,22 @@
 .shuffle-submenu { position: absolute; left: calc(100% + 4px); bottom: 8px; width: 240px; max-height: min(345px,39dvh); overflow-y: auto; overscroll-behavior: contain; border-radius: 14px; padding: 10px; box-shadow: 0 12px 36px #0004; }
 .shuffle-submenu h3 { margin: 2px 8px 6px; border-bottom: 1px solid var(--home-line); padding: 4px 0 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--home-muted); }
 .shuffle-submenu :is(img,svg) { width: 18px; height: 18px; flex: none; }
+.home-composer-tools button > svg[data-home-icon='brain'] { color: light-dark(#7c3aed, #c4a5ff); }
+.home-composer-tools button > svg[data-home-icon='wrench'] { color: light-dark(#a65008, #ffb45c); }
+.shuffle-submenu button[data-tool='search'] > svg { color: light-dark(#1766c0, #78b7ff); }
+.shuffle-submenu button[data-tool='code'] > svg { color: light-dark(#6d39bd, #bfa0ff); }
+.shuffle-submenu button[data-tool='browser'] > svg { color: light-dark(#087f8c, #61d8e4); }
+.shuffle-submenu button:is([data-tool='github'], [data-tool='vercel']) > svg { color: light-dark(#000, #fff); }
+.shuffle-submenu button[data-tool='whatsapp'] > svg { color: #25d366; }
+.shuffle-submenu button[data-tool='facebook'] > svg { color: #1877f2; }
+.shuffle-submenu button[data-tool='youtube'] > svg { color: #ff0000; }
 .home-composer-tools .home-memory-switch { background: var(--home-hover); border: 1px solid var(--home-line); }
 .home-composer-tools button[aria-checked=true] .home-memory-switch { background: var(--home-text); }
 .home-composer-tools button[aria-checked=true] .home-memory-switch::before { background: var(--home-bg); }
 @media (max-width: 760px) {
   .shuffle-submenu { position: static; width: 100%; max-height: min(220px,24dvh); margin-top: 4px; box-shadow: none; }
+  .shuffle-submenu button { gap: 8px; padding-inline: 8px; }
+  .shuffle-submenu .home-memory-switch { flex: none; }
   .home-composer-tools:has(.shuffle-submenu) { max-height: 38dvh; overflow: auto; }
 }
 
