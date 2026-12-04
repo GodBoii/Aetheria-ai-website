@@ -15,7 +15,7 @@ interface DeviceOption { key: DeviceSetting; label: string; hint: string }
 export const deviceOptions: DeviceOption[] = [
   { key: 'nativeNotifications', label: 'Browser notifications', hint: 'Allow Aetheria to show notifications through this browser.' },
   { key: 'runCompleteNotifications', label: 'Task completion alerts', hint: 'Show a browser notification when an agent finishes while you’re away.' },
-  { key: 'autoCheckUpdates', label: 'Show web app updates', hint: 'Show a prompt when a new version of the website is ready.' },
+  { key: 'autoCheckUpdates', label: 'Automatic web app updates', hint: 'Refresh the page when a new version of Aetheria is ready.' },
   { key: 'followSystemTheme', label: 'Follow system theme', hint: 'Match your device’s light or dark appearance.' },
   { key: 'animatedIcons', label: 'Animated icons', hint: 'Add motion to supported icons.' },
 ]
