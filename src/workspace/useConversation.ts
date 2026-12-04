@@ -8,7 +8,7 @@ import { workspaceTools, type ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
 import { parsePresentation, type Presentation } from './PresentationCard';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
-import { appendActivity, readActivity, type ActivityEntry } from './conversation-activity';
+import { createActivityStream, readActivity, type ActivityEntry } from './conversation-activity';
 
 export interface SelectedChat { id: string; title: string }
 export interface TurnRequest {
@@ -47,6 +47,7 @@ type Run = {
   attachments: ChatFile[];
   context: readonly SelectedChat[];
   planText: string;
+  activity: ReturnType<typeof createActivityStream>;
 };
 type PlanReview = { run: Run; text: string };
 type Question = { id: string; title: string; choices: string[]; multi: boolean };
@@ -167,18 +168,28 @@ export function useConversation({ request, conversationId, restore, context, too
     const transport = createChatConnection();
     wire.current = transport;
     const { socket } = transport;
+    const replayController = new AbortController();
+    const fetchingResults = new Set<string>();
+    let interruptedRun: Run | undefined;
     function connect() {
       setConnection('connected');
       const auth = socket.auth;
       socket.emit('join_conversation', { conversationId, accessToken: typeof auth === 'object' ? auth.token : undefined });
     }
+    function disconnect() {
+      if (active.current?.sent) interruptedRun = active.current;
+      setConnection('offline');
+    }
     function reply(value: unknown) {
-      if (!isRecord(value) || !hasText(value.id) || active.current?.id !== value.id) return;
-      const id = value.id;
+      const run = active.current;
+      if (!run || !isRecord(value) || value.id !== run.id) return;
+      const { id } = run;
+      const activity = run.activity.append({ ...value, channel: 'response' });
+      if (!activity) return;
       const content = typeof value.content === 'string' ? value.content : '';
       updateTurn(id, turn => ({ ...turn,
         answer: value.is_log ? turn.answer : turn.answer + content,
-        activity: appendActivity(turn.activity, { ...value, channel: 'response' }),
+        activity,
       }));
       if (value.done === true) {
         finishRun(id);
@@ -192,17 +203,23 @@ export function useConversation({ request, conversationId, restore, context, too
       }
     }
     function activity(channel: 'agent_step' | 'reasoning_step' | 'computer_tool_result_preview', value: unknown) {
-      if (!isRecord(value) || !hasText(value.id) || active.current?.id !== value.id) return;
-      updateTurn(value.id, turn => ({ ...turn, activity: appendActivity(turn.activity, { ...value, channel }) }));
+      const run = active.current;
+      if (!run || !isRecord(value) || value.id !== run.id) return;
+      const entries = run.activity.append({ ...value, channel });
+      if (entries) updateTurn(run.id, turn => ({ ...turn, activity: entries }));
     }
     function planReply(value: unknown) {
       const run = active.current;
       if (!run?.requestId || !isRecord(value) || (value.requestId !== run.requestId && value.messageId !== run.id)) return;
+      if ((value.requestId != null && value.requestId !== run.requestId) || (value.messageId != null && value.messageId !== run.id)) return;
       if (value.success === false) {
         updateTurn(run.id, turn => ({ ...turn, error: hasText(value.error) ? value.error : 'Could not create the plan.' }));
         finishRun(run.id);
         return;
       }
+      const activity = run.activity.append({ ...value, channel: 'plan_response' });
+      if (!activity) return;
+      updateTurn(run.id, turn => ({ ...turn, activity }));
       const body = typeof value.plan === 'string' ? value.plan : typeof value.content === 'string' ? value.content : '';
       if (body) run.planText = body.startsWith(run.planText) ? body : run.planText + body;
       if (value.done === true || hasText(value.plan)) {
@@ -213,27 +230,52 @@ export function useConversation({ request, conversationId, restore, context, too
     }
     function status(value: unknown) {
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
+      if (value.status === 'completed' || value.status === 'cancelled') fetchReplay(value);
       if (value.status === 'cancelled' || value.status === 'failed') {
         if (active.current?.id === value.messageId) {
           updateTurn(value.messageId, turn => ({ ...turn, error: value.status === 'cancelled' ? 'Response stopped.' : 'The agent could not finish this request.' }));
           finishRun(value.messageId);
         }
       }
+      if (value.status === 'failed' && interruptedRun?.id === value.messageId) interruptedRun = undefined;
     }
     function catchup(value: unknown) {
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
-      if (catchupActiveOnly && value.messageId !== active.current?.id) return;
-      if (hasText(value.title)) setTitle(value.title);
       const id = value.messageId;
-      const answer = value.content;
-      if (typeof answer === 'string') {
-        const activity = readActivity(value.events);
-        updateTurn(id, turn => ({ ...turn, answer, activity: activity.length ? activity : turn.activity }));
+      const run = active.current?.id === id ? active.current : interruptedRun?.id === id ? interruptedRun : undefined;
+      if (catchupActiveOnly && !run) return;
+      const answer = typeof value.content === 'string' ? value.content : undefined;
+      const activity = readActivity(value.events);
+      if (answer === undefined && !activity.length) return;
+      if (hasText(value.title)) setTitle(value.title);
+      const stopped = value.status === 'cancelled';
+      updateTurn(id, turn => ({ ...turn,
+        answer: run?.requestId ? turn.answer : answer ?? turn.answer,
+        activity: activity.length ? activity : turn.activity,
+        error: stopped ? 'Response stopped.' : turn.error,
+      }));
+      if (run?.requestId && run === active.current && !stopped) {
+        if (answer?.trim()) setPlan({ run, text: answer });
+        else updateTurn(id, turn => ({ ...turn, error: 'The agent returned an empty plan.' }));
       }
+      if (interruptedRun?.id === id) interruptedRun = undefined;
       finishRun(id);
     }
+    function fetchReplay(value: unknown) {
+      if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
+      const id = value.messageId;
+      if (interruptedRun?.id !== id || fetchingResults.has(id)) return;
+      fetchingResults.add(id);
+      void request(`/api/conversations/${encodeURIComponent(conversationId)}/result`, { signal: replayController.signal })
+        .then(result => {
+          if (!replayController.signal.aborted && interruptedRun?.id === id && isRecord(result) && result.messageId === id
+            && (result.status === 'completed' || result.status === 'cancelled')) catchup(result);
+        })
+        .catch(() => { /* Keep the visible stream if recovery fails. A subsequent reconnect can retry. */ })
+        .finally(() => fetchingResults.delete(id));
+    }
     socket.on('connect', connect);
-    socket.on('disconnect', () => setConnection('offline'));
+    socket.on('disconnect', disconnect);
     socket.on('connect_error', () => setConnection('offline'));
     socket.on('response', reply);
     socket.on('agent_step', (value: unknown) => activity('agent_step', value));
@@ -252,6 +294,8 @@ export function useConversation({ request, conversationId, restore, context, too
     socket.on('plan_response', planReply);
     socket.on('run_status', status);
     socket.on('run_catchup', catchup);
+    socket.on('run_completed', fetchReplay);
+    socket.on('run_stopped', fetchReplay);
     socket.on('media_generated', (value: unknown) => {
       if (!isRecord(value) || value.conversationId !== conversationId) return;
       const { id, artifactId, mediaType } = value;
@@ -308,13 +352,14 @@ export function useConversation({ request, conversationId, restore, context, too
       setConnection('offline');
     });
     return () => {
+      replayController.abort();
       if (wire.current === transport) wire.current = null;
       active.current?.controller.abort();
       pendingAnswers.current?.dispose(new Error('The conversation closed.'));
       window.clearTimeout(stopTimer.current);
       transport.dispose();
     };
-  }, [conversationId, readStatus, enabled, catchupActiveOnly]);
+  }, [conversationId, readStatus, enabled, catchupActiveOnly, request]);
 
   const send = useCallback(async (input: TurnRequest, { approved, queuedId }: { approved?: Run; queuedId?: string } = {}) => {
     const transport = wire.current;
@@ -332,6 +377,7 @@ export function useConversation({ request, conversationId, restore, context, too
       context: approved?.context ?? context,
       config: approved?.config ?? { ...defaults, ...tools, use_memory: input.memory, enable_computer_control: false },
       planText: '',
+      activity: createActivityStream(),
     };
     const { signal } = run.controller;
     active.current = run;
