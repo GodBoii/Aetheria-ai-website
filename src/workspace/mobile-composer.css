@@ -148,6 +148,8 @@
   position: static;
   width: 100%;
   max-height: none;
+  /* The outer panel handles swipes for the whole menu. */
+  overflow: visible;
   margin: 4px 0 0;
   padding: 0;
   border: 0;
