@@ -27,6 +27,16 @@ const authSession = { access_token: token, refresh_token: 'fixture-refresh-token
 const mediaId = '06bae805-0556-49e3-aece-494a54a0b403';
 const mediaUrl = 'https://preview.example.test/generated-image.png';
 const mediaReference = ['Generated image description', '', '```image', mediaId, '```'].join('\n');
+const reasoningBeforeTool = ['<thi', 'nk>', '\n', 'Move', ' ', 'files in ', 'index', '.html', '.', '\r', '\n', 'Next: ', 'a', 'and', ' go', ' go', '.', '</think>'];
+const reasoningAfterTool = ['\n', '\n', 'Check again.'];
+const reasoningText = ['\nMove files in index.html.\nNext: aand go go.', '\n\nCheck again.'];
+const reasoningJournal = [
+    ...reasoningBeforeTool.map(step => ({ channel: 'reasoning_step', step })),
+    { channel: 'agent_step', type: 'tool_start', name: 'inspect_report', tool_call_id: 'reasoning-tool' },
+    { channel: 'agent_step', type: 'tool_end', name: 'inspect_report', tool_call_id: 'reasoning-tool' },
+    ...reasoningAfterTool.map(step => ({ channel: 'reasoning_step', step })),
+].map((entry, index) => ({ ...entry, event_id: `activity-${index}`, sequence: index + 1 }));
+const reasoningReplay = [...reasoningJournal].reverse().concat(reasoningJournal[3]);
 let origin = process.env.TEST_DESKTOP_FLOW_URL ? new URL(process.env.TEST_DESKTOP_FLOW_URL).origin : undefined;
 let server;
 let browser;
@@ -48,7 +58,8 @@ after(async () => {
 });
 
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
-    reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, serviceWorkers = 'block', savedMedia = false, savedArtifact = false } = {}) {
+    reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, reasoningReconnect, serviceWorkers = 'block',
+    savedMedia = false, savedArtifact = false } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch });
     t.after(() => context.close());
     const page = await context.newPage();
@@ -57,6 +68,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
     const calls = [];
     const tasks = [];
     const backendHost = new URL(backendOrigin).host;
+    let reasoningResult;
     await context.routeWebSocket(url => url.host === backendHost && url.pathname === '/socket.io/', socket => {
         socket.send('0{"sid":"fixture","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}');
         const emit = (name, data) => socket.send('42' + JSON.stringify([name, data]));
@@ -75,10 +87,52 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             if (event === 'join_conversation' && body.conversationId === 'saved-chat') {
                 emit('run_catchup', { conversationId: 'saved-chat', messageId: 'old-wire-message', content: 'Saved answer' });
             }
+            if (event === 'join_conversation' && reasoningResult && reasoningResult.conversationId === body.conversationId) {
+                if (reasoningReconnect.status === 'completed') {
+                    emit('run_catchup', reasoningResult);
+                } else {
+                    const { conversationId, messageId } = reasoningResult;
+                    emit('run_status', { conversationId, messageId, status: 'running' });
+                    emit('reasoning_step', { id: messageId, ...reasoningJournal.at(-1) });
+                    emit('response', { id: messageId, done: true, content: 'Partial answer.' });
+                    emit('run_completed', { conversationId, messageId });
+                }
+            }
             if (event === 'plan_request') {
-                emit('plan_response', { success: true, requestId: body.requestId, messageId: body.messageId, done: true, plan: 'Draft plan' });
+                const plan = { success: true, requestId: body.requestId, messageId: body.messageId };
+                if (reasoningReconnect) {
+                    emit('plan_response', { ...plan, requestId: 'different-request', reasoning_content: 'Other run' });
+                    for (const [index, step] of ['Review', ' ', 'review', '\n\n', 'Finish.'].entries()) {
+                        if (reasoningReconnect.status === 'completed') {
+                            emit('plan_response', { ...plan, reasoning_content: step, event_id: `plan-${index}` });
+                        } else {
+                            emit('reasoning_step', { id: body.messageId, step, event_id: `plan-${index}` });
+                        }
+                    }
+                }
+                emit('plan_response', { ...plan, done: true, plan: 'Draft plan' });
             }
             if (event === 'send_message' && body.type !== 'terminate_session') {
+                if (reasoningReconnect && body.message === 'Verify reasoning reconnect') {
+                    for (const step of reasoningJournal.slice(0, reasoningBeforeTool.length)) {
+                        emit(step.channel, { id: body.id, ...step });
+                        emit('response', { id: body.id, reasoning_content: step.step, reasoning_emitted: true });
+                    }
+                    emit('reasoning_step', { id: body.id, ...reasoningJournal[3] });
+                    await reasoningReconnect.disconnect;
+                    reasoningResult = { conversationId: body.conversationId, messageId: body.id, status: 'completed',
+                        content: 'Complete answer.', events: reasoningReplay };
+                    await socket.close({ code: 1012 });
+                    return;
+                }
+                if (reasoningReconnect && body.message === 'Verify older socket stream') {
+                    for (const [step, reasoning_content] of [['a', 'a'], ['nd', 'and'], ['', ' '], ['go', 'go'], ['', 'go']]) {
+                        if (step) emit('reasoning_step', { id: body.id, step });
+                        emit('response', { id: body.id, reasoning_content });
+                    }
+                    emit('response', { id: body.id, done: true, content: 'Legacy answer.' });
+                    return;
+                }
                 if (body.conversationId === 'saved-chat' && historyStream) {
                     await historyStream.reasoning;
                     emit('reasoning_step', { id: body.id, step: 'Comparing the saved posts.' });
@@ -205,6 +259,23 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         if (pathname === '/api/sessions/saved-chat/content') return route.fulfill({ json: { content: [
             ...(savedMedia ? [{ content_type: 'upload', reference_id: mediaId, signed_url: mediaUrl, metadata: { filename: 'generated-image.png' } }] : []),
             ...(savedArtifact ? [{ content_type: 'artifact', reference_id: 'fixture-saved-artifact', metadata: { filename: 'table.csv' } }] : []),
+        ] } });
+        if (reasoningResult && pathname === `/api/conversations/${reasoningResult.conversationId}/result`) {
+            calls.push({ type: 'run-result' });
+            return route.fulfill({ json: reasoningResult });
+        }
+        if (reasoningReconnect && pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [
+            { run_id: 'saved-run', content: 'Complete answer.', metadata: { activity_events: reasoningReplay } },
+            { run_id: 'native-run', content: 'Native answer.', events: [
+                { event: 'TeamRunContent', run_id: 'native-run', reasoning_content: 'Go' },
+                { event: 'TeamReasoningContentDelta', run_id: 'native-run', reasoning_content: 'Go' },
+                { event: 'TeamToolCallStarted', run_id: 'native-run', tool: { tool_name: 'inspect_native' } },
+                { event: 'TeamRunCompleted', run_id: 'native-run', reasoning_content: 'GoGo' },
+                { event: 'ReasoningStep', run_id: 'other-agent-run', reasoning_content: 'Read.' },
+                { event: 'ReasoningStep', run_id: 'other-agent-run', reasoning_content: 'Read. Then check.' },
+                { event: 'RunCompleted', run_id: 'other-agent-run', reasoning_content: 'Read. Then check.' },
+                { event: 'RunCompleted', run_id: 'snapshot-only-run', agent_name: 'Other agent', reasoning_content: 'Completion only.' },
+            ] },
         ] } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [
             { run_id: 'saved-run', input: { input_content: 'ACCOUNT RESPONSE PREFERENCE: Prefer concise replies that lead with the result.\n\nCURRENT QUESTION:\nhello' }, content: savedMedia ? mediaReference : 'Saved answer', metadata: { activity_events: [
@@ -878,6 +949,70 @@ test('returning accounts send an attachment, review a plan and open saved chats 
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
     assert.deepEqual(errors, []);
 });
+
+for (const { width, status } of [{ width: 1440, status: 'running' }, { width: 390, status: 'completed' }]) {
+    test(`reasoning survives live chat, Plan Mode and replay when reconnecting to a ${status} run`, async t => {
+        const disconnect = Promise.withResolvers();
+        t.after(() => disconnect.resolve());
+        const { page, calls, errors } = await fixture(t, { finished: true, width, height: 900,
+            reasoningReconnect: { status, disconnect: disconnect.promise } });
+        await page.goto(origin);
+        await signIn(page);
+        await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Verify reasoning reconnect');
+        await page.getByRole('button', { name: 'Send message', exact: true }).click();
+
+        const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
+        const live = conversation.locator('.conversation-turn').filter({ hasText: 'Verify reasoning reconnect' });
+        const liveSummary = live.locator('.reasoning-summary');
+        const liveThoughts = live.getByRole('region', { name: 'Deep reasoning text' });
+        await liveSummary.getByText('1 thought · 1 agent', { exact: true }).waitFor();
+        await liveSummary.click();
+        await liveThoughts.filter({ hasText: 'Next: aand go go.' }).waitFor();
+        assert.equal(await liveThoughts.textContent(), reasoningText[0]);
+        disconnect.resolve();
+
+        await live.getByText('Complete answer.', { exact: true }).waitFor();
+        assert.deepEqual(await liveThoughts.allTextContents(), reasoningText);
+        assert.equal(await liveThoughts.first().evaluate(node => getComputedStyle(node).whiteSpace), 'pre-wrap');
+        const timeline = await live.locator('.reasoning-entries > *').allTextContents();
+        assert.equal(timeline.length, 3);
+        assert.match(timeline[1], /Used tool: inspect report/);
+        assert.equal(calls.filter(call => call.type === 'run-result').length, status === 'running' ? 1 : 0);
+
+        const send = async message => {
+            await conversation.getByRole('textbox', { name: 'Message', exact: true }).fill(message);
+            await conversation.getByRole('button', { name: 'Send message', exact: true }).click();
+        };
+        await send('Verify older socket stream');
+        const legacy = conversation.locator('.conversation-turn').filter({ hasText: 'Verify older socket stream' });
+        await legacy.getByText('Legacy answer.', { exact: true }).waitFor();
+        await legacy.locator('.reasoning-summary').click();
+        assert.equal(await legacy.getByRole('region', { name: 'Deep reasoning text' }).textContent(), 'aand gogo');
+
+        await conversation.getByRole('button', { name: 'Plan Mode' }).click();
+        await send('Prepare a reasoning plan');
+        const draft = conversation.getByRole('textbox', { name: 'Edit plan' });
+        await draft.waitFor();
+        assert.equal(await draft.inputValue(), 'Draft plan');
+        const plan = conversation.locator('.conversation-turn').filter({ hasText: 'Prepare a reasoning plan' });
+        await plan.locator('.reasoning-summary').click();
+        assert.equal(await plan.getByRole('region', { name: 'Deep reasoning text' }).textContent(), 'Review review\n\nFinish.');
+
+        await conversation.getByRole('button', { name: 'Start new conversation' }).click();
+        await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+        await page.getByRole('button', { name: 'View chat history' }).click();
+        await page.getByRole('button', { name: /^Saved conversation/ }).click();
+        const saved = page.locator('.history-turn').filter({ hasText: 'Complete answer.' });
+        await saved.locator('.reasoning-summary').click();
+        assert.deepEqual(await saved.getByRole('region', { name: 'Deep reasoning text' }).allTextContents(), reasoningText);
+        const native = page.locator('.history-turn').filter({ hasText: 'Native answer.' });
+        await native.locator('.reasoning-summary').click();
+        assert.deepEqual(await native.getByRole('region', { name: 'Deep reasoning text' }).allTextContents(),
+            ['GoGo', 'Read. Then check.', 'Completion only.']);
+        assert.deepEqual(errors, []);
+    });
+}
 
 test('saved chats show selected tool previews and can continue from the reply pill', async t => {
     const reasoning = Promise.withResolvers();
