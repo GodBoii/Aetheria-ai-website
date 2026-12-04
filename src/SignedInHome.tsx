@@ -145,7 +145,13 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
 
   function closeOverlay() {
     setOverlay(null);
-    requestAnimationFrame(() => overlayFocus.current?.focus());
+    requestAnimationFrame(() => {
+      const source = overlayFocus.current;
+      source?.focus();
+      if (source?.closest('.home-dock') && document.activeElement !== source) {
+        home.current?.querySelector<HTMLButtonElement>('.home-dock-toggle')?.focus();
+      }
+    });
   }
 
   function updateDevice(settings: DeviceSettings) {
