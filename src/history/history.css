@@ -76,8 +76,6 @@
   gap: 12px;
   flex: none;
   padding: 20px 16px 16px;
-  border-bottom: 1px solid var(--history-border);
-  background: var(--history-hover);
 }
 
 .history-list-header > div { display: flex; align-items: center; justify-content: space-between; }
