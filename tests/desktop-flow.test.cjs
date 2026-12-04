@@ -275,7 +275,7 @@ test('first sign-in shows web settings and persists the account setup', async t 
     assert.equal(await page.getByRole('switch', { name: 'Launch at startup' }).count(), 0);
     assert.equal(await page.getByRole('switch', { name: 'Keep running in the background' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'More desktop settings' }).count(), 0);
-    assert.equal(await page.getByRole('switch', { name: 'Show web app updates' }).isChecked(), true);
+    assert.equal(await page.getByRole('switch', { name: 'Automatic web app updates' }).isChecked(), true);
     await capture(page, 'onboarding-device-desktop');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('heading', { name: 'Review the terms' }).waitFor();
