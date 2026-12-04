@@ -312,6 +312,12 @@ async function signIn(page) {
     await form.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
+async function clickComposerAction(scope, name) {
+    const tools = scope.getByRole('button', { name: 'Compose tools', exact: true });
+    if (await tools.isVisible() && await tools.getAttribute('aria-expanded') === 'false') await tools.click();
+    await scope.getByRole('button', { name, exact: true }).click();
+}
+
 async function capture(page, name) {
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name);
@@ -685,6 +691,93 @@ test('the mobile home sidebar slides over the composer and returns focus when di
     assert.deepEqual(errors, []);
 });
 
+test('the phone composer fits at the bottom and opens its tools without changing the tablet toolbar', async t => {
+    const { page, calls, errors } = await fixture(t, { width: 390, height: 844, finished: true, hasTouch: true });
+    await page.goto(origin);
+    await signIn(page);
+    const composer = page.getByRole('form', { name: 'New conversation' });
+    const trigger = composer.getByRole('button', { name: 'Compose tools', exact: true });
+    const message = composer.getByRole('textbox', { name: 'Message' });
+    const dictation = composer.getByRole('button', { name: 'Normal voice dictation' });
+    const voice = composer.getByRole('button', { name: 'Start intelligent voice input' });
+    const menu = composer.getByRole('group', { name: 'Compose tools' });
+    const desktopTools = composer.getByRole('button', { name: 'Configure memory and plugins' });
+    for (const [width, height] of [[320, 650], [844, 390], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        await trigger.waitFor();
+        await voice.waitFor();
+        const [form, plus, input, mic, primary] = await Promise.all(
+            [composer, trigger, message, dictation, voice].map(control => control.boundingBox())
+        );
+        assert.ok(form.height <= 60 && form.y + form.height >= height - 12);
+        assert.ok(plus.x + plus.width <= input.x && input.x + input.width <= mic.x && mic.x + mic.width <= primary.x);
+        assert.ok([plus, mic, primary].every(button => button.width >= 44 && button.height >= 44));
+        assert.equal(await desktopTools.count(), 0);
+        await capture(page, `phone-composer-${width}`);
+        await trigger.tap();
+        await menu.waitFor();
+        await trigger.tap();
+        await menu.waitFor({ state: 'hidden' });
+    }
+
+    await trigger.press('Enter');
+    await menu.waitFor();
+    await page.keyboard.press('Tab');
+    assert.equal(await menu.getByRole('button', { name: 'Attach files' }).evaluate(button => button === document.activeElement), true);
+    await capture(page, 'phone-composer-tools');
+    const memory = menu.getByRole('switch', { name: 'Memory' });
+    await memory.click();
+    assert.equal(await memory.getAttribute('aria-checked'), 'false');
+    const plugins = menu.getByRole('button', { name: 'Plugins', exact: true });
+    await plugins.click();
+    const back = menu.getByRole('button', { name: 'Back to compose tools' });
+    assert.equal(await back.evaluate(button => button === document.activeElement), true);
+    const google = menu.getByRole('switch', { name: 'Google', exact: true });
+    await google.click();
+    assert.equal(await google.getAttribute('aria-checked'), 'false');
+    await capture(page, 'phone-composer-plugins');
+    await page.keyboard.press('Escape');
+    assert.equal(await plugins.evaluate(button => button === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await trigger.evaluate(button => button === document.activeElement), true);
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+
+    await trigger.tap();
+    const fileChooser = page.waitForEvent('filechooser');
+    await menu.getByRole('button', { name: 'Attach files' }).tap();
+    await (await fileChooser).setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Phone attachment') });
+    await composer.getByRole('button', { name: 'Preview notes.txt' }).waitFor();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    await composer.getByRole('button', { name: 'Remove notes.txt' }).click();
+
+    for (const width of [600, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await desktopTools.waitFor();
+        assert.equal(await trigger.count(), 0);
+        const form = await composer.boundingBox();
+        assert.ok(form.height > 100 && form.y + form.height < 700);
+        await capture(page, `wide-composer-${width}`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await trigger.tap();
+    await message.tap();
+    await menu.waitFor({ state: 'hidden' });
+    await message.fill('Check the compact composer');
+    await composer.getByRole('button', { name: 'Send message' }).tap();
+
+    const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
+    await conversation.getByText('Fixture answer.', { exact: true }).waitFor();
+    const chat = conversation.getByRole('form', { name: 'Conversation composer' });
+    assert.equal(calls.find(call => call.event === 'send_message').body.config.use_memory, false);
+    const liveBounds = await chat.boundingBox();
+    assert.ok(liveBounds.height <= 60);
+    assert.equal(liveBounds.x, 11);
+    await capture(page, 'phone-live-composer');
+    await clickComposerAction(chat, 'View session content');
+    await page.getByRole('dialog', { name: 'Conversation content' }).waitFor();
+    assert.deepEqual(errors, []);
+});
+
 test('normal dictation stays in the composer and uses no Aetheria transcription request', async t => {
     const { page, errors } = await fixture(t, { width: 390, height: 680, finished: true, reducedMotion: 'no-preference' });
     let smartRequests = 0;
@@ -727,7 +820,8 @@ test('normal dictation stays in the composer and uses no Aetheria transcription 
     const message = home.getByRole('textbox', { name: 'Message' });
     await message.fill('A draft with');
     const composer = home.getByRole('form', { name: 'New conversation' });
-    await composer.getByRole('button', { name: 'Plan Mode' }).click();
+    await clickComposerAction(composer, 'Plan Mode');
+    await page.keyboard.press('Escape');
     await page.screenshot({ path: path.join(screenshots, 'home-mobile-plan.png') });
     await home.getByRole('button', { name: 'Normal voice dictation' }).click();
     const stop = home.getByRole('button', { name: 'Stop normal voice dictation' });
@@ -914,7 +1008,7 @@ test('returning accounts send an attachment, review a plan and open saved chats 
         mimeType: 'text/plain',
         buffer: Buffer.from('Fixture notes'),
     });
-    await page.getByRole('button', { name: 'Ultra Think', exact: true }).click();
+    await clickComposerAction(page, 'Ultra Think');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
 
     const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
@@ -923,17 +1017,17 @@ test('returning accounts send an attachment, review a plan and open saved chats 
     assert.equal(sent.accessToken, token);
     assert.equal(sent.thinking_mode, 'ultra');
     assert.equal(sent.files[0].name, 'notes.txt');
-    await conversation.getByRole('button', { name: 'Plan Mode' }).click();
+    await clickComposerAction(conversation, 'Plan Mode');
     await conversation.getByRole('textbox', { name: 'Message' }).fill('Plan a review');
     await conversation.getByRole('button', { name: 'Send message', exact: true }).click();
     await conversation.getByRole('textbox', { name: 'Edit plan' }).fill('Edited plan');
     await conversation.getByRole('button', { name: 'Submit plan' }).click();
     await conversation.getByText('Fixture answer.', { exact: true }).nth(1).waitFor();
     assert.equal(calls.filter(call => call.event === 'send_message').at(-1).body.message, 'Edited plan');
-    await conversation.getByRole('button', { name: 'Start new conversation' }).click();
+    await clickComposerAction(conversation, 'Start new conversation');
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '');
-    await page.getByRole('button', { name: 'View chat history' }).click();
+    await clickComposerAction(page, 'View chat history');
     await page.getByRole('button', { name: /^Saved conversation/ }).click();
     await page.getByText('Saved answer', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
@@ -990,7 +1084,7 @@ for (const { width, status } of [{ width: 1440, status: 'running' }, { width: 39
         await legacy.locator('.reasoning-summary').click();
         assert.equal(await legacy.getByRole('region', { name: 'Deep reasoning text' }).textContent(), 'aand gogo');
 
-        await conversation.getByRole('button', { name: 'Plan Mode' }).click();
+        await clickComposerAction(conversation, 'Plan Mode');
         await send('Prepare a reasoning plan');
         const draft = conversation.getByRole('textbox', { name: 'Edit plan' });
         await draft.waitFor();
@@ -999,9 +1093,9 @@ for (const { width, status } of [{ width: 1440, status: 'running' }, { width: 39
         await plan.locator('.reasoning-summary').click();
         assert.equal(await plan.getByRole('region', { name: 'Deep reasoning text' }).textContent(), 'Review review\n\nFinish.');
 
-        await conversation.getByRole('button', { name: 'Start new conversation' }).click();
+        await clickComposerAction(conversation, 'Start new conversation');
         await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
-        await page.getByRole('button', { name: 'View chat history' }).click();
+        await clickComposerAction(page, 'View chat history');
         await page.getByRole('button', { name: /^Saved conversation/ }).click();
         const saved = page.locator('.history-turn').filter({ hasText: 'Complete answer.' });
         await saved.locator('.reasoning-summary').click();
@@ -1697,10 +1791,6 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     await capture(page, 'shuffle-submenu');
     await tools.getByRole('switch', { name: 'YouTube', exact: true }).scrollIntoViewIfNeeded();
     await capture(page, 'shuffle-submenu-social');
-    await page.setViewportSize({ width: 390, height: 780 });
-    await google.scrollIntoViewIfNeeded();
-    await capture(page, 'shuffle-submenu-mobile');
-    await page.setViewportSize({ width: 1440, height: 900 });
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Profile', exact: true }).click();
