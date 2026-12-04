@@ -732,6 +732,29 @@ test('the phone composer fits at the bottom and opens its tools without changing
     await plugins.click();
     const back = menu.getByRole('button', { name: 'Back to compose tools' });
     assert.equal(await back.evaluate(button => button === document.activeElement), true);
+
+    const panel = await menu.elementHandle();
+    const panelBounds = await menu.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    async function swipePlugins(direction) {
+        const x = Math.round(panelBounds.x + panelBounds.width / 2);
+        const y = Math.round(panelBounds.y + panelBounds.height * (direction < 0 ? 0.7 : 0.3));
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (const distance of [10, 25, 45, 75, 110, 150, 190, 220]) {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + direction * distance }] });
+            await page.evaluate(() => new Promise(requestAnimationFrame));
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    try {
+        await swipePlugins(-1);
+        await page.waitForFunction(node => node.scrollTop > 100, panel, { timeout: 3000 });
+        await swipePlugins(1);
+        await page.waitForFunction(node => node.scrollTop === 0, panel, { timeout: 3000 });
+    } finally {
+        await cdp.detach();
+    }
+
     const google = menu.getByRole('switch', { name: 'Google', exact: true });
     await google.click();
     assert.equal(await google.getAttribute('aria-checked'), 'false');
