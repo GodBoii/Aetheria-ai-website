@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ComputerWorkspaceShortcut } from './ComputerWorkspaceShortcut';
 import { HomeIcon, type HomeIconName } from './HomeIcon';
 
@@ -151,6 +151,7 @@ export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onO
   const railId = useId();
   const rail = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const restoreToggleFocus = useRef(false);
   const tooltip = useRef<HTMLSpanElement>(null);
   const [invalidAvatar, setInvalidAvatar] = useState<string>();
   const [mobile, setMobile] = useState(() => matchMedia(mobileDockQuery).matches);
@@ -170,19 +171,27 @@ export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onO
     return () => media.removeEventListener('change', updateLayout);
   }, []);
 
+  useLayoutEffect(() => {
+    if (expanded) {
+      rail.current?.querySelector('button')?.focus({ preventScroll: true });
+    } else if (restoreToggleFocus.current) {
+      restoreToggleFocus.current = false;
+      toggle.current?.focus({ preventScroll: true });
+    }
+  }, [expanded]);
+
   useEffect(() => {
     if (!mobile || !expanded) return;
 
     function dismissOnOutsidePress(event: PointerEvent) {
-      if (!(event.target instanceof Node) || rail.current?.contains(event.target) || toggle.current?.contains(event.target)) return;
-      if (rail.current?.contains(document.activeElement)) toggle.current?.focus();
+      if (!(event.target instanceof Node) || rail.current?.contains(event.target)) return;
       setExpanded(false);
     }
 
     function dismissOnEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
-      toggle.current?.focus();
+      restoreToggleFocus.current = true;
       setExpanded(false);
     }
 
@@ -194,9 +203,9 @@ export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onO
     };
   }, [mobile, expanded]);
 
-  function openPanel(panel: DockPanel) {
+  function openPanel(panel: DockPanel, shortcut: HTMLButtonElement) {
     if (mobile) {
-      toggle.current?.focus();
+      shortcut.focus({ preventScroll: true });
       setExpanded(false);
     }
     onOpen(panel);
@@ -205,15 +214,15 @@ export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onO
   return (
     <>
       <button className="home-dock-toggle" ref={toggle} type="button"
-        aria-label="Workspace sidebar" aria-controls={railId} aria-expanded={expanded}
-        onClick={() => setExpanded(previous => !previous)}>
+        aria-label="Workspace sidebar" aria-controls={railId} aria-expanded={expanded} hidden={expanded}
+        onClick={() => setExpanded(true)}>
         <HomeIcon name="sidebar" />
       </button>
       <nav className="home-dock" id={railId} ref={rail} aria-label="Workspace shortcuts"
         data-expanded={expanded} inert={mobile && !expanded}>
         {shortcuts.map(({ label, panel, icon }) => (
           <button key={icon} className="home-icon-button" type="button"
-            aria-label={label} data-label={label} onClick={() => openPanel(panel)}>
+            aria-label={label} data-label={label} onClick={event => openPanel(panel, event.currentTarget)}>
             {panel === 'profile' && avatarUrl && avatarUrl !== invalidAvatar
               ? <img src={avatarUrl} alt="" width="22" height="22" onError={() => setInvalidAvatar(avatarUrl)} />
               : <HomeIcon name={icon} />}
