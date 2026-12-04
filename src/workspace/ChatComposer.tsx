@@ -288,10 +288,10 @@ export function ChatComposer({
             setShowTools(false);
             toolsTrigger.current?.focus();
           }}>
-            <button ref={toolsTrigger} type="button" aria-label="Configure memory and tools" title="Configure memory and tools" aria-expanded={showTools} aria-controls={menuId} onClick={() => setShowTools(!showTools)}><HomeIcon name="shuffle" /></button>
+            <button ref={toolsTrigger} type="button" aria-label="Configure memory and plugins" title="Configure memory and plugins" aria-expanded={showTools} aria-controls={menuId} onClick={() => setShowTools(!showTools)}><HomeIcon name="shuffle" /></button>
             <div className="home-composer-tools" id={menuId} hidden={!showTools}>
               <button type="button" role="switch" aria-checked={memory} onClick={() => setMemory(!memory)}><HomeIcon name="brain" /> Memory <span className="home-memory-switch" /></button>
-              <button type="button" ref={submenuTrigger} aria-expanded={submenu} onClick={() => setSubmenu(!submenu)}><HomeIcon name="wrench" /> Tools <HomeIcon name="right" /></button>
+              <button type="button" ref={submenuTrigger} aria-expanded={submenu} onClick={() => setSubmenu(!submenu)}><HomeIcon name="wrench" /> Plugins <HomeIcon name="right" /></button>
               {showTools && submenu && <ToolsSubmenu />}
             </div>
           </div>
