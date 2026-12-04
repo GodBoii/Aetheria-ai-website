@@ -44,11 +44,16 @@ function ToolDetails({ label, name, preview, request }: { label: ReactNode; name
 
 export function ReasoningDisclosure({ entries, theme, request, active = false, status }: Props) {
   const motionPaused = useMotionPaused();
-  const hasEntries = entries.length > 0;
+  const display = entries.flatMap((entry, index) => {
+    if (entry.kind !== 'reasoning') return [{ entry, index }];
+    const text = entry.text.replace(/<\/?(?:think|reasoning)>/gi, '').replace(/\r\n?/g, '\n');
+    return text.trim() ? [{ entry: { ...entry, text }, index }] : [];
+  });
+  const hasEntries = display.length > 0;
   if (!hasEntries && !active) return null;
-  const thoughts = entries.filter(entry => entry.kind === 'reasoning').length;
-  const tools = entries.filter(entry => entry.kind === 'tool').length;
-  const agents = new Set(entries.map(entry => entry.scope || entry.owner)).size;
+  const thoughts = display.filter(({ entry }) => entry.kind === 'reasoning').length;
+  const tools = display.filter(({ entry }) => entry.kind === 'tool').length;
+  const agents = new Set(display.map(({ entry }) => entry.scope || entry.owner)).size;
   const counts = [countLabel(thoughts, 'thought'), countLabel(agents, 'agent'), countLabel(tools, 'tool')].filter(Boolean);
 
   return (
@@ -64,7 +69,7 @@ export function ReasoningDisclosure({ entries, theme, request, active = false, s
         {hasEntries && <Chevron />}
       </summary>
       <div className="reasoning-entries">
-        {entries.map((entry, index) => {
+        {display.map(({ entry, index }) => {
           // Entries keep their original slot as a stream appends text or updates a tool.
           if (entry.kind === 'tool') {
             const status = entry.status === 'running' && !active ? 'Started' : entry.status;
