@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ComputerWorkspaceShortcut } from './ComputerWorkspaceShortcut';
 import { HomeIcon, type HomeIconName } from './HomeIcon';
 
@@ -12,6 +12,7 @@ type DockPanel = typeof shortcuts[number]['panel'];
 
 const magnification = 0.42;
 const reach = 12;
+const mobileDockQuery = '(max-width: 720px)';
 
 function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
   const buttons = Array.from(rail.querySelectorAll<HTMLButtonElement>('.home-icon-button'));
@@ -147,26 +148,80 @@ function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
 }
 
 export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onOpen: (panel: DockPanel) => void }) {
+  const railId = useId();
   const rail = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const tooltip = useRef<HTMLSpanElement>(null);
   const [invalidAvatar, setInvalidAvatar] = useState<string>();
+  const [mobile, setMobile] = useState(() => matchMedia(mobileDockQuery).matches);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (rail.current && tooltip.current) return animateDock(rail.current, tooltip.current);
   }, []);
 
+  useEffect(() => {
+    const media = matchMedia(mobileDockQuery);
+    function updateLayout() {
+      setMobile(media.matches);
+      setExpanded(false);
+    }
+    media.addEventListener('change', updateLayout);
+    return () => media.removeEventListener('change', updateLayout);
+  }, []);
+
+  useEffect(() => {
+    if (!mobile || !expanded) return;
+
+    function dismissOnOutsidePress(event: PointerEvent) {
+      if (!(event.target instanceof Node) || rail.current?.contains(event.target) || toggle.current?.contains(event.target)) return;
+      if (rail.current?.contains(document.activeElement)) toggle.current?.focus();
+      setExpanded(false);
+    }
+
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      toggle.current?.focus();
+      setExpanded(false);
+    }
+
+    document.addEventListener('pointerdown', dismissOnOutsidePress);
+    window.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOnOutsidePress);
+      window.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [mobile, expanded]);
+
+  function openPanel(panel: DockPanel) {
+    if (mobile) {
+      toggle.current?.focus();
+      setExpanded(false);
+    }
+    onOpen(panel);
+  }
+
   return (
-    <nav className="home-dock" ref={rail} aria-label="Workspace shortcuts">
-      {shortcuts.map(({ label, panel, icon }) => (
-        <button key={icon} className="home-icon-button" type="button"
-          aria-label={label} data-label={label} onClick={() => onOpen(panel)}>
-          {panel === 'profile' && avatarUrl && avatarUrl !== invalidAvatar
-            ? <img src={avatarUrl} alt="" width="22" height="22" onError={() => setInvalidAvatar(avatarUrl)} />
-            : <HomeIcon name={icon} />}
-        </button>
-      ))}
-      <ComputerWorkspaceShortcut />
-      <span className="home-dock-tooltip" ref={tooltip} aria-hidden="true" />
-    </nav>
+    <>
+      <button className="home-dock-toggle" ref={toggle} type="button"
+        aria-label="Workspace sidebar" aria-controls={railId} aria-expanded={expanded}
+        onClick={() => setExpanded(previous => !previous)}>
+        <HomeIcon name="sidebar" />
+      </button>
+      <nav className="home-dock" id={railId} ref={rail} aria-label="Workspace shortcuts"
+        data-expanded={expanded} inert={mobile && !expanded}>
+        {shortcuts.map(({ label, panel, icon }) => (
+          <button key={icon} className="home-icon-button" type="button"
+            aria-label={label} data-label={label} onClick={() => openPanel(panel)}>
+            {panel === 'profile' && avatarUrl && avatarUrl !== invalidAvatar
+              ? <img src={avatarUrl} alt="" width="22" height="22" onError={() => setInvalidAvatar(avatarUrl)} />
+              : <HomeIcon name={icon} />}
+          </button>
+        ))}
+        <ComputerWorkspaceShortcut />
+        <span className="home-dock-tooltip" ref={tooltip} aria-hidden="true" />
+      </nav>
+    </>
   );
 }
