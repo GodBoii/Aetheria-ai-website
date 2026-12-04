@@ -32,23 +32,25 @@ export function SmartVoiceRing({ status, theme }: { status: VoiceStatus; theme: 
   );
 }
 
-function ProcessingBeam({ theme, paused }: { theme: Theme; paused: boolean }) {
+function ProcessingBeam({ theme, paused, borderRadius }: { theme: Theme; paused: boolean; borderRadius: number }) {
   const [start] = useState(() => performance.now());
-  return <VoiceBeam theme={theme} paused={paused} borderRadius={16} flow={0} style={{ height: '100%' }} children={null} motion={() => {
+  return <VoiceBeam theme={theme} paused={paused} borderRadius={borderRadius} flow={0} style={{ height: '100%' }} children={null} motion={() => {
     const elapsed = performance.now() - start;
     const gather = Math.min(elapsed / 250, 1);
     return { gather, offset: gather * .85 * Math.sin(elapsed * 2 * Math.PI / 2200), heldLevel: .55 };
   }} />;
 }
 
-export function ComposerVoiceBeam({ status, theme, paused }: { status: VoiceStatus; theme: Theme; paused: boolean }) {
+export function ComposerVoiceBeam({ status, theme, paused, borderRadius = 16 }: {
+  status: VoiceStatus; theme: Theme; paused: boolean; borderRadius?: number;
+}) {
   return (
     <div className="composer-voice-beam" aria-hidden="true">
       <Suspense>
         {status.phase === 'listening'
           ? <VoiceBeam stream={status.stream} level={status.mode === 'dictation' && status.speaking ? .65 : 0}
-              colorVariant="colorful" theme={theme} paused={paused} borderRadius={16} style={{ height: '100%' }} children={null} />
-          : <ProcessingBeam theme={theme} paused={paused} />}
+              colorVariant="colorful" theme={theme} paused={paused} borderRadius={borderRadius} style={{ height: '100%' }} children={null} />
+          : <ProcessingBeam theme={theme} paused={paused} borderRadius={borderRadius} />}
       </Suspense>
     </div>
   );
