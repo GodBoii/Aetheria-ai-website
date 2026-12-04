@@ -213,3 +213,32 @@
   .home-template-card { flex-basis: 180px; }
   .home-template-check { top: 82px; }
 }
+
+.aetheria-home:has(.home-stage > [data-phone-composer]) {
+  --home-mark-center: 55dvh;
+  --home-mark-size: min(40vw, 26dvh, 156px);
+  --home-mark-gap: clamp(8px, 2dvh, 16px);
+
+  .home-particle-mark {
+    inset: var(--home-mark-center) 50vw auto auto;
+    width: var(--home-mark-size);
+    transform: translate(50%, -50%);
+  }
+
+  .home-welcome {
+    top: calc(var(--home-mark-center) - var(--home-mark-size) / 2 - var(--home-mark-gap));
+    width: min(calc(100% - 32px), 500px);
+    transform: translateY(-100%);
+  }
+
+  .home-welcome h1 {
+    margin-bottom: 6px;
+    font-size: 1.625rem;
+  }
+
+  .home-welcome p { font-size: 1.0625rem; }
+
+  .home-stage > .home-templates {
+    margin-block-start: calc(var(--home-mark-center) + var(--home-mark-size) / 2 + var(--home-mark-gap));
+  }
+}
