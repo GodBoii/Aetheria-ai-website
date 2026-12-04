@@ -52,7 +52,7 @@ type PlanReview = { run: Run; text: string };
 type Question = { id: string; title: string; choices: string[]; multi: boolean };
 export type AgentQuestions = { requestId: string; questions: Question[]; messageId: string };
 
-const defaults = Object.fromEntries(workspaceTools.map(([key]) => [key, true]));
+const defaults = Object.fromEntries(workspaceTools.flatMap(([, , keys]) => keys.map(key => [key, true])));
 const hasText = (value: unknown): value is string => typeof value === 'string' && Boolean(value);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request could not complete.';
 
