@@ -538,6 +538,7 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     await mobileHome.getByRole('button', { name: 'Toggle Theme' }).click();
     const sidebar = mobileHome.getByRole('button', { name: 'Workspace sidebar' });
     await sidebar.tap();
+    await sidebar.waitFor({ state: 'hidden' });
     const mobileTrigger = mobileHome.getByRole('button', { name: 'Computer Workspace' });
     const mobileCard = mobileHome.locator('.home-computer-card');
     await mobileTrigger.tap();
@@ -554,6 +555,7 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     await capture(touch.page, 'computer-workspace-light-mobile');
     await touch.page.touchscreen.tap(315, 400);
     assert.equal(await mobileCard.getAttribute('data-open'), 'false');
+    await sidebar.waitFor();
     assert.equal(await sidebar.getAttribute('aria-expanded'), 'false');
     assert.deepEqual(touch.errors, []);
 });
@@ -568,6 +570,8 @@ test('the mobile home sidebar slides over the composer and returns focus when di
     const composer = page.getByRole('form', { name: 'New conversation' });
     await toggle.waitFor();
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle.evaluate(element => getComputedStyle(element).backgroundColor), 'rgba(0, 0, 0, 0)');
+    assert.equal(await toggle.evaluate(element => getComputedStyle(element).borderTopWidth), '0px');
     assert.equal(await dock.count(), 0);
     assert.equal(await rail.evaluate(element => element.inert), true);
     const closedBounds = await composer.boundingBox();
@@ -576,21 +580,26 @@ test('the mobile home sidebar slides over the composer and returns focus when di
 
     await toggle.focus();
     await page.keyboard.press('Enter');
-    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    await toggle.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.querySelector('.home-dock').getBoundingClientRect().left === 0);
     assert.deepEqual(await composer.boundingBox(), closedBounds);
     assert.equal(await rail.evaluate(element => getComputedStyle(element).transitionProperty.includes('transform')), true);
     await capture(page, 'home-sidebar-open');
     const profile = dock.getByRole('button', { name: 'Profile' });
-    await page.keyboard.press('Tab');
     assert.equal(await profile.evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press('Tab');
+    assert.equal(await dock.getByRole('button', { name: 'Tasks' }).evaluate(element => element === document.activeElement), true);
     await page.keyboard.press('Escape');
+    await toggle.waitFor();
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(await toggle.evaluate(element => element === document.activeElement), true);
 
     await toggle.click();
-    await composer.getByRole('textbox', { name: 'Message' }).click();
+    const message = composer.getByRole('textbox', { name: 'Message' });
+    await message.click();
+    await toggle.waitFor();
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await message.evaluate(element => element === document.activeElement), true);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await toggle.click();
     const railStyle = await rail.evaluate(element => getComputedStyle(element).transitionProperty);
