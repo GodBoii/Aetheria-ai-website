@@ -1539,7 +1539,7 @@ test('the vault grid shows large images, first PDF pages and text snippets', asy
     assert.deepEqual(errors, []);
 });
 
-test('desktop tools, search, file drop, and streamed conversation controls', async t => {
+test('desktop plugins, search, file drop, and streamed conversation controls', async t => {
     const report = Promise.withResolvers();
     const { page, errors, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference', reportGate: report.promise });
     await page.route('https://preview.example.test/report.md', route => route.fulfill({ contentType: 'text/plain', body: 'Downloaded report fixture.' }));
@@ -1548,9 +1548,9 @@ test('desktop tools, search, file drop, and streamed conversation controls', asy
     }));
     await page.goto(origin);
     await signIn(page);
-    await page.getByRole('button', { name: 'Configure memory and tools' }).click();
-    await page.getByRole('button', { name: 'Tools', exact: true }).click();
-    const tools = page.getByRole('group', { name: 'Agent tools' });
+    await page.getByRole('button', { name: 'Configure memory and plugins' }).click();
+    await page.getByRole('button', { name: 'Plugins', exact: true }).click();
+    const tools = page.getByRole('group', { name: 'Plugins' });
     const google = tools.getByRole('switch', { name: 'Google', exact: true });
     assert.equal(await tools.getByRole('switch', { name: /^(Gmail|Google Drive|Google Sheets)$/ }).count(), 0);
     assert.equal(await google.getAttribute('aria-checked'), 'true');
