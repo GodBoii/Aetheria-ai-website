@@ -78,6 +78,8 @@
 .home-window-controls[data-expanded='true'] .home-window-chevron svg { transform: rotate(180deg); }
 .home-window-status { position: absolute; top: 100%; right: 0; width: 190px; padding: 8px 10px; margin: 5px; background: var(--home-card); border: 1px solid var(--home-line); border-radius: 8px; font-size: 12px; }
 
+.home-dock-toggle { display: none; }
+
 .home-welcome {
   position: absolute;
   top: max(100px, 25dvh);
@@ -161,12 +163,46 @@
 }
 
 @media (max-width: 720px) {
-  .home-stage { margin-left: 40px; padding-inline: 11px; }
-  .home-welcome { width: calc(100% - 62px); }
+  .home-space { inset-inline: 0; }
+  .home-particle-mark { inset-inline-start: 54px; }
+  .home-stage { padding-inline: 11px; }
+  .home-welcome { width: calc(100% - 22px); }
+  .home-dock-toggle {
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: var(--home-text);
+    background: var(--home-rail);
+    border: 1px solid var(--home-line);
+    border-radius: 0 0 7px 0;
+  }
+  .home-dock-toggle svg { width: 20px; height: 20px; }
+  .aetheria-home .home-dock-toggle:focus-visible { outline-offset: -4px; }
+  .home-dock-toggle[aria-expanded='true'] { background: var(--home-card); }
+  .aetheria-home .home-dock {
+    width: 44px;
+    padding-top: 54px;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform 200ms var(--home-ease), visibility 200ms;
+  }
+  .aetheria-home .home-dock[data-expanded='true'] {
+    visibility: visible;
+    transform: translateX(0);
+  }
   .home-composer:where([data-surface='home']) { width: 100%; }
   .home-templates { width: 100%; }
   .home-template-card { flex-basis: 200px; }
   .home-template-check { top: 94px; }
+}
+
+@media (max-width: 720px) and (prefers-reduced-motion: reduce) {
+  .aetheria-home .home-dock { transition: none; }
 }
 
 @media (max-width: 480px) {
