@@ -406,6 +406,7 @@ test('the home dock, voice waveform and composer edges follow desktop motion and
     const dock = home.getByRole('navigation', { name: 'Workspace shortcuts' });
     const profile = dock.getByRole('button', { name: 'Profile' });
     const tasks = dock.getByRole('button', { name: 'Tasks' });
+    assert.equal(await home.getByRole('button', { name: 'Workspace sidebar' }).count(), 0);
     assert.equal(await home.getAttribute('data-animated-icons'), 'true');
     await home.getByRole('heading', { name: 'Hello Robin' }).waitFor();
     assert.equal(await home.getByRole('button', { name: 'Create slides' }).count(), 0);
@@ -535,6 +536,8 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     const mobileHome = touch.page.getByRole('main', { name: 'Aetheria home' });
     await mobileHome.getByRole('button', { name: 'Window controls' }).click();
     await mobileHome.getByRole('button', { name: 'Toggle Theme' }).click();
+    const sidebar = mobileHome.getByRole('button', { name: 'Workspace sidebar' });
+    await sidebar.tap();
     const mobileTrigger = mobileHome.getByRole('button', { name: 'Computer Workspace' });
     const mobileCard = mobileHome.locator('.home-computer-card');
     await mobileTrigger.tap();
@@ -549,9 +552,57 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320);
     assert.equal(await mobileCard.locator('canvas').count(), 0);
     await capture(touch.page, 'computer-workspace-light-mobile');
-    await touch.page.touchscreen.tap(315, 300);
-    assert.equal(await mobileTrigger.getAttribute('aria-expanded'), 'false');
+    await touch.page.touchscreen.tap(315, 400);
+    assert.equal(await mobileCard.getAttribute('data-open'), 'false');
+    assert.equal(await sidebar.getAttribute('aria-expanded'), 'false');
     assert.deepEqual(touch.errors, []);
+});
+
+test('the mobile home sidebar slides over the composer and returns focus when dismissed', async t => {
+    const { page, errors } = await fixture(t, { width: 390, height: 844, finished: true, reducedMotion: 'no-preference' });
+    await page.goto(origin);
+    await signIn(page);
+    const toggle = page.getByRole('button', { name: 'Workspace sidebar' });
+    const dock = page.getByRole('navigation', { name: 'Workspace shortcuts' });
+    const rail = page.locator('.home-dock');
+    const composer = page.getByRole('form', { name: 'New conversation' });
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await dock.count(), 0);
+    assert.equal(await rail.evaluate(element => element.inert), true);
+    const closedBounds = await composer.boundingBox();
+    assert.equal(closedBounds.x, 11);
+    await capture(page, 'home-sidebar-closed');
+
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    await page.waitForFunction(() => document.querySelector('.home-dock').getBoundingClientRect().left === 0);
+    assert.deepEqual(await composer.boundingBox(), closedBounds);
+    assert.equal(await rail.evaluate(element => getComputedStyle(element).transitionProperty.includes('transform')), true);
+    await capture(page, 'home-sidebar-open');
+    const profile = dock.getByRole('button', { name: 'Profile' });
+    await page.keyboard.press('Tab');
+    assert.equal(await profile.evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle.evaluate(element => element === document.activeElement), true);
+
+    await toggle.click();
+    await composer.getByRole('textbox', { name: 'Message' }).click();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await toggle.click();
+    const railStyle = await rail.evaluate(element => getComputedStyle(element).transitionProperty);
+    assert.equal(railStyle, 'none');
+    await profile.click();
+    const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    await account.waitFor();
+    await page.keyboard.press('Escape');
+    await account.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.matches('.home-dock-toggle'));
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(errors, []);
 });
 
 test('normal dictation stays in the composer and uses no Aetheria transcription request', async t => {
@@ -807,6 +858,7 @@ test('returning accounts send an attachment, review a plan and open saved chats 
     await page.getByText('Saved answer', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Close Chats', exact: true }).click();
+    await page.getByRole('button', { name: 'Workspace sidebar' }).click();
     await page.getByRole('button', { name: 'Profile', exact: true }).click();
     const account = page.getByRole('dialog', { name: 'Account', exact: true });
     await account.getByText('Lifetime Usage', { exact: true }).waitFor();
@@ -1041,7 +1093,7 @@ test('Account opens over home and saves desktop personalization without loading 
     await capture(page, 'account-phone');
     await page.keyboard.press('Escape');
     await account.waitFor({ state: 'hidden' });
-    assert.equal(await profile.evaluate(button => button === document.activeElement), true);
+    await page.waitForFunction(() => document.activeElement?.matches('.home-dock-toggle'));
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
     assert.deepEqual(errors, []);
 });
@@ -1050,6 +1102,7 @@ test('Tasks creates a scheduled task and returns to home', async t => {
     const { page, calls, errors } = await fixture(t, { finished: true, width: 390, height: 680, reducedMotion: 'no-preference' });
     await page.goto(origin);
     await signIn(page);
+    await page.getByRole('button', { name: 'Workspace sidebar' }).click();
     await page.getByRole('navigation', { name: 'Workspace shortcuts' }).getByRole('button', { name: 'Tasks', exact: true }).click();
     const taskWindow = page.getByRole('dialog', { name: 'Tasks', exact: true });
     await taskWindow.getByText('Create your first task', { exact: true }).waitFor();
@@ -1387,6 +1440,7 @@ test('Manage Plans compares server prices and keeps Account in place on desktop 
         const { page, errors } = await fixture(t, { width, height: 864, finished: true });
         await page.goto(origin);
         await signIn(page);
+        if (width === 390) await page.getByRole('button', { name: 'Workspace sidebar' }).click();
         await page.getByRole('button', { name: 'Profile', exact: true }).click();
         const trigger = page.getByRole('button', { name: 'Manage Plans', exact: true });
         await trigger.click();
