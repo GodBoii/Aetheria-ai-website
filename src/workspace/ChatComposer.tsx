@@ -4,12 +4,15 @@ import { HomeIcon } from '../home/HomeIcon';
 import { useMotionPaused } from '../useMotionPaused';
 import { ToolsSubmenu } from './ToolSettings';
 import { ComposerAttachments } from './ComposerAttachments';
+import { MobileComposerMenu } from './MobileComposerMenu';
 import { ComposerVoiceBeam, DictationWave, SmartVoiceRing } from './ComposerVoice';
 import { useComposerVoice } from './useDictation';
+import { usePhoneComposer } from './usePhoneComposer';
 import { attachmentError, fileKey, isVideo, maxAttachments } from './attachment-files';
 import type { ApiRequest } from '../account-api';
 import './chat-composer.css';
 import './composer-motion.css';
+import './mobile-composer.css';
 
 export interface ComposerSubmission {
   prompt: string;
@@ -69,6 +72,7 @@ export function ChatComposer({
   const [error, setError] = useState('');
   const [draggingFiles, setDraggingFiles] = useState(false);
   const menuId = useId();
+  const form = useRef<HTMLFormElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const localInput = useRef<HTMLTextAreaElement>(null);
   const textarea = inputRef ?? localInput;
@@ -92,6 +96,9 @@ export function ChatComposer({
   const dictation = voiceStatus?.mode === 'dictation' ? voiceStatus : undefined;
   const smart = voiceStatus?.mode === 'smart' ? voiceStatus : undefined;
   const busy = stage !== 'ready' || pending;
+  const newChatDisabled = pending || stage === 'stopping' || Boolean(voiceStatus);
+  const phone = usePhoneComposer(form, active);
+  const borderRadius = phone ? 28 : 16;
   const motionPaused = useMotionPaused();
 
   const receiveDrop = useRef<(files: FileList) => void>(() => {});
@@ -218,14 +225,15 @@ export function ChatComposer({
   function toggleUltra() {
     if (!ultra && files.some(isVideo)) {
       setError('Remove video attachments to use Ultra Think.');
-      return;
+      return false;
     }
     setError('');
     setUltra(!ultra);
+    return true;
   }
 
   return (
-    <form className="home-composer chat-composer" data-surface={surface}
+    <form ref={form} className="home-composer chat-composer" data-surface={surface} data-phone-composer={phone || undefined}
       aria-label={surface === 'home' ? 'New conversation' : 'Conversation composer'} data-theme={theme} data-mode={mode}
       data-attachments={files.length > 0} data-drag-over={draggingFiles}
       data-motion-paused={!active || motionPaused || undefined}
@@ -233,7 +241,7 @@ export function ChatComposer({
     >
       {mode === 'standard' && (
         <BorderBeam className="composer-border-beam" aria-hidden="true" size="md" theme={theme}
-          colorVariant="colorful" strength={.7} duration={5} glowSize={.8} borderRadius={16}
+          colorVariant="colorful" strength={.7} duration={5} glowSize={.8} borderRadius={borderRadius}
           active={active && !motionPaused && !voiceStatus}>{null}</BorderBeam>
       )}
       {draggingFiles && <div className="composer-drop-overlay" role="status"><HomeIcon name="attach" /><strong>Drop files to attach</strong></div>}
@@ -255,8 +263,11 @@ export function ChatComposer({
           </>
         )}
       </ComposerAttachments>
-      {voiceStatus && voiceStatus.phase !== 'starting' && <ComposerVoiceBeam status={voiceStatus} theme={theme} paused={motionPaused} />}
-      <textarea ref={textarea} aria-label="Message" placeholder="Ask anything" rows={1} spellCheck value={draft} onChange={event => {
+      {voiceStatus && voiceStatus.phase !== 'starting' && <ComposerVoiceBeam status={voiceStatus} theme={theme} paused={motionPaused} borderRadius={borderRadius} />}
+      {phone && <MobileComposerMenu memory={memory} plan={plan} ultra={ultra} newChatDisabled={newChatDisabled}
+        onToggleMemory={() => setMemory(!memory)} onTogglePlan={() => setPlan(!plan)} onToggleUltra={toggleUltra}
+        onAttach={() => filePicker.current?.click()} onOpenHistory={onOpenHistory} onOpenContent={onOpenContent} onNewChat={newChat} />}
+      <textarea ref={textarea} aria-label="Message" placeholder={phone ? 'Ask anything…' : 'Ask anything'} rows={1} spellCheck value={draft} onChange={event => {
         latestDraft.current = event.target.value;
         onDraftChange(event.target.value);
       }}
@@ -272,8 +283,8 @@ export function ChatComposer({
         voiceStatus.phase === 'starting' ? 'Opening microphone…' : voiceStatus.phase === 'transcribing' ? 'Finishing transcription…' : 'Listening…'
       )}</p>
       <div className="home-composer-toolbar">
-        <div className="home-toolbar-group">
-          <button type="button" aria-label="Start new conversation" title="Start new conversation" disabled={pending || stage === 'stopping' || Boolean(voiceStatus)} onClick={newChat}><HomeIcon name="plus" /></button>
+        <div className="home-toolbar-group" hidden={phone}>
+          <button type="button" aria-label="Start new conversation" title="Start new conversation" disabled={newChatDisabled} onClick={newChat}><HomeIcon name="plus" /></button>
           <input type="file" multiple hidden ref={filePicker} onChange={({ currentTarget }) => {
             if (currentTarget.files) addFiles(currentTarget.files);
             currentTarget.value = '';
