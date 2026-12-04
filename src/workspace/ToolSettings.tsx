@@ -34,8 +34,8 @@ function ToolIcon({ icon }: { icon: typeof workspaceTools[number][0] }) {
 export function ToolsSubmenu() {
   const prefs = useContext(ToolPreferences);
   if (!prefs) return null;
-  return <div className="shuffle-submenu" role="group" aria-label="Agent tools">
-    <h3>Tools &amp; plugins</h3>
+  return <div className="shuffle-submenu" role="group" aria-label="Plugins">
+    <h3>Plugins</h3>
     {workspaceTools.map(([icon, label, keys]) => {
       const enabled = keys.every(key => prefs.values[key] !== false);
       return <button key={icon} data-tool={icon} type="button" role="switch" aria-checked={enabled}
