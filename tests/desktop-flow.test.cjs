@@ -637,6 +637,45 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     assert.deepEqual(touch.errors, []);
 });
 
+test('the home greeting sits above a centered particle logo only on phones', async t => {
+    const { page, errors } = await fixture(t, { finished: true, hasTouch: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    const space = page.locator('.home-space[data-particles="active"]');
+    const mark = space.locator('.home-particle-mark');
+    const welcome = page.locator('.home-welcome');
+    const composer = page.getByRole('form', { name: 'New conversation' });
+
+    for (const [name, width, height, phone] of [
+        ['phone', 390, 844, true],
+        ['narrow-phone', 320, 568, true],
+        ['landscape-phone', 844, 390, true],
+        ['tablet', 768, 1024, false],
+        ['desktop', 1440, 900, false],
+    ]) {
+        await page.setViewportSize({ width, height });
+        await page.locator(`.home-composer[data-surface="home"]${phone ? '[data-phone-composer]' : ':not([data-phone-composer])'}`).waitFor();
+        const logo = await mark.boundingBox();
+        const greeting = await welcome.boundingBox();
+        if (phone) {
+            const input = await composer.boundingBox();
+            assert.ok(Math.abs(logo.x + logo.width / 2 - width / 2) < 1, name);
+            assert.ok(Math.abs(logo.y + logo.height / 2 - height / 2) < height / 8, name);
+            assert.ok(greeting.y > 44 && greeting.y + greeting.height < logo.y, name);
+            assert.ok(logo.y + logo.height < input.y, name);
+        } else {
+            const canvas = await space.boundingBox();
+            assert.equal(logo.x - canvas.x, 10, name);
+            assert.equal(logo.y, 10, name);
+            assert.equal(logo.width, 112, name);
+            assert.ok(Math.abs(greeting.y + greeting.height / 2 - height / 4) < 1, name);
+        }
+        await capture(page, `home-greeting-${name}`);
+    }
+    assert.deepEqual(errors, []);
+});
+
 test('the mobile home sidebar slides over the composer and returns focus when dismissed', async t => {
     const { page, errors } = await fixture(t, { width: 390, height: 844, finished: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
