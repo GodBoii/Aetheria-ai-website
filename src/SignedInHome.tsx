@@ -169,7 +169,10 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const avatarUrl = typeof avatar === 'string' && /^https:\/\//i.test(avatar) ? avatar : null;
 
   return (
-    <ToolPreferences.Provider value={{ values: tools, toggle: (key, enabled) => setTools(previous => ({ ...previous, [key]: enabled })) }}>
+    <ToolPreferences.Provider value={{ values: tools, toggle: (key, enabled) => {
+      const keys = typeof key === 'string' ? [key] : key;
+      setTools(previous => ({ ...previous, ...Object.fromEntries(keys.map(key => [key, enabled])) }));
+    } }}>
       <div ref={home} hidden={conversationVisible} inert={overlay !== null}>
         <HomeScreen
           request={request}
