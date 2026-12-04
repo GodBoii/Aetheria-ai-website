@@ -1,10 +1,16 @@
 export const workspaceTools = [
-  ['internet_search', 'Web search'], ['coding_assistant', 'Cloud coding'], ['enable_browser', 'Cloud browser'],
-  ['enable_github', 'GitHub'], ['enable_google_email', 'Gmail'], ['enable_google_drive', 'Google Drive'],
-  ['enable_google_sheets', 'Google Sheets'], ['enable_supabase', 'Supabase'], ['enable_vercel', 'Vercel'],
-  ['enable_composio_whatsapp', 'WhatsApp'], ['enable_composio_facebook', 'Facebook'],
-  ['enable_composio_instagram', 'Instagram'], ['enable_composio_youtube', 'YouTube'],
+  ['search', 'Web search', ['internet_search']],
+  ['code', 'Cloud coding', ['coding_assistant']],
+  ['browser', 'Cloud browser', ['enable_browser']],
+  ['github', 'GitHub', ['enable_github']],
+  ['google', 'Google', ['enable_google_email', 'enable_google_drive', 'enable_google_sheets']],
+  ['supabase', 'Supabase', ['enable_supabase']],
+  ['vercel', 'Vercel', ['enable_vercel']],
+  ['whatsapp', 'WhatsApp', ['enable_composio_whatsapp']],
+  ['facebook', 'Facebook', ['enable_composio_facebook']],
+  ['instagram', 'Instagram', ['enable_composio_instagram']],
+  ['youtube', 'YouTube', ['enable_composio_youtube']],
 ] as const;
 
-export type ToolKey = typeof workspaceTools[number][0];
+export type ToolKey = typeof workspaceTools[number][2][number];
 export type ToolSettings = Partial<Record<ToolKey, boolean>>;
