@@ -215,7 +215,7 @@
 }
 
 .aetheria-home:has(.home-stage > [data-phone-composer]) {
-  --home-mark-center: 55dvh;
+  --home-mark-center: 52dvh;
   --home-mark-size: min(40vw, 26dvh, 156px);
   --home-mark-gap: clamp(8px, 2dvh, 16px);
 
