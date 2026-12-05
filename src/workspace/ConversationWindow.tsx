@@ -223,7 +223,7 @@ export function ConversationWindow({
                 {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
                 {turn.error && <p className="conversation-error" role="alert">{turn.error}</p>}
                 {turn.answer && turn.id !== run.activeTurnId && (
-                  <ReplyActions answer={turn.answer} actions={replyActions} />
+                  <ReplyActions turn={turn} actions={replyActions} />
                 )}
               </div>
             </section>
@@ -250,7 +250,7 @@ export function ConversationWindow({
       <footer className="conversation-composer-slot" ref={composerSlot}>
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage && replyActions.sharedAnswer === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
+        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
