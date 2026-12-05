@@ -1,39 +1,38 @@
 import type { Turn } from './useConversation';
+import { buildConversationPdfHtml } from './ConversationPdfDocument';
 
-export type ExportTurn = Pick<Turn, 'prompt' | 'answer' | 'files'>;
+export type ExportTurn = Pick<Turn, 'prompt' | 'answer' | 'files'> & Partial<Pick<Turn, 'media'>>;
 
-export async function exportConversation(title: string, turns: readonly ExportTurn[]) {
-  const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-  const width = pdf.internal.pageSize.getWidth();
-  const height = pdf.internal.pageSize.getHeight();
-  let top = 18;
+export async function exportConversation(title: string, turns: readonly ExportTurn[], scope: 'conversation' | 'response') {
+  const html = await buildConversationPdfHtml(title, turns, scope);
+  // Keep the print document isolated from the workspace styles and app controls.
+  const frame = document.createElement('iframe');
+  frame.title = 'Conversation PDF';
+  frame.tabIndex = -1;
+  frame.setAttribute('aria-hidden', 'true');
+  frame.sandbox.add('allow-same-origin', 'allow-modals');
+  frame.style.cssText = 'position:fixed;left:-1000px;top:0;width:210mm;height:297mm;border:0;pointer-events:none';
 
-  function write(value: string, size: number, strong = false) {
-    pdf.setFont('helvetica', strong ? 'bold' : 'normal');
-    pdf.setFontSize(size);
-    const lineHeight = size * .48;
-    for (const line of pdf.splitTextToSize(value, width - 36)) {
-      if (top + lineHeight > height - 18) {
-        pdf.addPage();
-        top = 18;
+  document.querySelector('iframe[data-conversation-pdf]')?.remove();
+  frame.dataset.conversationPdf = '';
+  await new Promise<void>((resolve, reject) => {
+    frame.addEventListener('load', () => {
+      const preview = frame.contentWindow;
+      if (!preview) {
+        frame.remove();
+        reject(new Error('Could not load the print document.'));
+        return;
       }
-      pdf.text(line, 18, top);
-      top += lineHeight;
-    }
-    top += 3;
-  }
-
-  write(title || 'Aetheria conversation', 19, true);
-  for (const turn of turns) {
-    if (turn.prompt || turn.files.length) write('You', 11, true);
-    if (turn.prompt) write(turn.prompt, 10);
-    if (turn.files.length) write(`Attachments: ${turn.files.map(file => file.name).join(', ')}`, 9);
-    if (turn.answer) {
-      write('Aetheria', 11, true);
-      write(turn.answer, 10);
-    }
-  }
-  const filename = title.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 80) || 'Aetheria-conversation';
-  pdf.save(`${filename}.pdf`);
+      preview.addEventListener('afterprint', () => frame.remove(), { once: true });
+      try {
+        preview.print();
+        resolve();
+      } catch (error) {
+        frame.remove();
+        reject(error);
+      }
+    }, { once: true });
+    frame.srcdoc = html;
+    document.body.append(frame);
+  });
 }
