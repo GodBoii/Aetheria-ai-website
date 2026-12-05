@@ -88,10 +88,12 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                 emit('run_catchup', { conversationId: 'saved-chat', messageId: 'old-wire-message', content: 'Saved answer' });
             }
             if (event === 'join_conversation' && reasoningResult && reasoningResult.conversationId === body.conversationId) {
+                const { conversationId, messageId } = reasoningResult;
                 if (reasoningReconnect.status === 'completed') {
                     emit('run_catchup', reasoningResult);
+                } else if (reasoningReconnect.status === 'failed') {
+                    emit('run_status', { conversationId, messageId, status: 'failed', error: 'Internal browser diagnostic' });
                 } else {
-                    const { conversationId, messageId } = reasoningResult;
                     emit('run_status', { conversationId, messageId, status: 'running' });
                     emit('reasoning_step', { id: messageId, ...reasoningJournal.at(-1) });
                     emit('response', { id: messageId, done: true, content: 'Partial answer.' });
@@ -1104,6 +1106,26 @@ test('returning accounts send an attachment, review a plan and open saved chats 
     assert.equal(await page.getByRole('main', { name: 'Aetheria conversation' }).count(), 0);
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
     assert.deepEqual(errors, []);
+});
+
+test('an interrupted chat shows a plain retry message and reopens the composer', async t => {
+    const disconnect = Promise.withResolvers();
+    t.after(() => disconnect.resolve());
+    const { page } = await fixture(t, { finished: true, width: 390, height: 900,
+        reasoningReconnect: { status: 'failed', disconnect: disconnect.promise } });
+    await page.goto(origin);
+    await signIn(page);
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill('Verify reasoning reconnect');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const turn = page.locator('.conversation-turn').filter({ hasText: 'Verify reasoning reconnect' });
+    await turn.locator('.reasoning-summary').waitFor();
+    disconnect.resolve();
+
+    await turn.getByText('Please try again in a moment.', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Internal browser diagnostic').count(), 0);
+    await composer.fill('Try another request');
+    assert.equal(await page.getByRole('button', { name: 'Send message', exact: true }).isEnabled(), true);
 });
 
 for (const { width, status } of [{ width: 1440, status: 'running' }, { width: 390, status: 'completed' }]) {
