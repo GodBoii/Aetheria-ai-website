@@ -36,10 +36,6 @@
   padding-block-end: max(10px, env(safe-area-inset-bottom));
 }
 
-@media (max-width: 720px) {
-  .conversation-composer-slot:has(> [data-phone-composer]) { margin-inline-start: calc(-1 * var(--work-rail)); }
-}
-
 @media (width > 720px) {
   .chat-composer[data-phone-composer][data-surface='home'] {
     inset-inline-start: calc(var(--home-dock-width) + max(11px, env(safe-area-inset-left)));
