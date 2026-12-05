@@ -142,6 +142,29 @@
   .conversation-thread { padding-inline: 12px; padding-block-end: 20px; }
   .conversation-composer-slot { padding-inline: 6px; }
 }
+
+.conversation-workspace:has(> .conversation-composer-slot > [data-phone-composer]) {
+  .conversation-topbar {
+    inset-inline: 0;
+    padding-inline: calc(var(--work-rail) + 16px) 16px;
+  }
+
+  .conversation-topbar::before { inset-inline: 0; }
+  .conversation-thread { width: 100%; padding-inline: 12px; }
+
+  @media (max-width: 720px) {
+    padding-inline-start: 0;
+    .conversation-topbar { padding-inline: 52px; }
+
+    .home-dock-toggle {
+      z-index: 4;
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
+  }
+}
+
 @media print {
   .conversation-workspace { position: static; display: block; padding: 0; background: white; color: black; }
   .conversation-workspace :is(nav, footer, .response-actions, dialog) { display: none; }
