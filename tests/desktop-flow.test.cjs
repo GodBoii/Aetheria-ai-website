@@ -1031,6 +1031,60 @@ test('normal dictation stays in the composer and uses no Aetheria transcription 
     assert.deepEqual(errors, []);
 });
 
+test('touch dictation uses only the recognizer and recovers from empty or stalled sessions', async t => {
+    const { page, errors } = await fixture(t, { width: 390, height: 680, finished: true, hasTouch: true });
+    await page.addInitScript(() => {
+        window.meterRequests = 0;
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+            window.meterRequests++;
+            throw new Error('The recognizer already owns the microphone');
+        } });
+        window.SpeechRecognition = class {
+            start() {
+                window.recognizer = this;
+                this.onstart();
+            }
+            stop() {
+                if (!this.stall) this.onend();
+            }
+            abort() { this.onend(); }
+            result(transcript, isFinal) {
+                this.onresult({ resultIndex: 0, results: [{ 0: { transcript }, isFinal }] });
+            }
+        };
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    const start = home.getByRole('button', { name: 'Normal voice dictation', exact: true });
+    const stop = home.getByRole('button', { name: 'Stop normal voice dictation' });
+    const message = home.getByRole('textbox', { name: 'Message' });
+    assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), true);
+
+    await start.click();
+    await stop.waitFor();
+    assert.equal(await page.evaluate(() => window.meterRequests), 0);
+    await page.evaluate(() => window.recognizer.result('dictating', false));
+    assert.equal(await message.inputValue(), 'dictating');
+    await page.evaluate(() => window.recognizer.result('Dictating live.', true));
+    await stop.click();
+    assert.equal(await message.inputValue(), 'Dictating live.');
+
+    await start.click();
+    await stop.click();
+    await home.getByRole('alert').getByText(/No speech was transcribed/).waitFor();
+    assert.equal(await message.inputValue(), 'Dictating live.');
+
+    await page.clock.install();
+    await start.click();
+    await page.evaluate(() => { window.recognizer.stall = true; });
+    await stop.click();
+    await page.clock.fastForward(5_000);
+    await home.getByRole('alert').getByText(/speech service did not finish/).waitFor();
+    assert.equal(await start.isEnabled(), true);
+    assert.deepEqual(errors, []);
+});
+
 test('smart mic renders the live ring and processing glow before returning a draft', async t => {
     const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
