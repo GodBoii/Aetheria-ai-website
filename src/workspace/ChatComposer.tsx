@@ -93,6 +93,7 @@ export function ChatComposer({
     },
   });
   const voiceStatus = voice.status;
+  const displayDraft = voice.interimTranscript ? [draft.trimEnd(), voice.interimTranscript].filter(Boolean).join(' ') : draft;
   const dictation = voiceStatus?.mode === 'dictation' ? voiceStatus : undefined;
   const smart = voiceStatus?.mode === 'smart' ? voiceStatus : undefined;
   const busy = stage !== 'ready' || pending;
@@ -267,7 +268,8 @@ export function ChatComposer({
       {phone && <MobileComposerMenu memory={memory} plan={plan} ultra={ultra} newChatDisabled={newChatDisabled}
         onToggleMemory={() => setMemory(!memory)} onTogglePlan={() => setPlan(!plan)} onToggleUltra={toggleUltra}
         onAttach={() => filePicker.current?.click()} onOpenHistory={onOpenHistory} onOpenContent={onOpenContent} onNewChat={newChat} />}
-      <textarea ref={textarea} aria-label="Message" placeholder={phone ? 'Ask anything…' : 'Ask anything'} rows={1} spellCheck value={draft} onChange={event => {
+      <textarea ref={textarea} aria-label="Message" placeholder={phone ? 'Ask anything…' : 'Ask anything'} rows={1} spellCheck
+        value={displayDraft} readOnly={Boolean(voice.interimTranscript)} onChange={event => {
         latestDraft.current = event.target.value;
         onDraftChange(event.target.value);
       }}
