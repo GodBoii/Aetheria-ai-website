@@ -842,6 +842,67 @@ test('the phone composer fits at the bottom and opens its tools without changing
     assert.deepEqual(errors, []);
 });
 
+test('phone chats align replies and keep the sidebar icon above the full-width header blur', async t => {
+    const { promise: reportGate, resolve: finishReport } = Promise.withResolvers();
+    t.after(finishReport);
+    const { page, errors } = await fixture(t, { width: 390, height: 844, finished: true, hasTouch: true, reportGate });
+    await page.goto(origin);
+    await signIn(page);
+    const composer = page.getByRole('form', { name: 'New conversation' });
+    await composer.getByRole('textbox', { name: 'Message' }).fill('Inspect the report\n' + 'Check the latest results.\n'.repeat(20));
+    await composer.getByRole('button', { name: 'Send message' }).tap();
+
+    const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
+    const reasoning = conversation.locator('.reasoning-summary');
+    const sidebar = conversation.getByRole('button', { name: 'Workspace sidebar' });
+    const header = conversation.locator('.conversation-topbar');
+    const scroll = conversation.locator('.conversation-scroll');
+    await reasoning.getByText('Reasoning', { exact: true }).waitFor();
+    assert.equal((await reasoning.boundingBox()).x, 12);
+    const buttonStyle = await sidebar.evaluate(button => {
+        const css = getComputedStyle(button);
+        return [css.backgroundColor, css.borderTopWidth, Number(css.zIndex)];
+    });
+    assert.deepEqual(buttonStyle.slice(0, 2), ['rgba(0, 0, 0, 0)', '0px']);
+    assert.ok(buttonStyle[2] > await header.evaluate(element => Number(getComputedStyle(element).zIndex)));
+
+    await sidebar.tap();
+    await conversation.getByRole('navigation', { name: 'Workspace shortcuts' }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await sidebar.evaluate(button => button === document.activeElement), true);
+
+    finishReport();
+    const answer = conversation.locator('.conversation-markdown').getByText('Fixture answer.', { exact: true });
+    await answer.waitFor();
+    assert.equal((await answer.boundingBox()).x, 12);
+    await reasoning.tap();
+    const thought = conversation.locator('.reasoning-thought').filter({ hasText: 'Deep reasoning' });
+    assert.equal((await thought.boundingBox()).x, 12);
+
+    for (const [width, height] of [[320, 650], [390, 844], [844, 390], [600, 900], [768, 900], [1440, 900]]) {
+        const phone = width < 600 || height < 480;
+        await page.setViewportSize({ width, height });
+        await conversation.locator(`.chat-composer${phone ? '[data-phone-composer]' : ':not([data-phone-composer])'}`).waitFor();
+        const bounds = await header.boundingBox();
+        const blur = await header.evaluate(element => {
+            const css = getComputedStyle(element, '::before');
+            return { left: parseFloat(css.left), right: parseFloat(css.right), filter: css.backdropFilter };
+        });
+        assert.equal(blur.filter, 'blur(10px)');
+        if (phone) {
+            assert.equal(bounds.x + blur.left, 0);
+            assert.equal(bounds.x + bounds.width - blur.right, width);
+            assert.equal((await answer.boundingBox()).x - (await scroll.boundingBox()).x, 12);
+        } else {
+            assert.equal((await scroll.boundingBox()).x, 40);
+            assert.ok(bounds.x > 40 && blur.left > 0 && blur.right > 0);
+        }
+        await scroll.evaluate(element => { element.scrollTop = 150; });
+        await capture(page, `chat-header-${width}`);
+    }
+    assert.deepEqual(errors, []);
+});
+
 test('normal dictation stays in the composer and uses no Aetheria transcription request', async t => {
     const { page, errors } = await fixture(t, { width: 390, height: 680, finished: true, reducedMotion: 'no-preference' });
     let smartRequests = 0;
