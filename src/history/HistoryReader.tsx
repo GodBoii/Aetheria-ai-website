@@ -230,7 +230,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
       {canReply && <>
         {run.notice && <p className="history-reply-status history-error" role="alert">{run.notice}</p>}
         {!run.notice && run.connection !== 'connected' && <p className="history-reply-status" role="status">
-          {run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Chat disconnected. Reconnecting…'}
+          {run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}
         </p>}
         <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state}
           onStop={() => void run.stop()} onSend={input => {
