@@ -870,6 +870,9 @@ test('normal dictation stays in the composer and uses no Aetheria transcription 
                 this.onstart();
                 this.onspeechstart();
             }
+            preview(transcript) {
+                this.onresult({ resultIndex: 0, results: [{ 0: { transcript }, isFinal: false }] });
+            }
             stop() {
                 this.onresult({ resultIndex: 0, results: [{ 0: { transcript: 'dictated words' }, isFinal: true }] });
                 this.onend();
@@ -890,6 +893,11 @@ test('normal dictation stays in the composer and uses no Aetheria transcription 
     await home.getByRole('button', { name: 'Normal voice dictation' }).click();
     const stop = home.getByRole('button', { name: 'Stop normal voice dictation' });
     await stop.waitFor();
+    assert.equal(await page.evaluate(() => window.recognizer.interimResults), true);
+    await page.evaluate(() => window.recognizer.preview('dictate'));
+    await page.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'A draft with dictate');
+    await page.evaluate(() => window.recognizer.preview('dictated word'));
+    await page.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'A draft with dictated word');
     const glow = home.locator('.composer-voice-beam canvas').first();
     await glow.waitFor();
     assert.equal(await composer.evaluate(form => getComputedStyle(form, '::before').display), 'none');
@@ -909,9 +917,13 @@ test('normal dictation stays in the composer and uses no Aetheria transcription 
     assert.equal(await page.evaluate(() => window.dictationAudio.stream.getAudioTracks()[0].readyState), 'ended');
     await page.evaluate(() => window.dictationAudio.context.close());
     await page.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'A draft with dictated words');
+    assert.equal(await message.isEditable(), true);
     await home.getByRole('button', { name: 'Normal voice dictation' }).click();
+    await page.evaluate(() => window.recognizer.preview('unfinished'));
+    await page.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'A draft with dictated words unfinished');
     await page.evaluate(() => window.recognizer.onerror({ error: 'not-allowed' }));
     await home.getByRole('alert').getByText(/Allow microphone access/).waitFor();
+    assert.equal(await message.inputValue(), 'A draft with dictated words');
     await page.evaluate(() => window.dictationAudio.context.close());
     await page.evaluate(() => {
         window.SpeechRecognition = undefined;
