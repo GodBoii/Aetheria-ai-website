@@ -39,6 +39,9 @@ const dictationErrors: Record<string, string> = {
   'language-not-supported': 'Dictation is unavailable for your browser’s current language.',
 };
 
+const noDictationText = 'No speech was transcribed. Try again or use your keyboard’s microphone.';
+const dictationStopTimeoutMs = 5_000;
+
 interface VoiceSession {
   mode: VoiceMode;
   stop: () => void;
@@ -131,6 +134,8 @@ export function useComposerVoice({ request, active, onText, onError }: {
     recognition.interimResults = true;
     let stopping = false;
     let speaking = false;
+    let receivedFinalText = false;
+    let stopTimeout: number | undefined;
     let stream: MediaStream | undefined;
     function releaseMeter() {
       stream?.getTracks().forEach(track => track.stop());
@@ -143,9 +148,17 @@ export function useComposerVoice({ request, active, onText, onError }: {
         stopping = true;
         releaseMeter();
         setStatus({ mode: 'dictation', phase: 'transcribing' });
+        stopTimeout = window.setTimeout(() => {
+          finish(session, 'The browser’s speech service did not finish. Try again or use your keyboard’s microphone.');
+          recognition.abort();
+        }, dictationStopTimeoutMs);
         recognition.stop();
       },
-      cancel() { releaseMeter(); recognition.abort(); },
+      cancel() {
+        window.clearTimeout(stopTimeout);
+        releaseMeter();
+        recognition.abort();
+      },
     };
     function listen() {
       if (current.current === session && !stopping) setStatus({ mode: 'dictation', phase: 'listening', speaking, stream });
@@ -153,6 +166,8 @@ export function useComposerVoice({ request, active, onText, onError }: {
     recognition.onstart = () => {
       listen();
       if (current.current !== session || stopping) return;
+      // On touch-first devices, let speech recognition own the microphone.
+      if (window.matchMedia('(pointer: coarse)').matches) return;
       const meter = navigator.mediaDevices?.getUserMedia({ audio: true });
       // Speech events still drive the glow if the browser cannot share the microphone.
       void meter?.then(input => {
@@ -167,10 +182,12 @@ export function useComposerVoice({ request, active, onText, onError }: {
     recognition.onspeechstart = () => { speaking = true; listen(); };
     recognition.onspeechend = () => { speaking = false; listen(); };
     recognition.onend = () => {
+      window.clearTimeout(stopTimeout);
       releaseMeter();
-      finish(session);
+      finish(session, receivedFinalText ? undefined : noDictationText);
     };
     recognition.onerror = ({ error }) => {
+      window.clearTimeout(stopTimeout);
       releaseMeter();
       finish(session, error === 'aborted' ? undefined : dictationErrors[error] ?? 'Dictation failed. Try again.');
     };
@@ -185,7 +202,10 @@ export function useComposerVoice({ request, active, onText, onError }: {
         if (!isFinal) interim.push(phrase);
         else if (index >= resultIndex) finalized.push(phrase);
       }
-      if (finalized.length) onText(finalized.join(' '), 'dictation');
+      if (finalized.length) {
+        receivedFinalText = true;
+        onText(finalized.join(' '), 'dictation');
+      }
       setInterimTranscript(interim.join(' '));
     };
     current.current = session;
