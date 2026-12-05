@@ -52,26 +52,7 @@ function markdown(value: unknown) {
 }
 
 function savedQuestion(run: Record<string, unknown>) {
-  const stored = markdown(run.user_message) || markdown(record(run.input)?.input_content);
-  let question = stored;
-
-  // The runner stores its model prompt on older runs. Only interpret headings inside a known envelope.
-  if (/^(?:\*\*)?(?:ACCOUNT RESPONSE PREFERENCE:|CONTEXT FROM PREVIOUS CHATS:|SANDBOX WORKSPACE CONTEXT\r?\n)/.test(stored)) {
-    const boundary = /\r?\n\r?\n(?:\*\*CURRENT QUESTION:\*\*|CURRENT QUESTION:)[ \t]*(?:\r?\n)?/.exec(stored);
-    if (boundary) question = stored.slice(boundary.index + boundary[0].length);
-  } else if (/^(?:Previous conversation context:|PREVIOUS CONVERSATION \(Recovered after error\):)\r?\n/.test(stored)) {
-    const boundary = /\r?\n\r?\nCurrent message:[ \t]*(?:\r?\n)?/i.exec(stored);
-    if (boundary) question = stored.slice(boundary.index + boundary[0].length);
-  }
-
-  if (question.startsWith('ATTACHED TEXT FILES:')) {
-    const boundary = /\]\r?\n\r?\nUSER INPUT MESSAGE:\r?\n/.exec(question);
-    if (boundary) {
-      question = question.slice(boundary.index + boundary[0].length);
-      if (question.trim() === '(No additional user input message provided.)') return '';
-    }
-  }
-  return question;
+  return typeof run.user_message === 'string' ? run.user_message : markdown(record(run.input)?.input_content);
 }
 
 function workspaceInfo(value: Record<string, unknown>): Pick<HistorySession, 'workspace' | 'project'> {
