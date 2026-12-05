@@ -192,7 +192,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                 {question && <section aria-label="Your message" className="history-user-message"><Markdown>{question}</Markdown></section>}
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={activity} theme={theme} request={request} />
-                  {answer && <><MessageMarkdown text={answer} session={{ id: sessionId, request }} /><ReplyActions answer={answer} actions={replyActions} /></>}
+                  {answer && <><MessageMarkdown text={answer} session={{ id: sessionId, request }} /><ReplyActions turn={{ prompt: question, answer, files: [] }} actions={replyActions} /></>}
                 </section>
               </article>
             ))}
@@ -216,7 +216,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                   {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                   {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
                   {turn.error && <p className="history-error" role="alert">{turn.error}</p>}
-                  {turn.answer && !active && <ReplyActions answer={turn.answer} actions={replyActions} />}
+                  {turn.answer && !active && <ReplyActions turn={turn} actions={replyActions} />}
                 </section>
               </article>;
             })}
