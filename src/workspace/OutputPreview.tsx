@@ -49,6 +49,12 @@ function loadMermaid() {
   return mermaidModule;
 }
 
+export async function renderDiagramImage(id: string, source: string) {
+  const mermaid = await loadMermaid();
+  const { svg } = await mermaid.render(id, source.trim());
+  return diagramImage(svg);
+}
+
 export function OutputImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
   const [failedSrc, setFailedSrc] = useState<string>();
   if (failedSrc === src) return <span className="output-image-error" role="status">{alt ? `${alt} could not be displayed.` : 'Image could not be displayed.'}</span>;
@@ -61,10 +67,8 @@ function Diagram({ source, title }: { source: string; title: string }) {
 
   useEffect(() => {
     let current = true;
-    void loadMermaid().then(async mermaid => {
-      if (!current) return;
-      const { svg } = await mermaid.render(`aetheria-diagram-${id}`, source.trim());
-      if (current) setResult({ source, image: diagramImage(svg) });
+    void renderDiagramImage(`aetheria-diagram-${id}`, source).then(image => {
+      if (current) setResult({ source, image });
     }).catch(() => {
       if (current) setResult({ source });
     });
