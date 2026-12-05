@@ -11,6 +11,7 @@ export type VoiceStatus =
 interface BrowserRecognizer {
   lang: string;
   continuous: boolean;
+  interimResults: boolean;
   onstart: (() => void) | null;
   onspeechstart: (() => void) | null;
   onspeechend: (() => void) | null;
@@ -95,17 +96,22 @@ export function useComposerVoice({ request, active, onText, onError }: {
   onError: (message: string) => void;
 }) {
   const [status, setStatus] = useState<VoiceStatus>();
+  const [interimTranscript, setInterimTranscript] = useState('');
   const current = useRef<VoiceSession>(null);
 
   function finish(session: VoiceSession, error?: string) {
     if (current.current !== session) return;
     current.current = null;
     setStatus(undefined);
+    setInterimTranscript('');
     if (error) onError(error);
   }
 
   useEffect(() => {
-    if (!active) setStatus(undefined);
+    if (!active) {
+      setStatus(undefined);
+      setInterimTranscript('');
+    }
     return () => {
       const session = current.current;
       current.current = null;
@@ -122,6 +128,7 @@ export function useComposerVoice({ request, active, onText, onError }: {
     const recognition = new Recognizer();
     recognition.lang = navigator.language || 'en-US';
     recognition.continuous = true;
+    recognition.interimResults = true;
     let stopping = false;
     let speaking = false;
     let stream: MediaStream | undefined;
@@ -169,12 +176,17 @@ export function useComposerVoice({ request, active, onText, onError }: {
     };
     recognition.onresult = ({ resultIndex, results }) => {
       if (current.current !== session) return;
-      const phrases: string[] = [];
-      for (let index = resultIndex; index < results.length; index++) {
-        const result = results[index];
-        if (result?.isFinal && result[0].transcript.trim()) phrases.push(result[0].transcript.trim());
+      const finalized: string[] = [];
+      const interim: string[] = [];
+      for (let index = 0; index < results.length; index++) {
+        const { 0: { transcript }, isFinal } = results[index];
+        const phrase = transcript.trim();
+        if (!phrase) continue;
+        if (!isFinal) interim.push(phrase);
+        else if (index >= resultIndex) finalized.push(phrase);
       }
-      if (phrases.length) onText(phrases.join(' '), 'dictation');
+      if (finalized.length) onText(finalized.join(' '), 'dictation');
+      setInterimTranscript(interim.join(' '));
     };
     current.current = session;
     setStatus({ mode: 'dictation', phase: 'starting' });
@@ -260,5 +272,5 @@ export function useComposerVoice({ request, active, onText, onError }: {
     else void startSmart();
   }
 
-  return { status, toggle };
+  return { status, interimTranscript, toggle };
 }
