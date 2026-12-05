@@ -179,6 +179,20 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                     emit('response', { id: body.id, done: true });
                     return;
                 }
+                if (body.message === 'Create a printable report') {
+                    const lines = [
+                        '## Export report', '', 'Text in **bold** with [reference material](https://example.com/reference).', '',
+                        'The quote is ₹1,250 for São Paulo.', '',
+                        '> Review the export before sharing.', '', '- [x] Ready for print', '',
+                        '```js', `const identifier = '${'wide'.repeat(65)}';`, '```', '',
+                        '| Item | Notes |', '| --- | --- |',
+                        ...Array.from({ length: 65 }, (_, index) => `| Row ${index + 1} | A readable line of sample data |`), '',
+                        'End of report.', '', '![Missing sample](https://preview.example.test/pdf-missing.png)',
+                    ];
+                    emit('response', { id: body.id, content: lines.join('\n'), streaming: true });
+                    emit('response', { id: body.id, done: true });
+                    return;
+                }
                 emit('response', { id: body.id, content: 'Fixture ', streaming: true });
                 emit('response', { id: body.id, content: '**answer**.', streaming: true });
                 emit('response', { id: body.id, done: true });
@@ -324,6 +338,26 @@ async function capture(page, name) {
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name);
     await page.screenshot({ path: path.join(screenshots, `${name}.png`), animations: 'disabled' });
+}
+
+async function capturePrintDocument(page, button) {
+    await page.evaluate(() => {
+        const listener = new AbortController();
+        document.addEventListener('load', event => {
+            const frame = event.target;
+            if (!(frame instanceof HTMLIFrameElement) || !frame.hasAttribute('data-conversation-pdf')) return;
+            listener.abort();
+            frame.contentWindow.print = () => {
+                window.printedConversation = frame.srcdoc;
+                frame.contentWindow.dispatchEvent(new Event('afterprint'));
+            };
+        }, { capture: true, signal: listener.signal });
+        delete window.printedConversation;
+    });
+    await button.click();
+    const printed = await page.waitForFunction(() => window.printedConversation);
+    assert.equal(await page.locator('iframe[data-conversation-pdf]').count(), 0);
+    return printed.jsonValue();
 }
 
 test('first sign-in shows web settings and persists the account setup', async t => {
@@ -1355,9 +1389,11 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await page.keyboard.press('Escape');
     await sharing.waitFor({ state: 'hidden' });
     assert.equal(await share.evaluate(node => document.activeElement === node), true);
-    const pdf = page.waitForEvent('download');
-    await savedActions.getByRole('button', { name: 'Export conversation PDF' }).click();
-    assert.equal((await pdf).suggestedFilename(), 'Saved conversation.pdf');
+    const pdf = await capturePrintDocument(page, savedActions.getByRole('button', { name: 'Export conversation PDF' }));
+    assert.ok(pdf.includes('<title>Saved conversation</title>'));
+    assert.ok(pdf.includes('<div class="user-body" dir="auto">hello</div>'));
+    assert.ok(pdf.includes('<p>Saved answer</p>'));
+    assert.ok(!pdf.includes('Reading the older profile.'));
     await capture(page, 'history-reasoning');
     const scrollport = history.locator('.history-reader-body');
     const wheelTarget = await scrollport.boundingBox();
@@ -1804,7 +1840,7 @@ test('preview zoom, mouse and touch pan, and fullscreen preserve the diagram', a
     }
 });
 
-test('conversation diagrams render and PDF downloads through the React workspace', async t => {
+test('conversation and response PDF exports print rich content through the React workspace', async t => {
     const { page, errors } = await fixture(t, { finished: true });
     await page.goto(origin);
     await signIn(page);
@@ -1824,9 +1860,44 @@ test('conversation diagrams render and PDF downloads through the React workspace
     await page.locator('.output-preview code').getByText('A[Start] --> B[Finish]', { exact: false }).waitFor();
     await controls.getByRole('button', { name: 'Preview' }).click();
     await diagram.waitFor();
-    const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export conversation PDF' }).click();
-    assert.match((await download).suggestedFilename(), /\.pdf$/);
+    await page.route(`${backendOrigin}/api/generate-upload-url`, route => route.fulfill({
+        json: { signedURL: 'https://uploads.example.test/report-image.png', path: 'report-image.png' },
+    }));
+    await page.route('https://uploads.example.test/report-image.png', route => route.fulfill({ status: 200 }));
+    await page.route('https://preview.example.test/pdf-missing.png', route => route.fulfill({ status: 404 }));
+    const composer = page.getByRole('form', { name: 'Conversation composer' });
+    await composer.locator('input[type=file]').setInputFiles({
+        name: 'report image.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(root, 'assets', 'icon.png')),
+    });
+    await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Create a printable report');
+    await composer.getByRole('button', { name: 'Send message' }).click();
+    await page.getByRole('heading', { name: 'Export report' }).waitFor();
+    const html = await capturePrintDocument(page, page.getByRole('button', { name: 'Export conversation PDF' }).last());
+    const printPage = await page.context().newPage();
+    await printPage.setContent(html);
+    assert.equal(await printPage.locator('.turn-user').count(), 2);
+    assert.equal(await printPage.getByRole('table').getByRole('row').count(), 66);
+    assert.equal(await printPage.locator('strong').textContent(), 'bold');
+    assert.equal(await printPage.getByText('The quote is ₹1,250 for São Paulo.').count(), 1);
+    assert.equal(await printPage.getByRole('link', { name: 'reference material' }).getAttribute('href'), 'https://example.com/reference');
+    assert.equal(await printPage.getByAltText('Generated diagram').evaluate(img => img.naturalWidth > 0), true);
+    assert.equal(await printPage.getByAltText('report image.png').evaluate(img => img.naturalWidth > 0), true);
+    assert.equal(await printPage.getByText('Image preview unavailable (Missing sample)').count(), 1);
+    await printPage.emulateMedia({ media: 'print' });
+    const pdf = await printPage.pdf({
+        preferCSSPageSize: true, printBackground: true, tagged: true, path: path.join(screenshots, 'conversation-export.pdf'),
+    });
+    assert.ok(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g).length > 1);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Share response' }).last().click();
+    const dialog = page.getByRole('dialog', { name: 'Share response' });
+    const responseHtml = await capturePrintDocument(page, dialog.getByRole('button', { name: 'Export as PDF' }));
+    await printPage.setContent(responseHtml);
+    assert.equal(await printPage.locator('.turn-user').count(), 0);
+    assert.equal(await printPage.locator('.turn-assistant').count(), 1);
+    assert.equal(await printPage.getByAltText('report image.png').count(), 1);
+    await printPage.close();
     assert.deepEqual(errors, []);
 });
 
