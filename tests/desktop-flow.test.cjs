@@ -294,7 +294,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             ] },
         ] } });
         if (pathname === '/api/sessions/saved-chat/history') return route.fulfill({ json: { runs: [
-            { run_id: 'saved-run', input: { input_content: 'ACCOUNT RESPONSE PREFERENCE: Prefer concise replies that lead with the result.\n\nCURRENT QUESTION:\nhello' }, content: savedMedia ? mediaReference : 'Saved answer', metadata: { activity_events: [
+            { run_id: 'saved-run', user_message: 'hello', input: { input_content: 'hello' }, content: savedMedia ? mediaReference : 'Saved answer', metadata: { activity_events: [
                 { channel: 'agent_step', type: 'tool_start', name: 'web_search', invocation_id: 'saved-search', sequence: 2 },
                 { channel: 'reasoning_step', step: '<think>Checking saved posts.</think>', sequence: 1 },
                 { channel: 'agent_step', type: 'tool_end', name: 'web_search', invocation_id: 'saved-search', sequence: 3, tool: {
