@@ -233,7 +233,7 @@ export function useConversation({ request, conversationId, restore, context, too
       if (value.status === 'completed' || value.status === 'cancelled') fetchReplay(value);
       if (value.status === 'cancelled' || value.status === 'failed') {
         if (active.current?.id === value.messageId) {
-          updateTurn(value.messageId, turn => ({ ...turn, error: value.status === 'cancelled' ? 'Response stopped.' : 'The agent could not finish this request.' }));
+          updateTurn(value.messageId, turn => ({ ...turn, error: value.status === 'cancelled' ? 'Response stopped.' : 'Please try again in a moment.' }));
           finishRun(value.messageId);
         }
       }
