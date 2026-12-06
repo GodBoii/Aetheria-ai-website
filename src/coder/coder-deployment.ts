@@ -12,7 +12,7 @@ const siteTypes: Readonly<Record<string, string>> = {
   pdf: 'application/pdf', txt: 'text/plain', xml: 'application/xml', wasm: 'application/wasm',
 };
 
-const excludedPart = /^(?:\.(?!well-known$)|(?:node_modules|vendor|venv|__pycache__|coverage|secrets?|credentials|package(?:-lock)?|tsconfig|yarn\.lock)(?:$|\.))/i;
+const excludedPart = /^(?:\.(?!well-known$)|(?:node_modules|vendor|venv|__pycache__|coverage|secrets?|credentials|package(?:-lock)?|tsconfig|yarn\.lock|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:$|\.))|[<>:"|?*]|[. ]$/i;
 const ignoredForDetection = /(^|\/)(?:dist|build|out|docs?|examples?|tests?|__tests__|templates?)(\/|$)/i;
 const sourceProject = /\.(?:[jt]sx|ts|vue|svelte|astro|py|rs|go|java|cs|rb|php)$|(?:^|\/)(?:vite\.config\.|next\.config\.|nuxt\.config\.|astro\.config\.|svelte\.config\.|angular\.json$|Dockerfile$|Cargo\.toml$|go\.mod$|Gemfile$)/i;
 
@@ -132,18 +132,111 @@ export function suggestedSlug(name: string) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 63).replace(/-+$/, '') || 'coder-site';
 }
 
-function decodeText(encoded: string) {
-  return new TextDecoder().decode(Uint8Array.from(atob(encoded), character => character.charCodeAt(0)));
+function decodeBytes(encoded: string) {
+  return Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+}
+
+const previewOrigin = 'https://workspace-preview.invalid';
+function siteFileUrl(path: string) {
+  return new URL(path.split('/').map(encodeURIComponent).join('/'), previewOrigin + '/');
+}
+
+async function siteZip(files: readonly SiteFile[]) {
+  const { zip } = await import('fflate');
+  const entries = Object.fromEntries(files.map(file => [file.path, decodeBytes(file.content_base64)]));
+  return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
+    zip(entries, { level: 3 }, (error, bytes) => error ? reject(error) : resolve(new Uint8Array(bytes)));
+  });
+}
+
+export async function downloadSite(files: readonly SiteFile[], name: string) {
+  const url = URL.createObjectURL(new Blob([await siteZip(files)], { type: 'application/zip' }));
+  const link = document.createElement('a');
+  link.download = `${suggestedSlug(name)}.zip`;
+  link.href = url;
+  link.click();
+  // Some mobile browsers open the save sheet after the click returns.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+export function checkSite(files: readonly SiteFile[]) {
+  const byPath = new Map(files.map(file => [file.path, file]));
+  const pages = new Map<string, DocumentFragment>();
+  const issues = new Map<string, { path: string; message: string }>();
+  const decoder = new TextDecoder();
+  for (const file of files.filter(file => file.content_type === 'text/html')) {
+    const template = document.createElement('template');
+    template.innerHTML = decoder.decode(decodeBytes(file.content_base64));
+    pages.set(file.path, template.content);
+  }
+  function add(path: string, message: string) {
+    issues.set(JSON.stringify([path, message]), { path, message });
+  }
+  function checkReference(path: string, reference: string, base: URL, link = false) {
+    const raw = reference.trim();
+    if (!raw || (!link && raw.startsWith('#'))) return;
+    try {
+      const url = new URL(raw, base);
+      if (url.origin !== previewOrigin) return;
+      const target = decodeURIComponent(url.pathname.slice(1));
+      const directory = target ? target.replace(/\/$/, '') + '/' : '';
+      const candidates = link ? [target, directory + 'index.html', directory + 'index.htm'] : [target];
+      const found = candidates.find(candidate => byPath.has(candidate));
+      if (!found) {
+        add(path, `${link ? 'Broken internal link' : 'Missing local asset'} ${raw.slice(0, 200)}`);
+        return;
+      }
+      const fragment = decodeURIComponent(url.hash.slice(1));
+      const page = link && pages.get(found);
+      if (page && fragment && fragment.toLowerCase() !== 'top' && !fragment.includes(':~:text=')
+        && !page.querySelector(`#${CSS.escape(fragment)}`)
+        && !Array.from(page.querySelectorAll('a[name]')).some(anchor => anchor.getAttribute('name') === fragment)) {
+        add(path, `Missing link anchor ${raw.slice(0, 200)}`);
+      }
+    } catch {
+      add(path, `Invalid reference ${raw.slice(0, 200)}`);
+    }
+  }
+  function checkCss(path: string, css: string, base: URL) {
+    const references = css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(
+      /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']*))\s*\)|@import\s+(?:"([^"]*)"|'([^']*)')/gi,
+    );
+    for (const match of references) checkReference(path, match.slice(1).find(value => value !== undefined) ?? '', base);
+  }
+  for (const [path, page] of pages) {
+    let base = siteFileUrl(path);
+    const declaredBase = page.querySelector('base[href]')?.getAttribute('href');
+    if (declaredBase) {
+      try {
+        base = new URL(declaredBase, base);
+      } catch {
+        add(path, 'Invalid base URL');
+      }
+    }
+    if (!page.querySelector('title')?.textContent.trim()) add(path, 'Missing page title');
+    if (!page.querySelector('meta[name="description" i]')?.getAttribute('content')?.trim()) add(path, 'Missing meta description');
+    if (!page.querySelector('meta[name="viewport" i]')) add(path, 'Missing viewport metadata for phones');
+    for (const asset of page.querySelectorAll('[src], [poster], link[rel~="stylesheet"], link[rel~="icon"], link[rel~="modulepreload"], link[rel~="manifest"]')) {
+      for (const attribute of ['src', 'poster', 'href']) checkReference(path, asset.getAttribute(attribute) ?? '', base);
+    }
+    for (const anchor of page.querySelectorAll('a[href], area[href]')) checkReference(path, anchor.getAttribute('href') ?? '', base, true);
+    for (const image of page.querySelectorAll('img:not([alt])')) add(path, `Image is missing alt text ${image.getAttribute('src') ?? ''}`.trim());
+    for (const style of page.querySelectorAll('style, [style]')) checkCss(path, style.getAttribute('style') ?? style.textContent ?? '', base);
+  }
+  for (const file of files.filter(file => file.content_type === 'text/css')) {
+    checkCss(file.path, decoder.decode(decodeBytes(file.content_base64)), siteFileUrl(file.path));
+  }
+  return [...issues.values()];
 }
 
 export function renderSitePreview(files: readonly SiteFile[]) {
   const byPath = new Map(files.map(file => [file.path, file]));
   const entry = byPath.get('index.html');
   if (!entry) return '';
-  const previewOrigin = 'https://workspace-preview.invalid';
+  const decoder = new TextDecoder();
   function resolve(reference: string, from: string) {
     try {
-      const url = new URL(reference, `${previewOrigin}/${from.split('/').map(encodeURIComponent).join('/')}`);
+      const url = new URL(reference, siteFileUrl(from));
       return url.origin === previewOrigin ? byPath.get(decodeURIComponent(url.pathname.slice(1))) : undefined;
     } catch {
       return undefined;
@@ -163,12 +256,12 @@ export function renderSitePreview(files: readonly SiteFile[]) {
     const asset = resolve(reference, from);
     if (!asset) return undefined;
     const body = asset.content_type === 'text/css'
-      ? base64(new TextEncoder().encode(rewriteCss(decodeText(asset.content_base64), asset.path)))
+      ? base64(new TextEncoder().encode(rewriteCss(decoder.decode(decodeBytes(asset.content_base64)), asset.path)))
       : asset.content_base64;
     return `data:${asset.content_type};base64,${body}`;
   }
   // Parse in an inert document. The iframe also has a unique origin and a restrictive CSP.
-  const parsed = new DOMParser().parseFromString(decodeText(entry.content_base64), 'text/html');
+  const parsed = new DOMParser().parseFromString(decoder.decode(decodeBytes(entry.content_base64)), 'text/html');
   parsed.querySelectorAll('base, meta[http-equiv], iframe, object, embed, link:not([rel="stylesheet"], [rel="icon"])').forEach(element => element.remove());
   const policy = parsed.createElement('meta');
   policy.httpEquiv = 'Content-Security-Policy';
