@@ -13,6 +13,7 @@ import type { CoderAdvancedAction, CoderChatAction } from './coder/coder-model';
 import type { SelectedChat, TurnRequest } from './workspace/useConversation';
 import type { RunningChat } from './workspace/running-chat-data';
 import type { ToolSettings as ToolValues } from './workspace/tool-config';
+import { waveOrigin, type WaveOrigin } from './workspace/useSurfaceWave';
 
 const AccountWindow = lazy(() => import('./account/AccountWindow').then(module => ({ default: module.AccountWindow })));
 const HistoryWindow = lazy(() => import('./history/HistoryWindow').then(module => ({ default: module.HistoryWindow })));
@@ -30,8 +31,9 @@ interface Props {
 }
 
 type Theme = 'light' | 'dark';
-type Overlay = { kind: 'account' } | { kind: 'history' } | { kind: 'tasks' }
-  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string } | { kind: 'design'; source: CoderAdvancedAction };
+type Overlay = { kind: 'account'; origin?: WaveOrigin } | { kind: 'history' } | { kind: 'tasks' }
+  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string; origin?: WaveOrigin }
+  | { kind: 'design'; source: CoderAdvancedAction };
 type Conversation = {
   key: string;
   id: string;
@@ -59,6 +61,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const startsInTasks = preferences.start === 'tasks';
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [visibleChat, setVisibleChat] = useState<string | null>(null);
+  const [runningWave, setRunningWave] = useState<WaveOrigin>();
   const conversationVisible = visibleChat !== null;
   const [overlay, setOverlay] = useState<Overlay | null>(startsInTasks ? { kind: 'tasks' } : null);
   const [tools, setTools] = useState<ToolValues>({});
@@ -74,12 +77,13 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       if (overlay) closeOverlay();
       else {
         overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        setOverlay({ kind: 'account' });
+        const dock = conversationVisible ? document.querySelector('.conversation-workspace:not([hidden])') : home.current;
+        setOverlay({ kind: 'account', origin: waveOrigin(dock?.querySelector('[data-label="Profile"]') ?? null) });
       }
     }
     window.addEventListener('keydown', accountShortcut);
     return () => window.removeEventListener('keydown', accountShortcut);
-  }, [overlay]);
+  }, [overlay, conversationVisible]);
 
   useEffect(() => {
     const scheme = matchMedia(schemeQuery);
@@ -98,7 +102,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     };
   }, [followSystem]);
 
-  function openConversation(next: Partial<Omit<Conversation, 'key' | 'selected'>> = {}, selection: readonly SelectedChat[] = []) {
+  function openConversation(next: Partial<Omit<Conversation, 'key' | 'selected'>> = {}, selection: readonly SelectedChat[] = [], origin?: WaveOrigin) {
     if (!conversationVisible) homeFocus.current = overlayFocus.current;
     const existing = next.id && conversations.find(chat => chat.id === next.id);
     const key = existing ? existing.key : crypto.randomUUID();
@@ -110,16 +114,18 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
         : [...current, entry]);
     }
     setOverlay(null);
+    setRunningWave(origin);
     setVisibleChat(key);
   }
 
-  function openRunningChat(chat: RunningChat, source: HTMLButtonElement) {
-    overlayFocus.current = source;
-    openConversation({ id: chat.conversationId, restore: true, resume: chat });
+  function openRunningChat(chat: RunningChat, focusTarget: HTMLButtonElement, origin?: WaveOrigin) {
+    overlayFocus.current = focusTarget;
+    openConversation({ id: chat.conversationId, restore: true, resume: chat }, [], origin);
   }
 
   function returnHome() {
     setVisibleChat(null);
+    setRunningWave(undefined);
     requestAnimationFrame(() => {
       const source = homeFocus.current;
       source?.focus();
@@ -152,9 +158,9 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       openConversation({ prompt: request, composerOrigin: composer?.getBoundingClientRect() });
     }
     else if (request.kind === 'panel' && request.panel === 'history') setOverlay({ kind: 'history' });
-    else if (request.kind === 'panel' && request.panel === 'profile') setOverlay({ kind: 'account' });
+    else if (request.kind === 'panel' && request.panel === 'profile') setOverlay({ kind: 'account', origin: request.origin });
     else if (request.kind === 'panel' && request.panel === 'tasks') setOverlay({ kind: 'tasks' });
-    else if (request.kind === 'panel' && request.panel === 'coder') setOverlay({ kind: 'coder' });
+    else if (request.kind === 'panel' && request.panel === 'coder') setOverlay({ kind: 'coder', origin: request.origin });
   }
 
   function closeOverlay() {
@@ -206,14 +212,15 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
           id={conversation.id} restore={conversation.restore} resume={conversation.resume} coder={conversation.coder} project={conversation.project}
           initialPrompt={conversation.prompt} initialPromptId={conversation.promptId} composerOrigin={conversation.composerOrigin}
+          runningWave={visibleChat === conversation.key ? runningWave : undefined}
           initialFiles={conversation.files} tools={tools}
           selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
-          onOpenAccount={() => openWorkspace({ kind: 'panel', panel: 'profile' })}
+          onOpenAccount={origin => openWorkspace({ kind: 'panel', panel: 'profile', origin })}
           onOpenHistory={() => openWorkspace({ kind: 'panel', panel: 'history' })}
           onOpenTasks={() => openWorkspace({ kind: 'panel', panel: 'tasks' })}
-          onOpenCoder={id => {
+          onOpenCoder={(id, origin) => {
             overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project });
+            setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project, origin });
           }} />
       ))}
       {overlay && (
@@ -222,12 +229,13 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
             <AccountWindow user={{ id: user.id, name, email: user.email, avatarUrl }} request={request}
               preferences={preferences} theme={theme} settings={device} onPreferencesSaved={onPreferencesSaved}
               onSettingsChanged={updateDevice} onThemeChanged={chooseTheme} onSignOut={signOut} onClose={closeOverlay}
-              onStartCoding={project => setOverlay({ kind: 'coder', project })} />
+              openingWave={overlay.origin}
+              onStartCoding={(project, origin) => setOverlay({ kind: 'coder', project, origin })} />
           ) : overlay.kind === 'tasks' ? (
             <TasksWindow theme={theme} userId={user.id} onClose={closeOverlay} />
           ) : overlay.kind === 'coder' ? (
             <CoderWindow request={request} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
-              conversationId={overlay.conversationId} onOpenChat={startCoding}
+              conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding}
               onOpenAdvanced={source => setOverlay({ kind: 'design', source })} />
           ) : overlay.kind === 'design' ? (
             <DesignPreview source={overlay.source} theme={theme}
