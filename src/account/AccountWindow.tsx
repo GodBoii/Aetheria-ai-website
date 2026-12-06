@@ -9,6 +9,7 @@ import { AccountOverview } from './AccountOverview';
 import { AccountServices } from './services/AccountServices';
 import type { DeploymentProject } from './services/AccountServices';
 import { AccountSections } from './sections/AccountSections';
+import { useSurfaceWave, type WaveOrigin } from '../workspace/useSurfaceWave';
 import './account.css';
 
 type Theme = 'light' | 'dark';
@@ -48,13 +49,14 @@ interface Props {
   onSettingsChanged: (settings: DeviceSettings) => void;
   onThemeChanged: (theme: Theme) => void;
   onSignOut: () => Promise<void>;
-  onStartCoding: (project: DeploymentProject) => void;
+  onStartCoding: (project: DeploymentProject, origin?: WaveOrigin) => void;
+  openingWave?: WaveOrigin;
   onClose: () => void;
 }
 
 export function AccountWindow({
   user, request, theme, preferences, settings: deviceSettings, onPreferencesSaved, onSettingsChanged,
-  onThemeChanged, onSignOut, onStartCoding, onClose,
+  onThemeChanged, onSignOut, onStartCoding, openingWave, onClose,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState<Section>('account');
@@ -66,6 +68,8 @@ export function AccountWindow({
     if (paymentActive) element.close();
     else if (!element.open) element.showModal();
   }, [paymentActive]);
+
+  useSurfaceWave(dialog, 'account', openingWave);
 
   function navItem([id, title, icon]: NavigationItem) {
     return (
