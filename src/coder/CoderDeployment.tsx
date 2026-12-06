@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import type { ApiRequest } from '../account-api';
 import { errorText, useServiceData } from '../account/services/service-data';
 import { CoderError, CoderIcon } from './CoderFiles';
-import { compareSite, prepareSite, publishSite, renderSitePreview, suggestedSlug, type DraftUpload, type SiteFile } from './coder-deployment';
+import { checkSite, compareSite, downloadSite, prepareSite, publishSite, renderSitePreview, suggestedSlug, type DraftUpload, type SiteFile } from './coder-deployment';
 import { deployedUrl, type Project, type Source } from './coder-model';
 
 type WorkspaceSource = Exclude<Source, { kind: 'deployment' }>;
@@ -29,6 +29,8 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [uploaded, setUploaded] = useState<DraftUpload>();
   const [result, setResult] = useState<Result>();
+  const [report, setReport] = useState<ReturnType<typeof checkSite>>();
+  const [zipStatus, setZipStatus] = useState<{ kind: 'working' } | { kind: 'failed'; message: string }>();
   const [pending, setPending] = useState<'comparing' | 'publishing'>();
   const load = useCallback((signal: AbortSignal) => prepareSite(source, request, signal), [source, request]);
   const { state, refresh } = useServiceData(load);
@@ -49,7 +51,7 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
   }, []);
 
   function close() {
-    if (operation.current || closingTimer.current !== undefined) return;
+    if (operation.current || zipStatus?.kind === 'working' || closingTimer.current !== undefined) return;
     const element = dialog.current;
     function finish() {
       element?.close();
@@ -113,8 +115,20 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
       return next;
     });
     setResult(undefined);
+    setReport(undefined);
   }
 
+  async function download() {
+    setZipStatus({ kind: 'working' });
+    try {
+      await downloadSite(files, siteName || name);
+      setZipStatus(undefined);
+    } catch (error) {
+      setZipStatus({ kind: 'failed', message: errorText(error) });
+    }
+  }
+
+  const busy = Boolean(pending) || zipStatus?.kind === 'working';
   return <dialog ref={dialog} className="coder-deployment t-modal is-open" aria-labelledby={id}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
     onClick={event => { if (event.target === event.currentTarget) close(); event.stopPropagation(); }}>
@@ -124,7 +138,7 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
           <h3 id={id}>{project ? 'Deploy update' : 'Deploy website'}</h3>
           <p className="coder-status">{project?.hostname || name}</p>
         </div>
-        <button type="button" className="coder-icon-button" aria-label="Close deployment" onClick={close} disabled={Boolean(pending)} autoFocus>
+        <button type="button" className="coder-icon-button" aria-label="Close deployment" onClick={close} disabled={busy} autoFocus>
           <CoderIcon name="close" />
         </button>
       </header>
@@ -149,7 +163,7 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
               title="Use 3 to 63 lowercase letters, numbers, or hyphens. Start and end with a letter or number." disabled={Boolean(pending || uploaded)} /></label>
             <p className="coder-status coder-deployment-address">{slug}.aetheriaai.website</p>
           </div>}
-          <fieldset className="coder-deployment-files" disabled={Boolean(pending || uploaded)}>
+          <fieldset className="coder-deployment-files" disabled={busy || Boolean(uploaded)}>
             <legend>Files to publish ({files.length})</legend>
             {draft.plan.folder && <p className="coder-status">Site folder {draft.plan.folder}</p>}
             {draft.files.map(file => <label key={file.path}>
@@ -157,6 +171,19 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
               <span>{file.path}</span>
             </label>)}
           </fieldset>
+          <div className="coder-deploy-actions">
+            <button type="button" className="coder-button" onClick={() => setReport(checkSite(files))} disabled={busy}>Check site</button>
+            <button type="button" className="coder-button" onClick={() => void download()} disabled={busy}>
+              <CoderIcon name="download" />{zipStatus?.kind === 'working' ? 'Preparing ZIP…' : 'Download ZIP'}
+            </button>
+          </div>
+          {zipStatus?.kind === 'failed' && <p className="coder-status" data-error role="alert">{zipStatus.message}</p>}
+          {report && <section className="coder-site-report" aria-label="Site check results">
+            <p role="status">{report.length ? `${report.length} ${report.length === 1 ? 'finding' : 'findings'}` : 'No issues found in the selected files.'}</p>
+            {report.length > 0 && <ul>{report.map(issue => <li key={JSON.stringify([issue.path, issue.message])}>
+              <strong>{issue.path}</strong> {issue.message}
+            </li>)}</ul>}
+          </section>}
         </div>
         <footer className="coder-deployment-footer">
           <div aria-live="polite" className="coder-status">
@@ -166,8 +193,8 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
             {!pending && !result && <p>Publishing makes these files public.</p>}
           </div>
           <div className="coder-deploy-actions">
-            {project?.deployment_id && <button type="button" className="coder-button" onClick={compare} disabled={Boolean(pending || uploaded)}>Compare with deployment</button>}
-            <button type="submit" className="coder-button coder-primary" disabled={Boolean(pending) || !siteName.trim() || (result?.kind === 'compare' && result.clean)}>
+            {project?.deployment_id && <button type="button" className="coder-button" onClick={compare} disabled={busy || Boolean(uploaded)}>Compare with deployment</button>}
+            <button type="submit" className="coder-button coder-primary" disabled={busy || !siteName.trim() || (result?.kind === 'compare' && result.clean)}>
               {uploaded ? 'Retry activation' : project ? 'Publish update' : 'Publish site'}
             </button>
           </div>
