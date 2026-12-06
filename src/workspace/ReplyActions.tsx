@@ -3,7 +3,8 @@ import { HomeIcon } from '../home/HomeIcon';
 import type { ExportTurn } from './export-conversation';
 import './reply-actions.css';
 
-export function useReplyActions(title: string, turns: readonly ExportTurn[]) {
+export function useReplyActions(title: string, turns: readonly ExportTurn[],
+  loadEarlierForExport?: () => Promise<readonly ExportTurn[]>) {
   const [sharedResponse, setSharedResponse] = useState<ExportTurn>();
   const [clipboardStatus, setClipboardStatus] = useState('');
   const [error, setError] = useState('');
@@ -32,7 +33,8 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[]) {
     setError('');
     try {
       const { exportConversation } = await import('./export-conversation');
-      await exportConversation(title, response ? [response] : turns, response ? 'response' : 'conversation');
+      const earlier = !response && loadEarlierForExport ? await loadEarlierForExport() : [];
+      await exportConversation(title, response ? [response] : [...earlier, ...turns], response ? 'response' : 'conversation');
     } catch {
       setError(response ? 'Could not export this response.' : 'Could not export this conversation.');
     } finally {
