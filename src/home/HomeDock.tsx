@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ComputerWorkspaceShortcut } from './ComputerWorkspaceShortcut';
 import { HomeIcon, type HomeIconName } from './HomeIcon';
+import { RunningChats } from './RunningChats';
 
 const shortcuts = [
   { label: 'Profile', icon: 'settings', panel: 'profile' },
@@ -17,7 +18,7 @@ const mobileDockQuery = '(max-width: 720px)';
 function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
   const buttons = Array.from(rail.querySelectorAll<HTMLButtonElement>('.home-icon-button'));
   const icons = buttons.map((button) => ({
-    button, anchor: button.closest<HTMLElement>('.home-computer-shortcut') ?? button,
+    button, anchor: button.closest<HTMLElement>('.home-computer-shortcut, .running-chats') ?? button,
     scale: 1, velocity: 0, center: 0, width: 0, edge: 0,
   }));
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -147,7 +148,11 @@ function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
   };
 }
 
-export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onOpen: (panel: DockPanel) => void }) {
+export function HomeDock({ avatarUrl, onOpen, visible = true }: {
+  avatarUrl?: string | null;
+  onOpen: (panel: DockPanel) => void;
+  visible?: boolean;
+}) {
   const railId = useId();
   const rail = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -229,6 +234,9 @@ export function HomeDock({ avatarUrl, onOpen }: { avatarUrl?: string | null; onO
           </button>
         ))}
         <ComputerWorkspaceShortcut />
+        <RunningChats enabled={visible && (!mobile || expanded)} onSelect={() => {
+          if (mobile) setExpanded(false);
+        }} />
         <span className="home-dock-tooltip" ref={tooltip} aria-hidden="true" />
       </nav>
     </>
