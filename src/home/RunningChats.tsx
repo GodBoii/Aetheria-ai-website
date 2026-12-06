@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ApiRequest } from '../account-api';
 import { readRunningChats, type RunningChat } from '../workspace/running-chat-data';
+import { useSurfaceWave, waveOrigin, type WaveOrigin } from '../workspace/useSurfaceWave';
 import { HomeIcon } from './HomeIcon';
 import './running-chats.css';
 
@@ -9,7 +10,7 @@ type Discovery = {
   status: 'loading' | 'ready' | 'error';
   refresh: () => void;
   currentId?: string;
-  onOpen: (chat: RunningChat, source: HTMLButtonElement) => void;
+  onOpen: (chat: RunningChat, focusTarget: HTMLButtonElement, origin?: WaveOrigin) => void;
 };
 
 const RunningChatsContext = createContext<Discovery | null>(null);
@@ -77,9 +78,12 @@ export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const leave = useRef<number>(undefined);
+  const [origin, setOrigin] = useState<WaveOrigin>();
   const [mode, setMode] = useState<'closed' | 'hover' | 'pinned'>('closed');
   const open = enabled && mode !== 'closed';
+  useSurfaceWave(panel, 'running-chats', open ? origin : undefined);
 
   useEffect(() => {
     if (!enabled) setMode('closed');
@@ -124,17 +128,21 @@ export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect
         aria-label="Running chats" aria-controls={panelId} aria-expanded={open}
         onPointerEnter={event => {
           if (event.pointerType !== 'mouse' || open) return;
+          setOrigin(waveOrigin(event.currentTarget, event));
           setMode('hover');
           refresh();
         }}
-        onClick={() => {
+        onClick={event => {
           setMode(mode === 'pinned' ? 'closed' : 'pinned');
-          if (!open) refresh();
+          if (!open) {
+            setOrigin(waveOrigin(event.currentTarget, event.detail ? event : undefined));
+            refresh();
+          }
         }}>
         <HomeIcon name="runningChats" />
         {chats.length > 0 && <span className="running-chats-count" aria-hidden="true">{chats.length > 99 ? '99+' : chats.length}</span>}
       </button>
-      <section className="running-chats-panel" id={panelId} aria-label="Running chats" hidden={!open}>
+      <section className="running-chats-panel" ref={panel} id={panelId} aria-label="Running chats" hidden={!open}>
         <h2>Running chats</h2>
         {status === 'loading' && <p role="status">Loading chats…</p>}
         {status === 'error' && <p role="status">Could not refresh running chats. <button type="button" onClick={refresh}>Retry</button></p>}
@@ -142,11 +150,12 @@ export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect
         {chats.length > 0 && <ul>{chats.map(chat => (
           <li key={chat.conversationId}>
             <button type="button" aria-current={currentId === chat.conversationId ? 'true' : undefined}
-              onClick={() => {
+              onClick={event => {
                 if (!trigger.current) return;
+                const rowOrigin = waveOrigin(event.currentTarget, event.detail ? event : undefined);
                 trigger.current.focus();
                 setMode('closed');
-                onOpen(chat, trigger.current);
+                onOpen(chat, trigger.current, rowOrigin);
                 onSelect();
               }}>
               <span>{chat.title}</span>
