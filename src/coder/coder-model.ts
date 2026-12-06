@@ -86,7 +86,7 @@ function rowsFromResponse(data: unknown, cloud: boolean): FileRow[] {
   });
 }
 
-function deploymentQuery(project: Project) {
+export function deploymentQuery(project: Project) {
   const query = new URLSearchParams({ site_id: project.site_id });
   if (project.deployment_id) query.set('deployment_id', project.deployment_id);
   return query;
@@ -196,7 +196,7 @@ export function parseClone(url: string, branch: string) {
   return { repo_url: `https://github.com/${match[1]}/${name}`, branch };
 }
 
-function base64(bytes: Uint8Array) {
+export function base64(bytes: Uint8Array) {
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
   return btoa(parts.join(''));
