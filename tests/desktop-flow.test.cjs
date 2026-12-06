@@ -1,5 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -59,7 +60,7 @@ after(async () => {
 
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
     reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, reasoningReconnect, serviceWorkers = 'block',
-    savedMedia = false, savedArtifact = false } = {}) {
+    savedMedia = false, savedArtifact = false, retryAnswer = false } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch });
     t.after(() => context.close());
     const page = await context.newPage();
@@ -84,7 +85,13 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             const body = typeof data === 'string' ? JSON.parse(data) : data;
             if (!body) return;
             calls.push({ type: 'socket', event, body });
-            if (event === 'submit_user_answers') emit('user_question_ack', { requestId: body.requestId, success: true });
+            if (event === 'submit_user_answers') {
+                const valid = typeof body.submissionId === 'string'
+                    && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.submissionId);
+                const error = !valid ? 'Invalid answer submission ID.' : retryAnswer ? 'Please retry submitting your answer.' : undefined;
+                retryAnswer = false;
+                emit('user_question_ack', { requestId: body.requestId, success: !error, error });
+            }
             if (event === 'join_conversation' && body.conversationId === 'saved-chat') {
                 emit('run_catchup', { conversationId: 'saved-chat', messageId: 'old-wire-message', content: 'Saved answer' });
             }
@@ -938,8 +945,9 @@ test('the phone composer fits at the bottom and opens its tools without changing
 });
 
 test('running chats reopen an account response after reload and replace its live snapshot', async t => {
-    const { page, calls, errors } = await fixture(t, { finished: true, hasTouch: true });
+    const { page, calls, errors } = await fixture(t, { finished: true, hasTouch: true, retryAnswer: true });
     const chat = { conversationId: 'remote-chat', messageId: 'remote-message', title: 'Quarterly report', status: 'running' };
+    const questionRequestId = randomUUID();
     let discoveryFailed = true;
     let phase = 'running';
     await page.route(`${backendOrigin}/api/conversations/active`, route => {
@@ -957,7 +965,7 @@ test('running chats reopen an account response after reload and replace its live
             ...chat, runId: 'remote-run', status: phase, prompt: 'Review quarterly results',
             content: phase === 'completed' ? 'Full report is ready.' : 'Reading the quarterly report.',
             requests: phase === 'waiting_for_input' ? [{
-                requestId: 'report-question', id: chat.messageId,
+                requestId: questionRequestId, id: chat.messageId,
                 questions: [{ id: 'currency', question: 'Which currency should I use?', options: [{ label: 'USD' }] }],
             }] : [],
         } });
@@ -995,8 +1003,15 @@ test('running chats reopen an account response after reload and replace its live
     await conversation.getByText('Which currency should I use?').waitFor();
     await conversation.getByRole('radio', { name: 'USD' }).check();
     await conversation.getByRole('button', { name: 'Submit answers' }).tap();
+    await conversation.getByText('Please retry submitting your answer.').waitFor();
+    await conversation.getByRole('button', { name: 'Submit answers' }).tap();
     await conversation.getByText('Which currency should I use?').waitFor({ state: 'hidden' });
-    assert.deepEqual(calls.find(call => call.event === 'submit_user_answers').body.answers, { currency: { selected: ['USD'] } });
+    const submissions = calls.filter(call => call.event === 'submit_user_answers').map(call => call.body);
+    assert.equal(submissions.length, 2);
+    assert.equal(submissions[0].requestId, questionRequestId);
+    assert.notEqual(submissions[0].submissionId, questionRequestId);
+    assert.deepEqual(submissions[0].answers, { currency: { selected: ['USD'] } });
+    assert.deepEqual(submissions[1], submissions[0]);
     phase = 'completed';
     await conversation.getByText('Full report is ready.', { exact: true }).waitFor();
     assert.equal(await conversation.getByText('Full report is ready.', { exact: true }).count(), 1);
