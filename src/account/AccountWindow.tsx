@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { HomeIcon, type HomeIconName } from '../home/HomeIcon';
 import type { DeviceSettings } from '../onboarding/deviceSettings';
@@ -11,12 +11,15 @@ import type { DeploymentProject } from './services/AccountServices';
 import { AccountSections } from './sections/AccountSections';
 import { useSurfaceWave, type WaveOrigin } from '../workspace/useSurfaceWave';
 import './account.css';
+import './account-phone.css';
 
 type Theme = 'light' | 'dark';
 type ServicePanel = 'plugins' | 'deployments' | 'files' | 'memory';
 type InformationPanel = 'capabilities' | 'about' | 'support';
 type Section = 'account' | 'personalization' | ServicePanel | InformationPanel | DevicePanel;
 type NavigationItem = readonly [Section, string, HomeIconName];
+
+const phoneViewport = '(width < 600px), (pointer: coarse) and (orientation: landscape) and (max-width: 960px) and (max-height: 480px)';
 
 const primary = [
   ['account', 'Account', 'user'],
@@ -59,8 +62,47 @@ export function AccountWindow({
   onThemeChanged, onSignOut, onStartCoding, openingWave, onClose,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const sectionsToggle = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
+  const content = useRef<HTMLElement>(null);
+  const nextFocus = useRef<'sidebar' | 'content' | 'toggle' | null>(null);
   const [active, setActive] = useState<Section>('account');
+  const [phone, setPhone] = useState(() => matchMedia(phoneViewport).matches);
+  const [sectionsOpen, setSectionsOpen] = useState(false);
   const [paymentActive, setPaymentActive] = useState(false);
+  const browsing = phone && sectionsOpen;
+
+  useLayoutEffect(() => {
+    const media = matchMedia(phoneViewport);
+    function update() {
+      setPhone(media.matches);
+      if (!media.matches) setSectionsOpen(false);
+    }
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    const viewport = window.visualViewport;
+    if (!phone || !element || !viewport) return;
+
+    const update = () => {
+      // The on-screen keyboard can shrink the visual viewport without changing dvh.
+      element.style.setProperty('--account-viewport-height', viewport.scale === 1 ? `${viewport.height}px` : '');
+      element.style.setProperty('--account-viewport-top', viewport.scale === 1 ? `${viewport.offsetTop}px` : '');
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+      element.style.removeProperty('--account-viewport-height');
+      element.style.removeProperty('--account-viewport-top');
+    };
+  }, [phone]);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -69,13 +111,43 @@ export function AccountWindow({
     else if (!element.open) element.showModal();
   }, [paymentActive]);
 
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [active]);
+
+  useLayoutEffect(() => {
+    const target = nextFocus.current;
+    nextFocus.current = null;
+    if (!phone || !target) return;
+    if (target === 'sidebar') {
+      const current = sidebar.current?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+      (current?.getClientRects().length ? current : sidebar.current)?.focus();
+    } else if (target === 'content') {
+      content.current?.focus({ preventScroll: true });
+    } else {
+      sectionsToggle.current?.focus();
+    }
+  }, [active, browsing, phone]);
+
   useSurfaceWave(dialog, 'account', openingWave);
+
+  function toggleSections() {
+    nextFocus.current = browsing ? 'toggle' : 'sidebar';
+    setSectionsOpen(!browsing);
+  }
 
   function navItem([id, title, icon]: NavigationItem) {
     return (
       <button key={id} type="button" className="account-nav-item" aria-current={active === id ? 'page' : undefined}
-        aria-controls="account-section" onClick={() => setActive(id)}>
+        aria-controls="account-section" onClick={() => {
+          if (phone) {
+            nextFocus.current = 'content';
+            setSectionsOpen(false);
+          }
+          setActive(id);
+        }}>
         <HomeIcon name={icon} /><span>{title}</span>
+        {phone && <HomeIcon name={active === id ? 'check' : 'right'} />}
       </button>
     );
   }
@@ -86,16 +158,30 @@ export function AccountWindow({
     || active === 'browser' || active === 'shortcuts' ? active : null;
 
   return (
-    <dialog ref={dialog} className="account-window" data-theme={theme} data-animated-icons={deviceSettings.animatedIcons} aria-labelledby="account-window-title"
-      onCancel={event => { event.preventDefault(); onClose(); }}
+    <dialog ref={dialog} className="account-window" data-phone={phone || undefined} data-theme={theme}
+      data-animated-icons={deviceSettings.animatedIcons} aria-labelledby="account-window-title"
+      onCancel={event => {
+        event.preventDefault();
+        if (browsing) toggleSections();
+        else onClose();
+      }}
       onClick={event => { if (event.target === event.currentTarget && !paymentActive) onClose(); }}>
       <div className="account-frame">
         <header className="account-window-header">
+          {phone && (
+            <button ref={sectionsToggle} type="button" className="account-icon account-sections-toggle"
+              aria-expanded={browsing} aria-controls="account-sections" onClick={toggleSections}>
+              <HomeIcon name={browsing ? 'left' : 'sidebar'} /><span>{browsing ? 'Back' : 'Sections'}</span>
+            </button>
+          )}
           <h2 id="account-window-title">Account</h2>
           <button type="button" className="account-icon" aria-label="Close Account" onClick={onClose}><HomeIcon name="close" /></button>
         </header>
-        <div className="account-layout">
-          <nav className="account-sidebar" aria-label="Account sections">
+        <div className={phone ? 'account-layout t-page-slide' : 'account-layout'}
+          data-page={phone ? (browsing ? '1' : '2') : undefined}>
+          <nav ref={sidebar} id="account-sections" className={phone ? 'account-sidebar t-page' : 'account-sidebar'}
+            data-page-id={phone ? '1' : undefined} aria-label="Account sections" inert={phone && !browsing}
+            tabIndex={phone ? -1 : undefined}>
             {primary.map(navItem)}
             <details className="account-settings-disclosure">
               <summary className="account-nav-item"><HomeIcon name="settings" /><span>Settings</span><HomeIcon name="right" /></summary>
@@ -103,14 +189,18 @@ export function AccountWindow({
             </details>
             {secondary.map(navItem)}
           </nav>
-          <main className="account-content" id="account-section" key={active}>
-            {active === 'account' && <AccountOverview theme={theme} user={user} request={request} onSignOut={onSignOut} onPaymentActive={setPaymentActive} />}
-            {active === 'personalization' && (
-              <Personalization preferences={preferences} request={request} onSaved={onPreferencesSaved} />
-            )}
-            {device && <DevicePanels section={device} settings={deviceSettings} theme={theme} onChange={onSettingsChanged} onTheme={onThemeChanged} />}
-            {services && <AccountServices section={services} request={request} userId={user.id} onStartCoding={onStartCoding} />}
-            <AccountSections section={information} request={request} />
+          <main ref={content} className={phone ? 'account-content t-page' : 'account-content'} id="account-section"
+            data-page-id={phone ? '2' : undefined} data-section={active} inert={browsing}
+            tabIndex={phone ? -1 : undefined}>
+            <Fragment key={active}>
+              {active === 'account' && <AccountOverview theme={theme} user={user} request={request} onSignOut={onSignOut} onPaymentActive={setPaymentActive} />}
+              {active === 'personalization' && (
+                <Personalization preferences={preferences} request={request} onSaved={onPreferencesSaved} />
+              )}
+              {device && <DevicePanels section={device} settings={deviceSettings} theme={theme} onChange={onSettingsChanged} onTheme={onThemeChanged} />}
+              {services && <AccountServices section={services} request={request} userId={user.id} onStartCoding={onStartCoding} />}
+              <AccountSections section={information} request={request} />
+            </Fragment>
           </main>
         </div>
       </div>
