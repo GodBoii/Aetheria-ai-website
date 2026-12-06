@@ -4,6 +4,7 @@ import type { ApiRequest } from '../account-api';
 import { startAuthParticles } from '../auth/authParticles';
 import { presentationTemplates } from './homeData';
 import { HomeDock } from './HomeDock';
+import type { WaveOrigin } from '../workspace/useSurfaceWave';
 import { HomeIcon } from './HomeIcon';
 import { PresentationTemplates } from './HomeShortcuts';
 import './home.css';
@@ -12,7 +13,7 @@ export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'profile';
 
 export type HomeRequest =
   | { kind: 'prompt'; prompt: string; files: File[]; plan: boolean; ultra: boolean; memory: boolean; templateId?: string }
-  | { kind: 'panel'; panel: WorkspacePanel };
+  | { kind: 'panel'; panel: WorkspacePanel; origin?: WaveOrigin };
 
 interface HomeScreenProps {
   request: ApiRequest;
@@ -94,8 +95,8 @@ export function HomeScreen({
     });
   }, []);
 
-  function openPanel(panel: WorkspacePanel) {
-    onOpenWorkspace({ kind: 'panel', panel });
+  function openPanel(panel: WorkspacePanel, origin?: WaveOrigin) {
+    onOpenWorkspace({ kind: 'panel', panel, origin });
   }
 
   function selectTemplate(id: string | undefined) {
