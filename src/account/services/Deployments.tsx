@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { ApiRequest } from '../../account-api';
+import { waveOrigin, type WaveOrigin } from '../../workspace/useSurfaceWave';
 import { ServiceDialog, ServiceError, ServiceHeader, ServiceIcon } from './ServiceControls';
 import { httpsUrl, list, object, optionalText, sizeText, useServiceData } from './service-data';
 
@@ -74,7 +75,7 @@ function DeploymentInfo({ project }: { project: DeploymentProject }) {
 function DeployCard({ versions, onDetails, onStartCoding }: {
   versions: DeploymentProject[];
   onDetails: (deployment: DeploymentProject) => void;
-  onStartCoding?: (project: DeploymentProject) => void;
+  onStartCoding?: (project: DeploymentProject, origin?: WaveOrigin) => void;
 }) {
   const [id, setId] = useState(versions[0]?.deployment_id);
   const project = versions.find(version => version.deployment_id === id) ?? versions[0];
@@ -98,7 +99,8 @@ function DeployCard({ versions, onDetails, onStartCoding }: {
             v{version.version || '?'}{version.deployment_status === 'active' ? ' · Active' : ''}
           </option>)}
         </select> : project.version && <span className="service-version">v{project.version}{project.deployment_status === 'active' ? ' · Active' : ''}</span>}
-        {onStartCoding && <button type="button" className="service-button" title="Start Coding Workspace" onClick={() => onStartCoding(project)}><ServiceIcon name="code" />Code</button>}
+        {onStartCoding && <button type="button" className="service-button" title="Start Coding Workspace"
+          onClick={event => onStartCoding(project, waveOrigin(event.currentTarget, event.detail ? event : undefined))}><ServiceIcon name="code" />Code</button>}
         <button type="button" className="service-button service-icon-button" aria-label={`View details for ${project.project_name}`}
           title="View details" onClick={() => onDetails(project)}><ServiceIcon name="expand" /></button>
       </div>
@@ -177,7 +179,10 @@ function DeploymentDetails({ project, request, onClose }: {
   </ServiceDialog>;
 }
 
-export function Deployments({ request, onStartCoding }: { request: ApiRequest; onStartCoding?: (project: DeploymentProject) => void }) {
+export function Deployments({ request, onStartCoding }: {
+  request: ApiRequest;
+  onStartCoding?: (project: DeploymentProject, origin?: WaveOrigin) => void;
+}) {
   const load = useCallback(async (signal: AbortSignal) => parseDeployments(await request('/api/deploy/projects?limit=100', { signal })), [request]);
   const { state, refresh } = useServiceData(load);
   const [detail, setDetail] = useState<DeploymentProject>();
