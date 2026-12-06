@@ -6,7 +6,8 @@ const staticPaths = new Set(STATIC_ASSETS);
 
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(SHELL_CACHE)
-        .then(cache => cache.addAll(STATIC_ASSETS.map(url => new Request(url, { cache: 'reload' }))))
+        .then(cache => cache.addAll(STATIC_ASSETS.map(url =>
+            new Request(url, { cache: REACT_ASSETS.includes(url) ? 'default' : 'reload' }))))
         .then(() => self.skipWaiting()));
 });
 
