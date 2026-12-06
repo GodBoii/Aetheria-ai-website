@@ -302,6 +302,18 @@
 .coder-deployment-files legend { padding-inline: 4px; color: var(--coder-muted); font-size: 12px; }
 .coder-deployment-files label { display: flex; align-items: center; gap: 6px; min-height: 28px; font-size: 12px; overflow-wrap: anywhere; }
 .coder-deployment-files input { flex: none; accent-color: var(--coder-accent); }
+.coder-site-report {
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--coder-border);
+  border-radius: 7px;
+  color: var(--coder-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.coder-site-report ul { margin: 6px 0 0; padding-inline-start: 16px; }
+.coder-site-report li + li { margin-block-start: 4px; }
 .coder-deployment-footer { grid-column: 1 / -1; align-items: center; flex-wrap: wrap; border-block-start: 1px solid var(--coder-border); }
 .coder-local-copy { margin-block-start: 12px; }
 .coder-subhead { display: flex; align-items: center; justify-content: space-between; margin-block-end: 6px; }
