@@ -234,7 +234,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           ) : overlay.kind === 'tasks' ? (
             <TasksWindow theme={theme} userId={user.id} onClose={closeOverlay} />
           ) : overlay.kind === 'coder' ? (
-            <CoderWindow request={request} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
+            <CoderWindow request={request} userId={user.id} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
               conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding}
               onOpenAdvanced={source => setOverlay({ kind: 'design', source })} />
           ) : overlay.kind === 'design' ? (
