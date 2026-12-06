@@ -768,6 +768,65 @@ test('the mobile home sidebar slides over the composer and returns focus when di
     assert.deepEqual(errors, []);
 });
 
+test('the phone account sections preserve focus, form input, and the tablet layout', async t => {
+    const { page, errors } = await fixture(t, {
+        width: 320, height: 568, hasTouch: true, finished: true, reducedMotion: 'no-preference',
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const workspace = page.getByRole('button', { name: 'Workspace sidebar' });
+    await workspace.click();
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+
+    const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    const sections = account.getByRole('button', { name: 'Sections', exact: true });
+    const navigation = account.getByRole('navigation', { name: 'Account sections' });
+    const content = account.locator('.account-content');
+    const rail = account.locator('.account-sidebar');
+    await sections.waitFor();
+    assert.equal(await rail.evaluate(element => element.inert), true);
+    await sections.press('Enter');
+    await navigation.waitFor();
+    assert.equal(await navigation.getByRole('button', { name: 'Account', exact: true })
+        .evaluate(element => element === document.activeElement), true);
+    assert.equal(await content.evaluate(element => element.inert), true);
+    assert.match(await rail.evaluate(element => getComputedStyle(element).transitionProperty), /transform/);
+    await capture(page, 'account-sections-320');
+
+    await navigation.getByText('Settings', { exact: true }).tap();
+    await navigation.getByRole('button', { name: 'Appearance' }).tap();
+    const theme = account.getByRole('combobox', { name: 'Theme' });
+    await theme.selectOption('light');
+    assert.equal(await account.getAttribute('data-theme'), 'light');
+    assert.equal(await rail.evaluate(element => element.inert), true);
+    await sections.tap();
+    assert.equal(await navigation.getByRole('button', { name: 'Appearance' }).getAttribute('aria-current'), 'page');
+    await navigation.getByRole('button', { name: 'Support' }).tap();
+    assert.equal(await content.evaluate(element => element === document.activeElement), true);
+
+    const title = account.getByLabel('Give it a title');
+    await title.fill('Account help');
+    await sections.tap();
+    await page.keyboard.press('Escape');
+    await sections.waitFor();
+    assert.equal(await sections.evaluate(element => element === document.activeElement), true);
+    assert.equal(await title.inputValue(), 'Account help');
+    assert.equal(await content.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+    await capture(page, 'account-support-320');
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 844, height: 390 });
+    assert.equal(await sections.isVisible(), true);
+    assert.deepEqual(await account.boundingBox(), { x: 0, y: 0, width: 844, height: 390 });
+    assert.equal(await rail.evaluate(element => getComputedStyle(element).transitionProperty), 'none');
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await sections.waitFor({ state: 'hidden' });
+    await navigation.waitFor();
+    assert.equal(await account.getAttribute('data-phone'), null);
+    assert.equal(await title.inputValue(), 'Account help');
+    assert.deepEqual(errors, []);
+});
+
 test('the phone composer fits at the bottom and opens its tools without changing the tablet toolbar', async t => {
     const { page, calls, errors } = await fixture(t, { width: 390, height: 844, finished: true, hasTouch: true });
     await page.goto(origin);
@@ -1643,6 +1702,7 @@ test('Account opens over home and saves desktop personalization without loading 
     await assertPersonalizationFits();
     await capture(page, 'personalization-phone');
 
+    await account.getByRole('button', { name: 'Sections', exact: true }).click();
     await account.getByText('Settings', { exact: true }).click();
     await account.getByRole('button', { name: 'Appearance', exact: true }).click();
     await account.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('light');
