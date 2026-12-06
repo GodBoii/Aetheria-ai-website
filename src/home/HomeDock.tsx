@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { waveOrigin, type WaveOrigin } from '../workspace/useSurfaceWave';
 import { ComputerWorkspaceShortcut } from './ComputerWorkspaceShortcut';
 import { HomeIcon, type HomeIconName } from './HomeIcon';
 import { RunningChats } from './RunningChats';
@@ -150,7 +151,7 @@ function animateDock(rail: HTMLElement, tooltip: HTMLElement) {
 
 export function HomeDock({ avatarUrl, onOpen, visible = true }: {
   avatarUrl?: string | null;
-  onOpen: (panel: DockPanel) => void;
+  onOpen: (panel: DockPanel, origin?: WaveOrigin) => void;
   visible?: boolean;
 }) {
   const railId = useId();
@@ -208,12 +209,14 @@ export function HomeDock({ avatarUrl, onOpen, visible = true }: {
     };
   }, [mobile, expanded]);
 
-  function openPanel(panel: DockPanel, shortcut: HTMLButtonElement) {
+  function openPanel(panel: DockPanel, event: MouseEvent<HTMLButtonElement>) {
+    const shortcut = event.currentTarget;
+    const origin = waveOrigin(shortcut, event.detail ? event : undefined);
     if (mobile) {
       shortcut.focus({ preventScroll: true });
       setExpanded(false);
     }
-    onOpen(panel);
+    onOpen(panel, origin);
   }
 
   return (
@@ -227,7 +230,7 @@ export function HomeDock({ avatarUrl, onOpen, visible = true }: {
         data-expanded={expanded} inert={mobile && !expanded}>
         {shortcuts.map(({ label, panel, icon }) => (
           <button key={icon} className="home-icon-button" type="button"
-            aria-label={label} data-label={label} onClick={event => openPanel(panel, event.currentTarget)}>
+            aria-label={label} data-label={label} onClick={event => openPanel(panel, event)}>
             {panel === 'profile' && avatarUrl && avatarUrl !== invalidAvatar
               ? <img src={avatarUrl} alt="" width="22" height="22" onError={() => setInvalidAvatar(avatarUrl)} />
               : <HomeIcon name={icon} />}
