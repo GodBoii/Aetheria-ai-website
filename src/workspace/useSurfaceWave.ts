@@ -89,8 +89,8 @@ export function useSurfaceWave(ref: RefObject<HTMLElement | null>, surface: Surf
           live: false,
           resolution,
           waveStyle: {
-            anticipation: .045, linger: .13, rimFade: .15, hairlineLinger: 0, hairlineFade: .15,
-            particleLife: .25, ...design.waveStyle,
+            anticipation: .045, linger: .22, rimFade: .3, hairlineLinger: 0, hairlineFade: .24,
+            particleLife: .36, ...design.waveStyle,
           },
           onFinish: stop,
           async capture({ width, height, scale, ignore }) {
