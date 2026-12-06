@@ -1,0 +1,228 @@
+import type { ApiRequest } from '../account-api';
+import { httpsUrl, object, optionalText } from '../account/services/service-data';
+import { base64, deployedUrl, deploymentQuery, loadFileRows, parseProject, readFile, type FileRow, type Project, type Source } from './coder-model';
+
+const siteTypes: Readonly<Record<string, string>> = {
+  html: 'text/html', htm: 'text/html', css: 'text/css',
+  js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', webmanifest: 'application/manifest+json',
+  svg: 'image/svg+xml', png: 'image/png', apng: 'image/apng', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', ico: 'image/x-icon',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
+  mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav',
+  pdf: 'application/pdf', txt: 'text/plain', xml: 'application/xml', wasm: 'application/wasm',
+};
+
+const excludedPart = /^(?:\.(?!well-known$)|(?:node_modules|vendor|venv|__pycache__|coverage|secrets?|credentials|package(?:-lock)?|tsconfig|yarn\.lock)(?:$|\.))/i;
+const ignoredForDetection = /(^|\/)(?:dist|build|out|docs?|examples?|tests?|__tests__|templates?)(\/|$)/i;
+const sourceProject = /\.(?:[jt]sx|ts|vue|svelte|astro|py|rs|go|java|cs|rb|php)$|(?:^|\/)(?:vite\.config\.|next\.config\.|nuxt\.config\.|astro\.config\.|svelte\.config\.|angular\.json$|Dockerfile$|Cargo\.toml$|go\.mod$|Gemfile$)/i;
+
+type EditableSource = Exclude<Source, { kind: 'deployment' }>;
+export interface SitePlan {
+  entry: string;
+  folder: string;
+  files: { sourcePath: string; path: string; content_type: string }[];
+  manifests: string[];
+}
+export type SiteFile = { path: string; content_type: string; content_base64: string };
+type DraftUpload = { deploymentId: string; version: unknown; prefix: unknown };
+
+export function planStaticSite(rows: readonly FileRow[]): SitePlan {
+  const paths = [...new Set(rows.filter(row => !row.directory && !row.path.split('/').some(part => excludedPart.test(part) && part !== 'package.json'))
+    .map(row => row.path))];
+  const sourcePaths = paths.filter(path => !ignoredForDetection.test(path));
+  if (sourcePaths.some(path => sourceProject.test(path))) {
+    throw new Error('This project needs a build or server. Select its exported static site folder to deploy it.');
+  }
+  const entries = sourcePaths.filter(path => /\.html?$/i.test(path)).sort((a, b) =>
+    Number(!/(^|\/)index\.html?$/i.test(a)) - Number(!/(^|\/)index\.html?$/i.test(b))
+    || a.split('/').length - b.split('/').length || a.localeCompare(b));
+  const entry = entries[0];
+  if (!entry) throw new Error('Add an HTML entry file to preview and deploy this workspace.');
+  const folder = entry.slice(0, entry.lastIndexOf('/') + 1);
+  const files = paths.flatMap(sourcePath => {
+    if (!sourcePath.startsWith(folder) || sourcePath.split('/').some(part => excludedPart.test(part))) return [];
+    const extension = sourcePath.split('.').at(-1)?.toLowerCase() ?? '';
+    if (!Object.hasOwn(siteTypes, extension)) return [];
+    return [{ sourcePath, path: sourcePath.slice(folder.length), content_type: siteTypes[extension] }];
+  });
+  // Keep the original page for links and add the canonical entry for the hosting router.
+  if (!files.some(file => file.path === 'index.html')) {
+    files.push({ sourcePath: entry, path: 'index.html', content_type: 'text/html' });
+  }
+  return { entry, folder, files, manifests: sourcePaths.filter(path => /(^|\/)package\.json$/i.test(path)) };
+}
+
+async function fullFile(path: string, source: Source, request: ApiRequest, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (source.kind === 'local') {
+    const file = source.files.files.get(path);
+    if (!file) throw new Error(`Could not read ${path}.`);
+    return base64(new Uint8Array(await file.arrayBuffer()));
+  }
+  let response;
+  if (source.kind === 'cloud') {
+    response = await request('/api/project/workspace/file-content', { method: 'POST', signal, body: { conversation_id: source.conversationId, path } });
+  } else {
+    const query = deploymentQuery(source.project);
+    query.set('path', path);
+    query.set('include_base64', '1');
+    response = await request(`/api/deploy/file-content?${query}`, { signal });
+  }
+  const encoded = object(response)?.content_base64;
+  if (typeof encoded !== 'string') throw new Error(`Could not read the full contents of ${path}.`);
+  return encoded;
+}
+
+export async function prepareSite(source: EditableSource, request: ApiRequest, signal: AbortSignal) {
+  const rows = await loadFileRows(source, request, signal);
+  const plan = planStaticSite(rows);
+  if (plan.manifests.length > 8) throw new Error('Select a single exported static site folder.');
+  for (const path of plan.manifests) {
+    const file = await readFile(source, path, request, signal);
+    let manifest;
+    try {
+      if (file.truncated || file.binary) throw new Error();
+      manifest = object(JSON.parse(file.content));
+      if (!manifest) throw new Error();
+    } catch {
+      throw new Error(`Could not verify ${path}. Check the file and try again.`);
+    }
+    const dependencies = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
+      .flatMap(field => Object.keys(object(manifest[field]) ?? {}));
+    const scripts = object(manifest.scripts);
+    if (manifest.workspaces || manifest.bin || optionalText(scripts?.build)
+      || ['start', 'serve', 'dev'].some(name => /(?:^|[\s;&|])(?:node|nodemon|tsx|ts-node|bun|deno)(?:\s|$)/.test(optionalText(scripts?.[name]) ?? ''))
+      || dependencies.some(name => /^(?:next|nuxt|vite|webpack|parcel|react(?:-dom)?|preact|solid-js|vue|svelte|astro|gatsby|electron|express|koa|hono|fastify|@(?:angular|sveltejs|remix-run|nestjs)\/.*)$/.test(name))) {
+      throw new Error('This project needs a build or server. Select its exported static site folder to deploy it.');
+    }
+  }
+  const sizes = new Map(rows.map(row => [row.path, row.bytes]));
+  if (plan.files.length > 1000 || plan.files.reduce((sum, file) => sum + (sizes.get(file.sourcePath) ?? 0), 0) > 20_000_000) {
+    throw new Error('A site can contain up to 1,000 files and 20 MB.');
+  }
+  const files: SiteFile[] = [];
+  let encodedLength = 0;
+  for (let start = 0; start < plan.files.length; start += 5) {
+    const batch = await Promise.all(plan.files.slice(start, start + 5).map(async ({ sourcePath, ...file }) => ({
+      ...file, content_base64: await fullFile(sourcePath, source, request, signal),
+    })));
+    encodedLength += batch.reduce((sum, file) => sum + file.content_base64.length, 0);
+    if (encodedLength > 26_666_668) throw new Error('A site can contain up to 20 MB.');
+    files.push(...batch);
+  }
+  return { plan, files };
+}
+
+export async function compareSite(files: readonly SiteFile[], project: Project, request: ApiRequest, signal: AbortSignal) {
+  const source = { kind: 'deployment', project } as const;
+  const paths = new Set((await loadFileRows(source, request, signal)).filter(row => !row.directory).map(row => row.path));
+  const newPaths = files.filter(file => !paths.has(file.path));
+  const deleted = paths.size - (files.length - newPaths.length);
+  const shared = files.filter(file => paths.has(file.path));
+  let changed = 0;
+  for (let start = 0; start < shared.length; start += 5) {
+    const matches = await Promise.all(shared.slice(start, start + 5).map(async file =>
+      file.content_base64 === await fullFile(file.path, source, request, signal)));
+    changed += matches.filter(match => !match).length;
+  }
+  return { added: newPaths.length, changed, deleted };
+}
+
+export function suggestedSlug(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 63).replace(/-+$/, '') || 'coder-site';
+}
+
+function decodeText(encoded: string) {
+  return new TextDecoder().decode(Uint8Array.from(atob(encoded), character => character.charCodeAt(0)));
+}
+
+export function renderSitePreview(files: readonly SiteFile[]) {
+  const byPath = new Map(files.map(file => [file.path, file]));
+  const entry = byPath.get('index.html');
+  if (!entry) return '';
+  const previewOrigin = 'https://workspace-preview.invalid';
+  function resolve(reference: string, from: string) {
+    try {
+      const url = new URL(reference, `${previewOrigin}/${from.split('/').map(encodeURIComponent).join('/')}`);
+      return url.origin === previewOrigin ? byPath.get(decodeURIComponent(url.pathname.slice(1))) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  function rewriteCss(css: string, from: string) {
+    return css.replace(/url\(\s*(?:'([^']*)'|"([^"]*)"|([^\s)]+))\s*\)/gi, (match, single, double, bare) => {
+      const reference = String(single ?? double ?? bare);
+      if (/^(?:data:|#)/i.test(reference)) return match;
+      const asset = resolve(reference, from);
+      return asset && asset.content_type !== 'text/css'
+        ? `url("data:${asset.content_type};base64,${asset.content_base64}")` : 'url("")';
+    });
+  }
+  function assetUrl(reference: string, from: string) {
+    if (/^(?:data:|#)/i.test(reference)) return reference;
+    const asset = resolve(reference, from);
+    if (!asset) return undefined;
+    const body = asset.content_type === 'text/css'
+      ? base64(new TextEncoder().encode(rewriteCss(decodeText(asset.content_base64), asset.path)))
+      : asset.content_base64;
+    return `data:${asset.content_type};base64,${body}`;
+  }
+  // Parse in an inert document. The iframe also has a unique origin and a restrictive CSP.
+  const parsed = new DOMParser().parseFromString(decodeText(entry.content_base64), 'text/html');
+  parsed.querySelectorAll('base, meta[http-equiv], iframe, object, embed, link:not([rel="stylesheet"], [rel="icon"])').forEach(element => element.remove());
+  const policy = parsed.createElement('meta');
+  policy.httpEquiv = 'Content-Security-Policy';
+  policy.content = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
+  parsed.head.prepend(policy);
+  for (const element of parsed.querySelectorAll('[src], [poster], [srcset], [href], [style], style')) {
+    element.removeAttribute('srcset');
+    for (const attribute of ['src', 'poster', 'href']) {
+      const reference = element.getAttribute(attribute);
+      if (reference === null) continue;
+      const navigates = attribute === 'href' && element.matches('a, area');
+      const value = navigates ? (reference.startsWith('#') ? reference : undefined) : assetUrl(reference, entry.path);
+      if (value) element.setAttribute(attribute, value);
+      else element.removeAttribute(attribute);
+    }
+    const inlineStyle = element.getAttribute('style');
+    if (inlineStyle) element.setAttribute('style', rewriteCss(inlineStyle, entry.path));
+    if (element.localName === 'style') element.textContent = rewriteCss(element.textContent ?? '', entry.path);
+  }
+  return '<!doctype html>' + parsed.documentElement.outerHTML;
+}
+
+export async function publishSite({
+  siteId, project, name, slug, files, uploaded, onUploaded, request, signal,
+}: {
+  siteId: string; project?: Project; name: string; slug: string; files: readonly SiteFile[];
+  uploaded?: DraftUpload; onUploaded: (upload: DraftUpload) => void; request: ApiRequest; signal: AbortSignal;
+}): Promise<Project> {
+  const body = { site_id: siteId };
+  if (!uploaded) {
+    if (!project) {
+      await request('/api/deploy/site/init', { method: 'POST', signal, body: { ...body, project_name: name, slug } });
+      await request('/api/deploy/assign-subdomain', { method: 'POST', signal, body });
+    }
+    const response = object(await request('/api/deploy/upload-site', {
+      method: 'POST', signal, timeoutMs: 120_000, body: { ...body, files },
+    }));
+    const deploymentId = optionalText(response?.deployment_id);
+    if (!deploymentId) throw new Error('The upload did not return a deployment ID. Check Deployments before retrying.');
+    uploaded = { deploymentId, version: response?.version, prefix: response?.r2_prefix };
+    onUploaded(uploaded);
+  }
+  const activation = object(await request('/api/deploy/activate', {
+    method: 'POST', signal, timeoutMs: 120_000, body: { ...body, deployment_id: uploaded.deploymentId },
+  }));
+  const url = httpsUrl(activation?.url);
+  const result = parseProject({
+    ...body, project_name: name, slug, hostname: url?.host, deployment_id: uploaded.deploymentId,
+    version: uploaded.version, r2_prefix: uploaded.prefix, deployment_status: 'active',
+  });
+  if (activation?.active === false || !result || !deployedUrl(result)) {
+    throw new Error('The server did not confirm a live URL. Check Deployments before retrying.');
+  }
+  return result;
+}
+
+export type { DraftUpload };
