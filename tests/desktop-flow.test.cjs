@@ -1806,6 +1806,131 @@ test('Coder design preview selects an element and keeps project binding in the R
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
 });
 
+test('Coder workspace reviews and publishes static sites on phone, laptop, and desktop', async t => {
+    for (const [width, height] of [[390, 680], [1280, 720], [1600, 900]]) {
+        await t.test(`${width} × ${height}`, async t => {
+            const phone = width < 650;
+            const { page, errors } = await fixture(t, {
+                width, height, finished: true, hasTouch: phone, reducedMotion: phone ? 'reduce' : 'no-preference', serviceWorkers: 'allow',
+            });
+            const requests = [];
+            const files = {
+                'site/index.htm': '<!doctype html><link rel="stylesheet" href="style.css"><h1>Release preview</h1><script src="site.js"></script>',
+                'site/style.css': 'h1 { color: rgb(11, 77, 140); }',
+                'site/site.js': "document.querySelector('h1').dataset.ready = 'yes';",
+                'site/notes.txt': 'Optional notes',
+                'site/.env': 'PRIVATE_VALUE=private',
+                'site/credentials.json': '{"secret":"private"}',
+            };
+            let liveFiles = [];
+            let failActivation = true;
+            await page.route(`${backendOrigin}/api/**`, async route => {
+                const url = new URL(route.request().url());
+                const { pathname } = url;
+                const json = data => route.fulfill({ json: data });
+                if (pathname.endsWith('/github/clone')) return json({ folder: 'release-demo' });
+                if (pathname === '/api/project/workspace/tree') return json({ files: Object.entries(files)
+                    .map(([path, content]) => ({ path, size: Buffer.byteLength(content) })) });
+                if (pathname === '/api/project/workspace/file-content') {
+                    const { path } = route.request().postDataJSON();
+                    requests.push({ action: 'read', path });
+                    return json({ content: files[path], content_base64: Buffer.from(files[path]).toString('base64') });
+                }
+                if (pathname === '/api/deploy/files') return json({ files: liveFiles });
+                if (pathname === '/api/deploy/file-content') return json(liveFiles.find(file => file.path === url.searchParams.get('path')));
+                const action = pathname.split('/').at(-1);
+                if (!['init', 'assign-subdomain', 'upload-site', 'activate'].includes(action)) return route.fallback();
+                const body = route.request().postDataJSON();
+                requests.push({ action, body });
+                if (action === 'upload-site') {
+                    liveFiles = body.files;
+                    return json({ deployment_id: 'preview-version', version: 1, r2_prefix: 'sites/fixture/version' });
+                }
+                if (action === 'activate') {
+                    if (failActivation) {
+                        failActivation = false;
+                        return route.fulfill({ status: 502, json: { error: 'Activation unavailable. Try again.' } });
+                    }
+                    return json({ active: true, url: 'https://release-demo.aetheriaai.website' });
+                }
+                return json({ ok: true });
+            });
+            await page.goto(origin);
+            await signIn(page);
+            if (phone) await page.getByRole('button', { name: 'Workspace sidebar' }).click();
+            await page.getByRole('button', { name: 'Coder Workspace', exact: true }).click();
+            const coder = page.getByRole('dialog', { name: 'Coder Workspace' });
+            await coder.getByRole('button', { name: 'GitHub', exact: true }).click();
+            await coder.getByRole('textbox', { name: 'GitHub URL' }).fill('https://github.com/example/release-demo');
+            await coder.getByRole('button', { name: 'Clone', exact: true }).click();
+            const launch = coder.getByRole('button', { name: 'Preview & deploy', exact: true });
+            await launch.click();
+            const review = page.getByRole('dialog', { name: 'Deploy website' });
+            const preview = review.frameLocator('iframe');
+            const heading = preview.getByRole('heading', { name: 'Release preview' });
+            await heading.waitFor();
+            assert.equal(await heading.getAttribute('data-ready'), 'yes');
+            assert.equal(await heading.evaluate(element => getComputedStyle(element).color), 'rgb(11, 77, 140)');
+            assert.equal(await review.getByLabel('Subdomain').inputValue(), 'release-demo');
+            assert.equal(await review.evaluate(dialog => dialog.scrollWidth > dialog.clientWidth), false);
+            await capture(page, `coder-deployment-${width}`);
+            await page.keyboard.press('Escape');
+            await review.waitFor({ state: 'hidden' });
+            assert.equal(await launch.evaluate(button => button === document.activeElement), true);
+            await launch.click();
+            await review.getByLabel('notes.txt').uncheck();
+            await review.getByRole('button', { name: 'Publish site', exact: true }).click();
+            await review.getByRole('alert').getByText('Activation unavailable. Try again.').waitFor();
+            await review.getByRole('button', { name: 'Retry activation' }).click();
+            await review.getByText('Version 1 is live.').waitFor();
+            assert.equal(await review.getByRole('link', { name: 'Open live site' }).getAttribute('href'), 'https://release-demo.aetheriaai.website/');
+            assert.deepEqual(requests.filter(request => request.action !== 'read').map(request => request.action),
+                ['init', 'assign-subdomain', 'upload-site', 'activate', 'activate']);
+            assert.deepEqual(liveFiles.map(file => file.path).sort(), ['index.htm', 'index.html', 'site.js', 'style.css']);
+            assert.equal(requests.some(request => request.path?.includes('.env') || request.path?.includes('credentials')), false);
+            await review.getByRole('button', { name: 'Close deployment' }).click();
+            await coder.getByRole('button', { name: 'Preview & deploy update', exact: true }).click();
+            const update = page.getByRole('dialog', { name: 'Deploy update' });
+            await update.getByLabel('notes.txt').uncheck();
+            await update.getByRole('button', { name: 'Compare with deployment' }).click();
+            await update.getByText('These files match the selected deployment.').waitFor();
+            assert.equal(await update.getByRole('button', { name: 'Publish update' }).isDisabled(), true);
+            await update.getByLabel('notes.txt').check();
+            await update.getByRole('button', { name: 'Compare with deployment' }).click();
+            await update.getByText('1 new, 0 changed, 0 deleted files.').waitFor();
+            await update.getByRole('button', { name: 'Publish update' }).click();
+            await update.getByText('Version 1 is live.').waitFor();
+            const updates = requests.filter(request => request.action === 'upload-site');
+            assert.equal(updates.length, 2);
+            assert.equal(updates[1].body.site_id, updates[0].body.site_id);
+            if (phone) {
+                await update.getByRole('button', { name: 'Close deployment' }).click();
+                await update.waitFor({ state: 'hidden' });
+                const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'aetheria-deploy-'));
+                t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+                fs.writeFileSync(path.join(folder, 'index.html'), '<h1>Local preview</h1>');
+                fs.writeFileSync(path.join(folder, 'main.tsx'), 'export const App = () => null;');
+                await coder.locator('input[webkitdirectory]').setInputFiles(folder);
+                await launch.click();
+                await review.getByRole('alert').getByText('This project needs a build or server.', { exact: false }).waitFor();
+                assert.equal(await review.getByRole('button', { name: 'Publish site' }).count(), 0);
+                await review.getByRole('button', { name: 'Close deployment' }).click();
+                await review.waitFor({ state: 'hidden' });
+                fs.unlinkSync(path.join(folder, 'main.tsx'));
+                await coder.locator('input[webkitdirectory]').setInputFiles(folder);
+                const reads = requests.filter(request => request.action === 'read').length;
+                await coder.getByRole('button', { name: 'Update release-demo' }).click();
+                await update.frameLocator('iframe').getByRole('heading', { name: 'Local preview' }).waitFor();
+                await update.getByRole('button', { name: 'Publish update' }).click();
+                await update.getByText('Version 1 is live.').waitFor();
+                assert.equal(requests.filter(request => request.action === 'read').length, reads);
+                assert.deepEqual(liveFiles.map(file => file.path), ['index.html']);
+            }
+            assert.deepEqual(errors, []);
+        });
+    }
+});
+
 test('first send shows one pending prompt and moves the composer before the socket connects', async t => {
     for (const [width, reducedMotion] of [[1440, 'no-preference'], [390, 'reduce']]) {
         const socket = Promise.withResolvers();
