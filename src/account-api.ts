@@ -33,6 +33,7 @@ export async function accountRequest(userId: string, path: string, options: Requ
     cache: 'no-store',
     headers: {
       Authorization: `Bearer ${data.session.access_token}`,
+      ...(url.pathname.endsWith('/history') && { Accept: 'application/vnd.aetheria.activity-history+json, application/json' }),
       ...(options.body && !multipart ? { 'Content-Type': 'application/json' } : {}),
     },
     body: options.body instanceof FormData ? options.body : options.body ? JSON.stringify(options.body) : undefined,
