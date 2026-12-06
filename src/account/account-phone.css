@@ -1,0 +1,165 @@
+.account-window[data-phone] {
+  --page-slide-dur: 250ms;
+  --page-fade-dur: 250ms;
+  --page-slide-distance: 8px;
+  --page-blur: 0px;
+  --page-stagger: 0ms;
+  --page-exit-enabled: 1;
+  --page-slide-ease: cubic-bezier(.22, 1, .36, 1);
+  --page-fade-ease: var(--page-slide-ease);
+  --account-phone-gutter: 16px;
+  --account-phone-left: max(var(--account-phone-gutter), env(safe-area-inset-left));
+  --account-phone-right: max(var(--account-phone-gutter), env(safe-area-inset-right));
+  inset: var(--account-viewport-top, 0px) 0 auto;
+  width: 100%;
+  height: var(--account-viewport-height, 100dvh);
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.account-window[data-phone] .account-window-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  min-height: 56px;
+  gap: 8px;
+  padding: calc(6px + env(safe-area-inset-top)) var(--account-phone-right) 6px var(--account-phone-left);
+}
+
+.account-window[data-phone] .account-window-header > :last-child { justify-self: end; }
+.account-window[data-phone] :is(.account-icon, .account-button, .account-primary) { min-height: 44px; }
+.account-window[data-phone] .account-icon { width: 44px; flex: none; }
+
+.account-window[data-phone] .account-sections-toggle {
+  justify-self: start;
+  gap: 5px;
+  width: auto;
+  min-width: 44px;
+  padding-inline: 6px;
+  color: var(--account-text);
+  font-weight: 550;
+}
+
+.account-sections-toggle > svg { width: 18px; height: 18px; flex: none; }
+
+.account-window[data-phone] .account-layout { display: block; overflow: clip; }
+.account-window[data-phone] :is(.account-sidebar, .account-content) {
+  padding: 16px var(--account-phone-right) max(20px, env(safe-area-inset-bottom)) var(--account-phone-left);
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+
+.account-window[data-phone] .account-sidebar {
+  display: block;
+  border: 0;
+  background: var(--account-content);
+}
+
+.account-window[data-phone] .account-nav-item {
+  width: 100%;
+  min-height: 48px;
+  padding-inline: 13px;
+  white-space: normal;
+}
+
+.account-window[data-phone] .account-nav-item[aria-current="page"] {
+  color: var(--account-text);
+  background: color-mix(in srgb, var(--account-accent) 13%, var(--account-content));
+  border-color: color-mix(in srgb, var(--account-accent) 42%, var(--account-content));
+  box-shadow: none;
+}
+
+.account-window[data-phone] button.account-nav-item > svg:last-child {
+  width: 14px;
+  margin-inline-start: auto;
+  color: var(--account-muted);
+}
+.account-window[data-phone] button.account-nav-item[aria-current="page"] > svg:last-child {
+  color: var(--account-accent);
+}
+
+.account-window[data-phone] .account-settings-disclosure {
+  display: block;
+  margin-block: 7px;
+  padding-block: 7px;
+  border-block: 1px solid var(--account-border);
+}
+.account-window[data-phone] .account-settings-disclosure[open] > div {
+  display: block;
+  padding-inline-start: 18px;
+}
+
+.account-window[data-phone] .account-content:focus-visible {
+  outline: 2px solid var(--account-accent);
+  outline-offset: -2px;
+}
+.account-window[data-phone] .account-content[data-section="account"] > section > .account-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.account-window[data-phone] .account-identity { margin-block-start: 0; }
+.account-window[data-phone] .account-subscription .account-card-header { flex-wrap: wrap; }
+.account-window[data-phone] .account-subscription .account-card-header > div { flex: 1 1 120px; min-width: 0; }
+.account-window[data-phone] .account-usage-totals { padding-block: 20px 12px; }
+.account-window[data-phone] .account-usage-totals > strong { max-width: 100%; overflow-wrap: anywhere; font-size: 40px; }
+.account-window[data-phone] .account-usage-totals .account-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 100%;
+  padding-block: 10px;
+}
+.account-window[data-phone] .account-usage-totals .account-stats div {
+  padding-inline: 12px;
+  overflow-wrap: anywhere;
+}
+.account-window[data-phone] .account-periods button { min-width: 44px; min-height: 44px; }
+.account-window[data-phone] .account-bars { gap: 1px; }
+.account-window[data-phone] .account-plan-summary { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+.account-window[data-phone] .account-plan-summary strong { overflow-wrap: anywhere; }
+.account-window[data-phone] .account-plan-summary > span {
+  max-inline-size: 120px;
+  padding-inline: 9px;
+  overflow-wrap: anywhere;
+}
+.account-window[data-phone] :is(input:is([type="text"], [type="search"]), select, textarea) { font-size: 16px; }
+
+/* Transitions.dev #08: keep the current section mounted while browsing the list. */
+.t-page-slide {
+  position: relative;
+}
+.t-page-slide .t-page[data-page-id="1"] {
+  --t-page-from-x: calc(var(--page-slide-distance) * -1);
+}
+.t-page-slide .t-page[data-page-id="2"] {
+  --t-page-from-x: var(--page-slide-distance);
+}
+.t-page-slide .t-page {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(calc(var(--t-page-from-x, 0px) * var(--page-exit-enabled)));
+  filter: blur(calc(var(--page-blur) * var(--page-exit-enabled)));
+  transition:
+    opacity   var(--page-fade-dur)  var(--page-fade-ease),
+    transform var(--page-slide-dur) var(--page-slide-ease),
+    filter    var(--page-slide-dur) var(--page-slide-ease);
+  will-change: opacity, transform, filter;
+}
+.t-page-slide[data-page="1"] .t-page[data-page-id="1"],
+.t-page-slide[data-page="2"] .t-page[data-page-id="2"] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+  filter: blur(0);
+  transition-delay: var(--page-stagger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-page-slide .t-page { transition: none !important; }
+}
