@@ -123,6 +123,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const lastRequest = useRef<TurnRequest>(null);
   const stopTimer = useRef<number>(0);
   const pendingAnswers = useRef<{ id: string; dispose: (error: Error) => void }>(null);
+  const answerSubmission = useRef<{ requestId: string; submissionId: string }>(null);
   const visibleRef = useRef(visible);
   const refreshRemote = useRef<() => void>(undefined);
 
@@ -572,6 +573,12 @@ export function useConversation({ request, conversationId, restore, resume, cont
   async function submitAnswers(current: AgentQuestions, answers: Record<string, { selected?: string[]; text?: string }>) {
     const transport = wire.current;
     if (!transport || pendingAnswers.current) throw new Error('The chat is waiting to reconnect.');
+    const { requestId } = current;
+    // A retry may follow a lost acknowledgment. Keep the same submission ID for this question.
+    if (answerSubmission.current?.requestId !== requestId) {
+      answerSubmission.current = { requestId, submissionId: crypto.randomUUID() };
+    }
+    const { submissionId } = answerSubmission.current;
     const selection = remote.current;
     await new Promise<void>((resolve, reject) => {
       const { socket } = transport;
@@ -583,18 +590,18 @@ export function useConversation({ request, conversationId, restore, resume, cont
         else resolve();
       }
       function acknowledge(value: unknown) {
-        if (!isRecord(value) || value.requestId !== current.requestId) return;
+        if (!isRecord(value) || value.requestId !== requestId) return;
         if (value.success !== true) done(new Error(hasText(value.error) ? value.error : 'Could not submit answers.'));
         else {
-          if (selection?.id === current.messageId && remote.current === selection) selection.answered = current.requestId;
+          if (selection?.id === current.messageId && remote.current === selection) selection.answered = requestId;
           setQuestions(null);
           done();
         }
       }
       const timer = window.setTimeout(() => done(new Error('The agent did not confirm your answers. Retry.')), 15_000);
-      pendingAnswers.current = { id: current.requestId, dispose: done };
+      pendingAnswers.current = { id: requestId, dispose: done };
       socket.on('user_question_ack', acknowledge);
-      void transport.send('submit_user_answers', { requestId: current.requestId, conversationId, id: current.messageId, answers })
+      void transport.send('submit_user_answers', { requestId, submissionId, conversationId, id: current.messageId, answers })
         .catch(error => done(new Error(errorText(error))));
     });
   }
