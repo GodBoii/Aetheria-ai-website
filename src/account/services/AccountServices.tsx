@@ -1,4 +1,5 @@
 import type { ApiRequest } from '../../account-api';
+import type { WaveOrigin } from '../../workspace/useSurfaceWave';
 import { Deployments, type DeploymentProject } from './Deployments';
 import { Files } from './Files';
 import { Memory } from './Memory';
@@ -12,7 +13,7 @@ interface AccountServicesProps {
   section: AccountServiceSection;
   request: ApiRequest;
   userId: string;
-  onStartCoding?: (project: DeploymentProject) => void;
+  onStartCoding?: (project: DeploymentProject, origin?: WaveOrigin) => void;
 }
 
 export function AccountServices({ section, request, userId, onStartCoding }: AccountServicesProps) {
