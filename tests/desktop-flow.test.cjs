@@ -1484,6 +1484,30 @@ for (const { width, status } of [{ width: 1440, status: 'running' }, { width: 39
     });
 }
 
+test('saved history requests earlier turns only when opened', async t => {
+    const { page } = await fixture(t, { finished: true });
+    const cursors = [];
+    await page.route(`${backendOrigin}/api/sessions/saved-chat/history?*`, route => {
+        const params = new URL(route.request().url()).searchParams;
+        assert.equal(params.get('turn_limit'), '16');
+        const before = params.get('before_turn');
+        cursors.push(before);
+        return route.fulfill({ json: { before_turn: before ? null : 1, runs: [{
+            run_id: before ? 'older' : 'newer', content: before ? 'Older reply' : 'Newer reply',
+        }] } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    await page.getByText('Newer reply', { exact: true }).waitFor();
+    assert.deepEqual(cursors, [null]);
+    await page.getByRole('button', { name: 'Load earlier messages' }).click();
+    await page.getByText('Older reply', { exact: true }).waitFor();
+    assert.deepEqual(cursors, [null, '1']);
+    assert.equal(await page.getByRole('button', { name: 'Load earlier messages' }).count(), 0);
+});
+
 test('saved chats show selected tool previews and can continue from the reply pill', async t => {
     const reasoning = Promise.withResolvers();
     const finish = Promise.withResolvers();
