@@ -39,7 +39,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.conversation-workspace :where(button):not(.home-icon-button, .home-composer button, .composer-attachment-strip button, .composer-attachment-preview button, .response-actions button) {
+.conversation-workspace :where(button):not(.home-icon-button, .home-composer button, .composer-attachment-strip button, .composer-attachment-preview button, .response-actions button, .running-chats-panel button) {
   border: 1px solid var(--home-line);
   border-radius: 8px;
   min-height: 34px;
@@ -47,7 +47,7 @@
   background: var(--home-secondary);
   color: var(--home-text);
 }
-.conversation-workspace :where(button):not(.home-icon-button, .home-composer button, .composer-attachment-strip button, .composer-attachment-preview button, .response-actions button):hover { background: var(--home-hover); }
+.conversation-workspace :where(button):not(.home-icon-button, .home-composer button, .composer-attachment-strip button, .composer-attachment-preview button, .response-actions button, .running-chats-panel button):hover { background: var(--home-hover); }
 .conversation-scroll { overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 .conversation-thread { width: min(100%, 760px); margin-inline: auto; padding: 80px 22px 36px; }
 .conversation-turn { display: grid; row-gap: 15px; margin-bottom: 24px; overflow-wrap: anywhere; }
