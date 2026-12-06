@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { unzipSync } = require('fflate');
 
 const root = path.join(__dirname, '..');
 const config = fs.readFileSync(path.join(root, 'src/runtime-config.ts'), 'utf8');
@@ -1815,7 +1816,7 @@ test('Coder workspace reviews and publishes static sites on phone, laptop, and d
             });
             const requests = [];
             const files = {
-                'site/index.htm': '<!doctype html><link rel="stylesheet" href="style.css"><h1>Release preview</h1><script src="site.js"></script>',
+                'site/index.htm': '<!doctype html><link rel="stylesheet" href="style.css"><h1>Release preview</h1><a href="missing.html">Contact</a><script src="site.js"></script>',
                 'site/style.css': 'h1 { color: rgb(11, 77, 140); }',
                 'site/site.js': "document.querySelector('h1').dataset.ready = 'yes';",
                 'site/notes.txt': 'Optional notes',
@@ -1879,6 +1880,17 @@ test('Coder workspace reviews and publishes static sites on phone, laptop, and d
             assert.equal(await launch.evaluate(button => button === document.activeElement), true);
             await launch.click();
             await review.getByLabel('notes.txt').uncheck();
+            if (phone) {
+                await review.getByRole('button', { name: 'Check site', exact: true }).click();
+                const report = review.getByRole('region', { name: 'Site check results' });
+                await report.getByText('index.html Broken internal link missing.html').waitFor();
+                const downloaded = page.waitForEvent('download');
+                await review.getByRole('button', { name: 'Download ZIP', exact: true }).click();
+                const archive = await downloaded;
+                assert.equal(archive.suggestedFilename(), 'release-demo.zip');
+                const entries = unzipSync(fs.readFileSync(await archive.path()));
+                assert.deepEqual(Object.keys(entries).sort(), ['index.htm', 'index.html', 'site.js', 'style.css']);
+            }
             await review.getByRole('button', { name: 'Publish site', exact: true }).click();
             await review.getByRole('alert').getByText('Activation unavailable. Try again.').waitFor();
             await review.getByRole('button', { name: 'Retry activation' }).click();
