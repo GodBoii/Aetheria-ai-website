@@ -44,7 +44,7 @@ export async function accountRequest(userId: string, path: string, options: Requ
       ? payload.error
       : `The server could not complete the request (HTTP ${response.status}).`;
     const code = payload && typeof payload === 'object' && 'code' in payload ? payload.code : undefined;
-    throw Object.assign(new Error(message), { code: typeof code === 'string' ? code : undefined });
+    throw Object.assign(new Error(message), { status: response.status, code: typeof code === 'string' ? code : undefined });
   }
   if (payload === null) throw new Error('The server returned an unreadable response.');
   return payload;
