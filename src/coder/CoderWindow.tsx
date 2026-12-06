@@ -4,6 +4,7 @@ import { errorText, httpsUrl, list, object, optionalText, useServiceData } from 
 import { CoderError, CoderIcon, FilePreview, FileTree } from './CoderFiles';
 import { conversationWorkspace, deployedUrl, localTransfer, makeLocalFolder, parseClone, parseProject,
   type CoderAdvancedAction, type CoderChatAction, type LocalFolder, type Project, type Source } from './coder-model';
+import { useSurfaceWave, type WaveOrigin } from '../workspace/useSurfaceWave';
 import './coder.css';
 
 export type { CoderAdvancedAction, CoderChatAction } from './coder-model';
@@ -16,6 +17,7 @@ interface Props {
   onOpenAdvanced: (action: CoderAdvancedAction) => void;
   initialProject?: Project;
   conversationId?: string;
+  openingWave?: WaveOrigin;
 }
 
 type Pane = 'files' | 'github' | 'recent' | 'deployments';
@@ -131,7 +133,7 @@ function SourceControl({ request, conversationId, onClone, pending }: {
   </div>;
 }
 
-export function CoderWindow({ request, theme, onClose, onOpenChat, onOpenAdvanced, initialProject, conversationId }: Props) {
+export function CoderWindow({ request, theme, onClose, onOpenChat, onOpenAdvanced, initialProject, conversationId, openingWave }: Props) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -159,6 +161,8 @@ export function CoderWindow({ request, theme, onClose, onOpenChat, onOpenAdvance
       element?.close();
     };
   }, []);
+
+  useSurfaceWave(dialog, 'coder', openingWave);
 
   const source = useMemo<Source | undefined>(() => {
     if (mode === 'local') return folder && { kind: 'local', files: folder };
