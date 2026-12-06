@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { HomeScreen, type HomeRequest } from './home/HomeScreen';
+import { RunningChatsProvider } from './home/RunningChats';
 import './workspace/workspace-shell.css';
 import { ConversationWindow } from './workspace/ConversationWindow';
 import type { OnboardingPreferences } from './onboarding/model';
@@ -10,6 +11,7 @@ import { getBrowserDeviceSettings, saveBrowserDeviceSettings, type DeviceSetting
 import type { DeploymentProject } from './account/services/AccountServices';
 import type { CoderAdvancedAction, CoderChatAction } from './coder/coder-model';
 import type { SelectedChat, TurnRequest } from './workspace/useConversation';
+import type { RunningChat } from './workspace/running-chat-data';
 import type { ToolSettings as ToolValues } from './workspace/tool-config';
 
 const AccountWindow = lazy(() => import('./account/AccountWindow').then(module => ({ default: module.AccountWindow })));
@@ -34,6 +36,7 @@ type Conversation = {
   key: string;
   id: string;
   restore?: boolean;
+  resume?: RunningChat;
   coder?: boolean;
   project?: DeploymentProject;
   prompt?: TurnRequest;
@@ -99,7 +102,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     if (!conversationVisible) homeFocus.current = overlayFocus.current;
     const existing = next.id && conversations.find(chat => chat.id === next.id);
     const key = existing ? existing.key : crypto.randomUUID();
-    if (!existing || next.files?.length || next.prompt) {
+    if (!existing || next.files?.length || next.prompt || (next.resume && existing.resume?.messageId !== next.resume.messageId)) {
       const entry = { ...next, key, id: next.id ?? crypto.randomUUID(), selected: existing ? existing.selected : selection,
         ...(next.prompt && { promptId: crypto.randomUUID() }) };
       setConversations(current => existing
@@ -110,9 +113,20 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     setVisibleChat(key);
   }
 
+  function openRunningChat(chat: RunningChat, source: HTMLButtonElement) {
+    overlayFocus.current = source;
+    openConversation({ id: chat.conversationId, restore: true, resume: chat });
+  }
+
   function returnHome() {
     setVisibleChat(null);
-    requestAnimationFrame(() => homeFocus.current?.focus());
+    requestAnimationFrame(() => {
+      const source = homeFocus.current;
+      source?.focus();
+      if (source?.closest('.home-dock') && document.activeElement !== source) {
+        home.current?.querySelector<HTMLButtonElement>('.home-dock-toggle')?.focus();
+      }
+    });
   }
 
   function startCoding(action: CoderChatAction) {
@@ -173,6 +187,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       const keys = typeof key === 'string' ? [key] : key;
       setTools(previous => ({ ...previous, ...Object.fromEntries(keys.map(key => [key, enabled])) }));
     } }}>
+      <RunningChatsProvider request={request} currentId={conversations.find(chat => chat.key === visibleChat)?.id} onOpen={openRunningChat}>
       <div ref={home} hidden={conversationVisible} inert={overlay !== null}>
         <HomeScreen
           request={request}
@@ -189,7 +204,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       {conversations.map(conversation => (
         <ConversationWindow key={conversation.key} visible={visibleChat === conversation.key} composerActive={visibleChat === conversation.key && overlay === null}
           request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
-          id={conversation.id} restore={conversation.restore} coder={conversation.coder} project={conversation.project}
+          id={conversation.id} restore={conversation.restore} resume={conversation.resume} coder={conversation.coder} project={conversation.project}
           initialPrompt={conversation.prompt} initialPromptId={conversation.promptId} composerOrigin={conversation.composerOrigin}
           initialFiles={conversation.files} tools={tools}
           selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
@@ -229,6 +244,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           )}
         </Suspense>
       )}
+      </RunningChatsProvider>
     </ToolPreferences.Provider>
   );
 }
