@@ -109,6 +109,9 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
   const [transcript, setTranscript] = useState<LoadState<HistoryTranscript>>({ kind: 'loading' });
   const [showContent, setShowContent] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [earlierError, setEarlierError] = useState('');
+  const historyRead = useRef<AbortController>(null);
   const back = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLButtonElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -123,10 +126,41 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
     request, conversationId: sessionId, restore: false, coder: workspace === 'coder',
     context: noContext, tools, visible: true, enabled: canReply, catchupActiveOnly: true,
   });
+  async function readEarlier(before: number) {
+    const signal = historyRead.current?.signal;
+    if (!signal || signal.aborted) throw new Error('This conversation has closed.');
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/history?turn_limit=16&before_turn=${before}`;
+    const page = parseHistoryTranscript(await request(path, { signal }));
+    signal.throwIfAborted();
+    if (page.beforeTurn !== null && page.beforeTurn >= before) throw new Error('Earlier messages could not be loaded.');
+    return page;
+  }
+  async function showEarlier() {
+    if (!details?.beforeTurn || loadingEarlier) return;
+    setLoadingEarlier(true);
+    setEarlierError('');
+    try {
+      const page = await readEarlier(details.beforeTurn);
+      setTranscript({ kind: 'ready', value: { ...details, beforeTurn: page.beforeTurn, turns: [...page.turns, ...details.turns] } });
+    } catch (error) {
+      if (!historyRead.current?.signal.aborted) setEarlierError(historyError(error, 'Could not load earlier messages.'));
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
   const replyActions = useReplyActions(title, [
     ...(details?.turns.map(({ question, answer }) => ({ prompt: question, answer, files: [] })) ?? []),
     ...run.turns.filter(turn => turn.id !== run.activeTurnId),
-  ]);
+  ], async () => {
+    let before = details?.beforeTurn;
+    const pages: HistoryTranscript[] = [];
+    while (before) {
+      const page = await readEarlier(before);
+      pages.push(page);
+      before = page.beforeTurn;
+    }
+    return pages.reverse().flatMap(page => page.turns.map(({ question, answer }) => ({ prompt: question, answer, files: [] })));
+  });
 
   useLayoutEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -139,7 +173,8 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void request(`/api/sessions/${encodeURIComponent(sessionId)}/history`, { signal })
+    historyRead.current = controller;
+    void request(`/api/sessions/${encodeURIComponent(sessionId)}/history?turn_limit=16`, { signal })
       .then(parseHistoryTranscript)
       .then(value => { if (!signal.aborted) setTranscript({ kind: 'ready', value }); })
       .catch((error: unknown) => {
@@ -185,6 +220,10 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         )}
         {details && (
           <>
+            {details.beforeTurn !== null && <button type="button" disabled={loadingEarlier} onClick={() => void showEarlier()}>
+              {loadingEarlier ? 'Loading earlier messages…' : 'Load earlier messages'}
+            </button>}
+            {earlierError && <p className="history-error" role="alert">{earlierError}</p>}
             {workspace && <p className="history-workspace">{workspace === 'coder' ? 'Coder Workspace' : 'Computer Workspace'}{project ? ` · ${project}` : ''}</p>}
             {details.turns.length === 0 && run.turns.length === 0 && <p className="history-state">This session has no conversation history.</p>}
             {details.turns.map(({ id, question, answer, activity }) => (
