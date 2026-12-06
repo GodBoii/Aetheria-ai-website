@@ -22,6 +22,7 @@ interface HistoryTurn {
 }
 
 export interface HistoryTranscript {
+  beforeTurn: number | null;
   title: string | null;
   workspace: HistorySession['workspace'];
   project: HistorySession['project'];
@@ -108,6 +109,11 @@ export function parseHistoryTranscript(value: unknown): HistoryTranscript {
   const payload = record(value);
   const runs = payload?.runs ?? record(payload?.memory)?.runs ?? [];
   if (!payload || !Array.isArray(runs)) throw new Error('Could not read this conversation.');
+  const cursor = payload.before_turn;
+  if (cursor != null && (typeof cursor !== 'number' || !Number.isSafeInteger(cursor) || cursor < 1)) {
+    throw new Error('Could not read the earlier message position.');
+  }
+  const beforeTurn = cursor ?? null;
   const turns = runs.flatMap((value, position): HistoryTurn[] => {
     const run = record(value);
     if (!run || run.parent_run_id) return [];
@@ -116,9 +122,9 @@ export function parseHistoryTranscript(value: unknown): HistoryTranscript {
     const recorded = readActivity(record(run.metadata)?.activity_events);
     const activity = recorded.length ? recorded : readActivity(run.events);
     if (!question && !answer && activity.length === 0) return [];
-    return [{ id: text(run.run_id) || `turn-${position}`, question, answer, activity }];
+    return [{ id: text(run.run_id) || `turn-${(beforeTurn ?? 0) + position}`, question, answer, activity }];
   });
-  return { title: text(payload.session_title) || null, turns, ...workspaceInfo(payload) };
+  return { title: text(payload.session_title) || null, beforeTurn, turns, ...workspaceInfo(payload) };
 }
 
 function webLink(label: string, value: unknown) {
