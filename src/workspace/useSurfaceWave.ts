@@ -72,6 +72,8 @@ export function useSurfaceWave(ref: RefObject<HTMLElement | null>, surface: Surf
         host = overlay;
 
         const bounds = overlay.getBoundingClientRect();
+        if (!bounds.width || !bounds.height) return stop();
+        const resolution = Math.min(.75, Math.sqrt(320_000 / (bounds.width * bounds.height)));
         const { rect, pointer } = origin;
         const focus = pointer && { x: pointer.clientX - bounds.left, y: pointer.clientY - bounds.top };
         const source = {
@@ -85,7 +87,7 @@ export function useSurfaceWave(ref: RefObject<HTMLElement | null>, surface: Surf
           ...design,
           prewarm: false,
           live: false,
-          resolution: .75,
+          resolution,
           waveStyle: {
             anticipation: .045, linger: .13, rimFade: .15, hairlineLinger: 0, hairlineFade: .15,
             particleLife: .25, ...design.waveStyle,
