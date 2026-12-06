@@ -44,6 +44,14 @@
 .aetheria-home button:focus-visible { outline: 2px solid var(--home-focus); outline-offset: 2px; }
 .aetheria-home [hidden] { display: none; }
 
+.surface-wave {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .home-dock {
   position: fixed;
   inset: 0 auto 0 0;
