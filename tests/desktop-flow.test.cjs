@@ -84,6 +84,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             const body = typeof data === 'string' ? JSON.parse(data) : data;
             if (!body) return;
             calls.push({ type: 'socket', event, body });
+            if (event === 'submit_user_answers') emit('user_question_ack', { requestId: body.requestId, success: true });
             if (event === 'join_conversation' && body.conversationId === 'saved-chat') {
                 emit('run_catchup', { conversationId: 'saved-chat', messageId: 'old-wire-message', content: 'Saved answer' });
             }
@@ -271,6 +272,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         } } });
         const sessionRows = [{ session_id: 'saved-chat', session_title: 'Saved conversation', created_at: 1780000000 }];
         if (pathname === '/api/sessions') return route.fulfill({ json: sessionRows });
+        if (pathname === '/api/conversations/active') return route.fulfill({ json: { runs: [] } });
         if (pathname === '/api/sessions/page') return route.fulfill({ json: { sessions: sessionRows, next_cursor: null } });
         if (pathname === '/api/sessions/saved-chat/content') return route.fulfill({ json: { content: [
             ...(savedMedia ? [{ content_type: 'upload', reference_id: mediaId, signed_url: mediaUrl, metadata: { filename: 'generated-image.png' } }] : []),
@@ -873,6 +875,76 @@ test('the phone composer fits at the bottom and opens its tools without changing
     await capture(page, 'phone-live-composer');
     await clickComposerAction(chat, 'View session content');
     await page.getByRole('dialog', { name: 'Conversation content' }).waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('running chats reopen an account response after reload and replace its live snapshot', async t => {
+    const { page, calls, errors } = await fixture(t, { finished: true, hasTouch: true });
+    const chat = { conversationId: 'remote-chat', messageId: 'remote-message', title: 'Quarterly report', status: 'running' };
+    let discoveryFailed = true;
+    let phase = 'running';
+    await page.route(`${backendOrigin}/api/conversations/active`, route => {
+        assert.equal(route.request().headers().authorization, `Bearer ${token}`);
+        if (discoveryFailed) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+        return route.fulfill({ json: { runs: phase === 'completed' ? [] : [{ ...chat, status: phase }] } });
+    });
+    await page.route(`${backendOrigin}/api/sessions/remote-chat/history`, route => route.fulfill({ json: { runs: [
+        { run_id: 'earlier-run', user_message: 'Earlier prompt', content: 'Earlier answer.' },
+        { run_id: 'remote-run', user_message: 'Review quarterly results', content: 'Saved checkpoint.' },
+    ] } }));
+    await page.route(`${backendOrigin}/api/conversations/remote-chat/view?*`, route => {
+        assert.equal(new URL(route.request().url()).searchParams.get('messageId'), chat.messageId);
+        return route.fulfill({ json: {
+            ...chat, runId: 'remote-run', status: phase, prompt: 'Review quarterly results',
+            content: phase === 'completed' ? 'Full report is ready.' : 'Reading the quarterly report.',
+            requests: phase === 'waiting_for_input' ? [{
+                requestId: 'report-question', id: chat.messageId,
+                questions: [{ id: 'currency', question: 'Which currency should I use?', options: [{ label: 'USD' }] }],
+            }] : [],
+        } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const homeToggle = page.getByRole('button', { name: 'Running chats', exact: true });
+    const panel = page.getByRole('region', { name: 'Running chats', exact: true });
+    await homeToggle.hover();
+    await panel.getByText('Could not refresh running chats.').waitFor();
+    discoveryFailed = false;
+    await panel.getByRole('button', { name: 'Retry' }).click();
+    await panel.getByRole('button', { name: 'Quarterly report Running' }).waitFor();
+    await capture(page, 'running-chats-desktop');
+    await page.keyboard.press('Escape');
+    assert.equal(await homeToggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await homeToggle.evaluate(button => button === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await panel.getByRole('button', { name: 'Quarterly report Running' }).click();
+
+    const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
+    await conversation.getByText('Reading the quarterly report.', { exact: true }).waitFor();
+    await conversation.getByText('Earlier answer.', { exact: true }).waitFor();
+    assert.equal(await conversation.getByText('Review quarterly results', { exact: true }).count(), 1);
+    assert.equal(await conversation.getByText('Saved checkpoint.', { exact: true }).count(), 0);
+
+    phase = 'waiting_for_input';
+    await page.setViewportSize({ width: 390, height: 660 });
+    await page.reload();
+    await page.getByRole('button', { name: 'Workspace sidebar' }).tap();
+    await homeToggle.tap();
+    await panel.getByRole('button', { name: 'Quarterly report Needs your answer' }).waitFor();
+    await capture(page, 'running-chats-phone');
+    await panel.getByRole('button', { name: 'Quarterly report Needs your answer' }).tap();
+    await conversation.getByText('Which currency should I use?').waitFor();
+    await conversation.getByRole('radio', { name: 'USD' }).check();
+    await conversation.getByRole('button', { name: 'Submit answers' }).tap();
+    await conversation.getByText('Which currency should I use?').waitFor({ state: 'hidden' });
+    assert.deepEqual(calls.find(call => call.event === 'submit_user_answers').body.answers, { currency: { selected: ['USD'] } });
+    phase = 'completed';
+    await conversation.getByText('Full report is ready.', { exact: true }).waitFor();
+    assert.equal(await conversation.getByText('Full report is ready.', { exact: true }).count(), 1);
+    assert.equal(await conversation.getByText('Reading the quarterly report.', { exact: true }).count(), 0);
+    await conversation.getByRole('button', { name: 'Workspace sidebar' }).tap();
+    await conversation.getByRole('button', { name: 'Running chats', exact: true }).tap();
+    await panel.getByText('No background task is running.').waitFor();
     assert.deepEqual(errors, []);
 });
 
