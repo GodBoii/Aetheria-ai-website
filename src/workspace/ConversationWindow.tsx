@@ -16,6 +16,7 @@ import { ArtifactCard } from './ArtifactCard';
 import { ReasoningDisclosure } from './ReasoningDisclosure';
 import { QuestionForm } from './QuestionForm';
 import { ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
+import type { RunningChat } from './running-chat-data';
 import './conversation.css';
 
 interface Props {
@@ -27,6 +28,7 @@ interface Props {
   composerActive: boolean;
   id: string;
   restore?: boolean;
+  resume?: RunningChat;
   coder?: boolean;
   project?: DeploymentProject;
   initialPrompt?: TurnRequest;
@@ -90,7 +92,7 @@ function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id:
 }
 
 export function ConversationWindow({
-  request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, coder = false, project, initialPrompt, initialFiles,
+  request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, resume, coder = false, project, initialPrompt, initialFiles,
   initialPromptId, composerOrigin, tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenCoder, onHome,
 }: Props) {
   const [draft, setDraft] = useState('');
@@ -99,12 +101,13 @@ export function ConversationWindow({
   const [showContent, setShowContent] = useState(false);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
   const scroll = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const follow = useRef(true);
   const composerSlot = useRef<HTMLElement>(null);
   const firstMessage = useRef<HTMLDivElement>(null);
   const handled = useRef<string>(undefined);
   const [handledPromptId, setHandledPromptId] = useState<string>();
-  const run = useConversation({ request, conversationId: id, restore, coder, project, context: selected, tools, visible });
+  const run = useConversation({ request, conversationId: id, restore, resume, coder, project, context: selected, tools, visible });
   const replyActions = useReplyActions(run.title, run.turns);
 
   const queuedTurn = initialPrompt && initialPromptId && handledPromptId !== initialPromptId
@@ -173,6 +176,10 @@ export function ConversationWindow({
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [run.turns, run.plan, run.questions, visible]);
 
+  useLayoutEffect(() => {
+    if (visible && resume) heading.current?.focus({ preventScroll: true });
+  }, [visible, resume]);
+
   function goHome() {
     setShowContent(false);
     setSelectedImage(undefined);
@@ -188,9 +195,9 @@ export function ConversationWindow({
 
   return (
     <main className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria conversation" hidden={!visible}>
-      <HomeDock avatarUrl={avatarUrl} onOpen={panel => dockActions[panel]()} />
+      <HomeDock avatarUrl={avatarUrl} visible={visible} onOpen={panel => dockActions[panel]()} />
       <header className="conversation-topbar">
-        <h1>{run.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
+        <h1 ref={heading} tabIndex={-1}>{run.title || resume?.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
       </header>
       <div className="conversation-scroll" ref={scroll} onScroll={event => {
         const area = event.currentTarget;
@@ -208,6 +215,7 @@ export function ConversationWindow({
               <div className="conversation-response">
                 <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === activeTurnId}
                   status={turn.id === activeTurnId && run.state === 'stopping' ? 'Stopping response…' : undefined} />
+                {turn.id === activeTurnId && run.truncated && <p role="status">Showing the latest part of the running response.</p>}
                 {turn.answer && <MessageMarkdown text={turn.answer} complete={turn.id !== activeTurnId}
                   media={turn.media} session={{ id, request }} />}
                 {turn.media.map(({ title, src, kind }, index) => (
@@ -244,7 +252,7 @@ export function ConversationWindow({
             <div className="conversation-actions"><button type="button" onClick={run.dismissPlan}>Cancel</button>
               <button type="submit" disabled={run.state !== 'ready'}>Submit plan</button></div>
           </form>}
-          {lastTurn?.error && run.state === 'ready' && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry message</button>}
+          {lastTurn?.error && run.state === 'ready' && run.canRetry && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry message</button>}
         </div>
       </div>
       <footer className="conversation-composer-slot" ref={composerSlot}>
