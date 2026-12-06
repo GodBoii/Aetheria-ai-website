@@ -17,6 +17,7 @@ import { ReasoningDisclosure } from './ReasoningDisclosure';
 import { QuestionForm } from './QuestionForm';
 import { ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
 import type { RunningChat } from './running-chat-data';
+import { useSurfaceWave, type WaveOrigin } from './useSurfaceWave';
 import './conversation.css';
 
 interface Props {
@@ -34,14 +35,15 @@ interface Props {
   initialPrompt?: TurnRequest;
   initialPromptId?: string;
   composerOrigin?: DOMRect;
+  runningWave?: WaveOrigin;
   initialFiles?: File[];
   tools: ToolSettings;
   selected: readonly SelectedChat[];
   onSelect: (selection: readonly SelectedChat[]) => void;
-  onOpenAccount: () => void;
+  onOpenAccount: (origin?: WaveOrigin) => void;
   onOpenHistory: () => void;
   onOpenTasks: () => void;
-  onOpenCoder: (conversationId: string) => void;
+  onOpenCoder: (conversationId: string, origin?: WaveOrigin) => void;
   onHome: () => void;
 }
 
@@ -93,13 +95,14 @@ function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id:
 
 export function ConversationWindow({
   request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, resume, coder = false, project, initialPrompt, initialFiles,
-  initialPromptId, composerOrigin, tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenCoder, onHome,
+  initialPromptId, composerOrigin, runningWave, tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenCoder, onHome,
 }: Props) {
   const [draft, setDraft] = useState('');
   const [failedFiles, setFailedFiles] = useState<File[]>();
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
+  const workspace = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const follow = useRef(true);
@@ -180,6 +183,8 @@ export function ConversationWindow({
     if (visible && resume) heading.current?.focus({ preventScroll: true });
   }, [visible, resume]);
 
+  useSurfaceWave(workspace, 'running-conversation', runningWave);
+
   function goHome() {
     setShowContent(false);
     setSelectedImage(undefined);
@@ -190,12 +195,12 @@ export function ConversationWindow({
   const dockActions = {
     profile: onOpenAccount,
     tasks: onOpenTasks,
-    coder: () => onOpenCoder(run.conversationId),
+    coder: (origin?: WaveOrigin) => onOpenCoder(run.conversationId, origin),
   };
 
   return (
-    <main className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria conversation" hidden={!visible}>
-      <HomeDock avatarUrl={avatarUrl} visible={visible} onOpen={panel => dockActions[panel]()} />
+    <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria conversation" hidden={!visible}>
+      <HomeDock avatarUrl={avatarUrl} visible={visible} onOpen={(panel, origin) => dockActions[panel](origin)} />
       <header className="conversation-topbar">
         <h1 ref={heading} tabIndex={-1}>{run.title || resume?.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
       </header>
