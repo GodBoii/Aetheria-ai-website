@@ -72,7 +72,7 @@ export function ComputerWorkspaceShortcut() {
       </button>
       <div className="home-computer-card" id={id} data-open={open} inert={!open}>
         <DistortionWave className="home-computer-wave" type="horizontal" source={trigger}
-          revealed={open} palette="colorful" waveStyle={waveStyle} resolution={1.5}
+          revealed={open} palette="ocean" waveStyle={waveStyle} resolution={1}
           revealedContent={<ComputerWorkspaceArtwork />}
           overlay={
             <a className="home-computer-download"
