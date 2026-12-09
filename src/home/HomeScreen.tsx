@@ -9,7 +9,7 @@ import { HomeIcon } from './HomeIcon';
 import { PresentationTemplates } from './HomeShortcuts';
 import './home.css';
 
-export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'profile';
+export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'creation' | 'profile';
 
 export type HomeRequest =
   | { kind: 'prompt'; prompt: string; files: File[]; plan: boolean; ultra: boolean; memory: boolean; templateId?: string }
