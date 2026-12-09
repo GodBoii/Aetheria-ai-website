@@ -158,12 +158,13 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
   </div>;
 }
 
-export function CreationPreview({ videos, request, conversationId, active, running, canStage, onStage, desktop, videoRequest }: {
+export function CreationPreview({ videos, request, conversationId, active, running, loading = false, canStage, onStage, desktop, videoRequest }: {
   videos: readonly ReviewVideo[];
   request: ApiRequest;
   conversationId: string;
   active: boolean;
   running: boolean;
+  loading?: boolean;
   canStage: boolean;
   onStage: (note: VideoNote) => void;
   desktop?: Pick<ComponentProps<typeof DesktopCreationPanel>, 'heading' | 'expanded' | 'onExpand' | 'onClose'
@@ -188,13 +189,20 @@ export function CreationPreview({ videos, request, conversationId, active, runni
     </div>}
   </DesktopCreationPanel>;
   return <section className="creation-preview" aria-labelledby={heading}>
-    <header><h2 id={heading}>Preview</h2>{revisions}</header>
+    <h3 className="app-sr-only" id={heading}>Preview</h3>
+    {videos.length > 1 && <ul className="creation-video-list" aria-label="Videos in this chat">
+      {videos.map(item => <li key={item.id}>
+        <button type="button" aria-pressed={video?.id === item.id} onClick={() => setSelected(item.id)}>
+          <HomeIcon name="play" /><span>{item.title}</span>
+        </button>
+      </li>)}
+    </ul>}
     {player ?? <div className="creation-viewfinder">
         <div className="creation-frame-corners" aria-hidden="true" />
         <div className="creation-empty" role="status">
           <span aria-hidden="true"><HomeIcon name="film" /></span>
-          <h3>{running ? 'Working on your request' : 'No video yet'}</h3>
-          <p>{running ? 'Your video will appear here when it’s ready.' : 'Describe your video or attach reference footage.'}</p>
+          <h3>{running ? 'Working on your request' : loading ? 'Loading videos…' : 'No video yet'}</h3>
+          {!loading && <p>{running ? 'Your video will appear here when it’s ready.' : 'Describe your video or attach reference footage.'}</p>}
         </div>
       </div>}
   </section>;
