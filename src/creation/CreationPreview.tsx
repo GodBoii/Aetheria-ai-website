@@ -1,17 +1,19 @@
-import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type PointerEvent } from 'react';
 import type { ApiRequest } from '../account-api';
 import { HomeIcon } from '../home/HomeIcon';
 import { videoDownloadUrl, type ReviewVideo, type VideoNote } from './creation-data';
+import { DesktopCreationPanel } from './DesktopCreationPanel';
 
 type Point = [number, number];
 
-function VideoReview({ video, request, conversationId, active, canStage, onStage }: {
+function VideoReview({ video, request, conversationId, active, canStage, onStage, desktop }: {
   video: ReviewVideo;
   request: ApiRequest;
   conversationId: string;
   active: boolean;
   canStage: boolean;
   onStage: (note: VideoNote) => void;
+  desktop: boolean;
 }) {
   const player = useRef<HTMLVideoElement>(null);
   const gesture = useRef<{ id: number; points: Point[] }>(null);
@@ -80,6 +82,14 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
   }
 
   const atStamp = stamp !== undefined && Math.abs(time - stamp) < .02;
+  const seek = dimensions && <input type="range" aria-label={desktop ? 'Seek video' : 'Review timestamp'}
+    min={0} max={dimensions.duration} step=".001" value={time}
+    onChange={event => {
+      if (!player.current) return;
+      player.current.pause();
+      player.current.currentTime = event.currentTarget.valueAsNumber;
+      setTime(player.current.currentTime);
+    }} />;
   return <div className="creation-review">
     {error ? <div className="creation-video-status" role="alert">
       <p>{error}</p>
@@ -89,7 +99,7 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
         setError('');
         setReload(value => value + 1);
       }}>Reload video</button>
-    </div> : source ? <div className="creation-video-frame" data-drawing={drawing}
+    </div> : source ? <div className="creation-review-player"><div className="creation-video-frame" data-drawing={drawing}
       style={dimensions ? { width: `min(100%, ${dimensions.ratio} * var(--creation-video-height))` } : undefined}>
       <video ref={player} src={source} aria-label={video.title} preload="metadata" controls={!drawing} playsInline
         onError={() => setError('The video could not be played.')}
@@ -104,7 +114,7 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
         {atStamp && [...strokes, inProgress].map((stroke, index) => <polyline key={index}
           points={stroke.map(([x, y]) => `${x * 1000},${y * 1000}`).join(' ')} />)}
       </svg>}
-    </div> : <p className="creation-video-status" role="status">Opening video…</p>}
+    </div></div> : <p className="creation-video-status" role="status">Opening video…</p>}
     {dimensions && !error && <form className="creation-note" onSubmit={event => {
       event.preventDefault();
       if (!comment.trim() || !player.current || !canStage) return;
@@ -116,26 +126,22 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
       setStrokes([]);
       setDrawing(false);
     }}>
+      {desktop && seek}
       <div className="creation-review-controls">
+        {desktop && <output aria-label="Video timestamp">{(stamp ?? time).toFixed(3)} s</output>}
         <button type="button" aria-pressed={drawing} onClick={() => {
           player.current?.pause();
           setDrawing(value => !value);
-        }}><HomeIcon name="pencil" /> Draw</button>
-        <input type="range" aria-label="Review timestamp" min={0} max={dimensions.duration} step=".001" value={time}
-          onChange={event => {
-            if (!player.current) return;
-            player.current.pause();
-            player.current.currentTime = event.currentTarget.valueAsNumber;
-            setTime(player.current.currentTime);
-          }} />
-        <output aria-label="Note timestamp">{(stamp ?? time).toFixed(3)} s</output>
-        {strokes.length > 0 && <button type="button" className="creation-icon-button" aria-label="Clear marks" onClick={() => {
+        }}>{desktop ? 'Pen' : <><HomeIcon name="pencil" /> Draw</>}</button>
+        {!desktop && <>{seek}<output aria-label="Note timestamp">{(stamp ?? time).toFixed(3)} s</output></>}
+        {(desktop || strokes.length > 0) && <button type="button" className={desktop ? undefined : 'creation-icon-button'}
+          aria-label="Clear marks" disabled={desktop && !strokes.length} onClick={() => {
           setStrokes([]);
           setStamp(undefined);
-        }}><HomeIcon name="trash" /></button>}
+        }}>{desktop ? 'Clear marks' : <HomeIcon name="trash" />}</button>}
       </div>
-      <label className="creation-field">Frame note
-        <textarea value={comment} rows={2} maxLength={2000} placeholder="What should change at this timestamp?"
+      <label className="creation-field">{desktop ? 'What should change at this moment?' : 'Frame note'}
+        <textarea value={comment} rows={2} maxLength={2000} placeholder={desktop ? undefined : 'What should change at this timestamp?'}
           onFocus={() => player.current?.pause()}
           onChange={event => {
             const next = event.currentTarget.value;
@@ -152,7 +158,7 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
   </div>;
 }
 
-export function CreationPreview({ videos, request, conversationId, active, running, canStage, onStage }: {
+export function CreationPreview({ videos, request, conversationId, active, running, canStage, onStage, desktop, videoRequest }: {
   videos: readonly ReviewVideo[];
   request: ApiRequest;
   conversationId: string;
@@ -160,20 +166,30 @@ export function CreationPreview({ videos, request, conversationId, active, runni
   running: boolean;
   canStage: boolean;
   onStage: (note: VideoNote) => void;
+  desktop?: Pick<ComponentProps<typeof DesktopCreationPanel>, 'heading' | 'expanded' | 'onExpand' | 'onClose'
+    | 'onSkillChanged' | 'skillRequest' | 'selectedSkillId'>;
+  videoRequest?: { id: string };
 }) {
   const [selected, setSelected] = useState('');
   const heading = useId();
+  useEffect(() => {
+    if (videoRequest) setSelected(videoRequest.id);
+  }, [videoRequest]);
   const video = videos.find(item => item.id === selected) ?? videos.at(-1);
-  return <section className="creation-preview" aria-labelledby={heading}>
-    <header>
-      <h2 id={heading}>Preview</h2>
-      {videos.length > 1 && <select aria-label="Video to review" value={video?.id} onChange={event => setSelected(event.currentTarget.value)}>
+  const revisions = videos.length > 1 && <select aria-label="Video to review" value={video?.id} onChange={event => setSelected(event.currentTarget.value)}>
         {videos.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-      </select>}
-    </header>
-    {video ? <VideoReview key={video.id} video={video} request={request} conversationId={conversationId}
-      active={active} canStage={canStage} onStage={onStage} />
-      : <div className="creation-viewfinder">
+      </select>;
+  const player = video && <VideoReview key={video.id} video={video} request={request} conversationId={conversationId}
+    active={active} canStage={canStage} onStage={onStage} desktop={Boolean(desktop)} />;
+  if (desktop) return <DesktopCreationPanel {...desktop} request={request} conversationId={conversationId} video={video}>
+    {player ? <>{revisions}{player}</> : <div className="creation-desktop-empty" role="status">
+      <h2>No video open</h2>
+      <p>Describe a video in the composer or open a video from this chat to review it here.</p>
+    </div>}
+  </DesktopCreationPanel>;
+  return <section className="creation-preview" aria-labelledby={heading}>
+    <header><h2 id={heading}>Preview</h2>{revisions}</header>
+    {player ?? <div className="creation-viewfinder">
         <div className="creation-frame-corners" aria-hidden="true" />
         <div className="creation-empty" role="status">
           <span aria-hidden="true"><HomeIcon name="film" /></span>
