@@ -34,11 +34,6 @@
   .aetheria-home[data-creation-desktop] .creation-window-controls { display: contents; }
   .aetheria-home[data-creation-desktop] .home-window-controls { z-index: 7; }
 
-  .home-dock .home-creation-shortcut[aria-pressed='true'] {
-    color: #a140bb;
-    background: var(--home-hover);
-    border-color: var(--home-line);
-  }
 
   .creation-desktop-viewer {
     --dropdown-open-dur: 250ms;
@@ -195,8 +190,6 @@
     border-radius: 8px;
   }
   .creation-skill-chip > button { display: inline-flex; min-height: 30px; align-items: center; gap: 6px; background: transparent; border: 0; color: var(--home-text); }
-  .conversation-response .creation-video-reference { display: inline-flex; align-items: center; gap: 8px; }
-  .creation-video-reference svg { width: 14px; height: 14px; }
 }
 
 /* Menu dropdown recipe from Jakubantalik/transitions.dev. */
