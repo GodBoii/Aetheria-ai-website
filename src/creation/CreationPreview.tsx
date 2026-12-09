@@ -1,0 +1,185 @@
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import type { ApiRequest } from '../account-api';
+import { HomeIcon } from '../home/HomeIcon';
+import { videoDownloadUrl, type ReviewVideo, type VideoNote } from './creation-data';
+
+type Point = [number, number];
+
+function VideoReview({ video, request, conversationId, active, canStage, onStage }: {
+  video: ReviewVideo;
+  request: ApiRequest;
+  conversationId: string;
+  active: boolean;
+  canStage: boolean;
+  onStage: (note: VideoNote) => void;
+}) {
+  const player = useRef<HTMLVideoElement>(null);
+  const gesture = useRef<{ id: number; points: Point[] }>(null);
+  const [source, setSource] = useState(video.src);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [dimensions, setDimensions] = useState<{ ratio: number; duration: number }>();
+  const [time, setTime] = useState(0);
+  const [stamp, setStamp] = useState<number>();
+  const [drawing, setDrawing] = useState(false);
+  const [strokes, setStrokes] = useState<Point[][]>([]);
+  const [inProgress, setInProgress] = useState<Point[]>([]);
+  const [comment, setComment] = useState('');
+  const [staged, setStaged] = useState(false);
+
+  useEffect(() => {
+    if (video.src && reload === 0) {
+      setError('');
+      setSource(video.src);
+      return;
+    }
+    const controller = new AbortController();
+    void request(`/api/sessions/${encodeURIComponent(conversationId)}/content`, { signal: controller.signal })
+      .then(payload => videoDownloadUrl(payload, video.id)).then(url => {
+        if (!controller.signal.aborted) setSource(url);
+      }).catch(() => {
+        if (!controller.signal.aborted) setError('The video could not be opened.');
+      });
+    return () => controller.abort();
+  }, [conversationId, video.id, video.src, reload, request]);
+
+  useEffect(() => { if (!active) player.current?.pause(); }, [active]);
+
+  function point(event: PointerEvent<SVGSVGElement>): Point {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const bound = (position: number) => Math.round(10000 * Math.max(0, Math.min(1, position))) / 10000;
+    return [bound((event.clientX - rect.left) / rect.width), bound((event.clientY - rect.top) / rect.height)];
+  }
+
+  function startStroke(event: PointerEvent<SVGSVGElement>) {
+    if (!drawing || !player.current || event.button !== 0 || gesture.current) return;
+    const currentTime = player.current.currentTime;
+    const sameFrame = stamp !== undefined && Math.abs(currentTime - stamp) < .02;
+    if (sameFrame && strokes.length >= 10) return;
+    if (!sameFrame) setStrokes([]);
+    setStamp(currentTime);
+    const points = [point(event)];
+    gesture.current = { id: event.pointerId, points };
+    setInProgress(points);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function extendStroke(event: PointerEvent<SVGSVGElement>) {
+    const current = gesture.current;
+    if (!current || current.id !== event.pointerId || current.points.length >= 100) return;
+    current.points = [...current.points, point(event)];
+    setInProgress(current.points);
+  }
+
+  function finishStroke(event: PointerEvent<SVGSVGElement>) {
+    const current = gesture.current;
+    if (current?.id !== event.pointerId) return;
+    gesture.current = null;
+    if (current.points.length > 1) setStrokes(previous => [...previous, current.points]);
+    setInProgress([]);
+  }
+
+  const atStamp = stamp !== undefined && Math.abs(time - stamp) < .02;
+  return <div className="creation-review">
+    {error ? <div className="creation-video-status" role="alert">
+      <p>{error}</p>
+      <button type="button" onClick={() => {
+        setSource(undefined);
+        setDimensions(undefined);
+        setError('');
+        setReload(value => value + 1);
+      }}>Reload video</button>
+    </div> : source ? <div className="creation-video-frame" data-drawing={drawing}
+      style={dimensions ? { width: `min(100%, ${dimensions.ratio} * var(--creation-video-height))` } : undefined}>
+      <video ref={player} src={source} aria-label={video.title} preload="metadata" controls={!drawing} playsInline
+        onError={() => setError('The video could not be played.')}
+        onLoadedMetadata={event => {
+          const { videoWidth, videoHeight, duration } = event.currentTarget;
+          if (videoWidth && videoHeight && Number.isFinite(duration)) setDimensions({ ratio: videoWidth / videoHeight, duration });
+        }}
+        onTimeUpdate={event => setTime(event.currentTarget.currentTime)} />
+      {dimensions && <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none"
+        onPointerDown={startStroke} onPointerMove={extendStroke} onPointerUp={finishStroke}
+        onPointerCancel={finishStroke} onLostPointerCapture={finishStroke}>
+        {atStamp && [...strokes, inProgress].map((stroke, index) => <polyline key={index}
+          points={stroke.map(([x, y]) => `${x * 1000},${y * 1000}`).join(' ')} />)}
+      </svg>}
+    </div> : <p className="creation-video-status" role="status">Opening video…</p>}
+    {dimensions && !error && <form className="creation-note" onSubmit={event => {
+      event.preventDefault();
+      if (!comment.trim() || !player.current || !canStage) return;
+      onStage({ artifactId: video.id, seconds: Number((stamp ?? player.current.currentTime).toFixed(3)),
+        comment: comment.trim(), strokes });
+      setStaged(true);
+      setComment('');
+      setStamp(undefined);
+      setStrokes([]);
+      setDrawing(false);
+    }}>
+      <div className="creation-review-controls">
+        <button type="button" aria-pressed={drawing} onClick={() => {
+          player.current?.pause();
+          setDrawing(value => !value);
+        }}><HomeIcon name="pencil" /> Draw</button>
+        <input type="range" aria-label="Review timestamp" min={0} max={dimensions.duration} step=".001" value={time}
+          onChange={event => {
+            if (!player.current) return;
+            player.current.pause();
+            player.current.currentTime = event.currentTarget.valueAsNumber;
+            setTime(player.current.currentTime);
+          }} />
+        <output aria-label="Note timestamp">{(stamp ?? time).toFixed(3)} s</output>
+        {strokes.length > 0 && <button type="button" className="creation-icon-button" aria-label="Clear marks" onClick={() => {
+          setStrokes([]);
+          setStamp(undefined);
+        }}><HomeIcon name="trash" /></button>}
+      </div>
+      <label className="creation-field">Frame note
+        <textarea value={comment} rows={2} maxLength={2000} placeholder="What should change at this timestamp?"
+          onFocus={() => player.current?.pause()}
+          onChange={event => {
+            const next = event.currentTarget.value;
+            setComment(next);
+            setStaged(false);
+            setStamp(value => next.trim() || strokes.length ? value ?? player.current?.currentTime : undefined);
+          }} />
+      </label>
+      <div className="creation-actions">
+        <span role="status">{staged ? 'Added to your message.' : !canStage ? 'Wait for the current response.' : ''}</span>
+        <button type="submit" disabled={!canStage || !comment.trim()}>Add to message</button>
+      </div>
+    </form>}
+  </div>;
+}
+
+export function CreationPreview({ videos, request, conversationId, active, running, canStage, onStage }: {
+  videos: readonly ReviewVideo[];
+  request: ApiRequest;
+  conversationId: string;
+  active: boolean;
+  running: boolean;
+  canStage: boolean;
+  onStage: (note: VideoNote) => void;
+}) {
+  const [selected, setSelected] = useState('');
+  const heading = useId();
+  const video = videos.find(item => item.id === selected) ?? videos.at(-1);
+  return <section className="creation-preview" aria-labelledby={heading}>
+    <header>
+      <h2 id={heading}>Preview</h2>
+      {videos.length > 1 && <select aria-label="Video to review" value={video?.id} onChange={event => setSelected(event.currentTarget.value)}>
+        {videos.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </select>}
+    </header>
+    {video ? <VideoReview key={video.id} video={video} request={request} conversationId={conversationId}
+      active={active} canStage={canStage} onStage={onStage} />
+      : <div className="creation-viewfinder">
+        <div className="creation-frame-corners" aria-hidden="true" />
+        <div className="creation-empty" role="status">
+          <span aria-hidden="true"><HomeIcon name="film" /></span>
+          <h3>{running ? 'Working on your request' : 'No video yet'}</h3>
+          <p>{running ? 'Your video will appear here when it’s ready.' : 'Describe your video or attach reference footage.'}</p>
+        </div>
+      </div>}
+  </section>;
+}
