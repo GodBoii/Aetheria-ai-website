@@ -92,7 +92,7 @@ function inlineImage(value: unknown, type: unknown) {
   return /^[A-Za-z0-9+/=]+$/.test(value) ? `data:${mime};base64,${value}` : null;
 }
 
-export function useConversation({ request, conversationId, restore, resume, context, tools, coder, creation = false, project, visible, enabled = true, catchupActiveOnly = false }: {
+export function useConversation({ request, conversationId, restore, resume, context, tools, coder, creation, project, visible, enabled = true, catchupActiveOnly = false }: {
   request: ApiRequest;
   conversationId: string;
   restore: boolean;
@@ -475,8 +475,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
     if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     if (active.current || remote.current) throw new Error('Wait for the current response to finish.');
     if (!input.prompt.trim() && !input.files.length && !context.length && !approved) return;
-    const useCreation = creation || savedCreation;
-    const usePlan = input.plan && !useCreation;
+    const useCreation = creation ?? savedCreation;
+    const usePlan = input.plan;
     const id = queuedId ?? crypto.randomUUID();
     const run: Run = {
       id,
