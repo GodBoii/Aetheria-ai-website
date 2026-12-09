@@ -28,6 +28,7 @@ interface HistoryReaderProps {
   request: ApiRequest;
   theme: 'dark' | 'light';
   onBack: () => void;
+  onOpenCreation?: (id: string) => void;
   onRename: (sessionId: string, title: string) => void;
   onDelete: (sessionId: string, title: string) => void;
 }
@@ -105,7 +106,7 @@ function Markdown({ children }: { children: string }) {
   );
 }
 
-export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onRename, onDelete }: HistoryReaderProps) {
+export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onOpenCreation, onRename, onDelete }: HistoryReaderProps) {
   const [transcript, setTranscript] = useState<LoadState<HistoryTranscript>>({ kind: 'loading' });
   const [showContent, setShowContent] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -121,9 +122,10 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
   const title = titleOverride ?? session?.title ?? details?.title ?? 'Conversation';
   const workspace = details?.workspace ?? session?.workspace;
   const project = details?.project ?? session?.project;
-  const canReply = details !== null && workspace !== 'computer';
+  const openCreation = workspace === 'creation' ? onOpenCreation : undefined;
+  const canReply = details !== null && workspace !== 'computer' && !openCreation;
   const run = useConversation({
-    request, conversationId: sessionId, restore: false, coder: workspace === 'coder',
+    request, conversationId: sessionId, restore: false, coder: workspace === 'coder', creation: workspace === 'creation',
     context: noContext, tools, visible: true, enabled: canReply, catchupActiveOnly: true,
   });
   async function readEarlier(before: number) {
@@ -224,7 +226,10 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
               {loadingEarlier ? 'Loading earlier messages…' : 'Load earlier messages'}
             </button>}
             {earlierError && <p className="history-error" role="alert">{earlierError}</p>}
-            {workspace && <p className="history-workspace">{workspace === 'coder' ? 'Coder Workspace' : 'Computer Workspace'}{project ? ` · ${project}` : ''}</p>}
+            {workspace && <p className="history-workspace">
+              {workspace === 'creation' ? 'Creation Workspace' : workspace === 'coder' ? 'Coder Workspace' : 'Computer Workspace'}
+              {project ? ` · ${project}` : ''}
+            </p>}
             {details.turns.length === 0 && run.turns.length === 0 && <p className="history-state">This session has no conversation history.</p>}
             {details.turns.map(({ id, question, answer, activity }) => (
               <article className="history-turn" key={id}>
@@ -266,6 +271,9 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         )}
       </div>
       {details && workspace === 'computer' && <p className="history-desktop-only">Resume in the Aetheria desktop app</p>}
+      {details && openCreation && <div className="history-reply-status">
+        <button type="button" onClick={() => openCreation(sessionId)}>Open in Creation Workspace</button>
+      </div>}
       {canReply && <>
         {run.notice && <p className="history-reply-status history-error" role="alert">{run.notice}</p>}
         {!run.notice && run.connection !== 'connected' && <p className="history-reply-status" role="status">
