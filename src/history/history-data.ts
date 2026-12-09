@@ -4,7 +4,7 @@ export interface HistorySession {
   id: string;
   title: string;
   createdAt: Date | null;
-  workspace: 'coder' | 'computer' | null;
+  workspace: 'coder' | 'computer' | 'creation' | null;
   project: string | null;
   hasAttachments: boolean;
 }
@@ -59,9 +59,10 @@ function savedQuestion(run: Record<string, unknown>) {
 function workspaceInfo(value: Record<string, unknown>): Pick<HistorySession, 'workspace' | 'project'> {
   const metadata = record(value.workspace_metadata);
   const kind = text(metadata?.workspace_kind);
-  const agent = text(value.agent_id).toLowerCase();
-  const workspace = kind === 'coder' || kind === 'computer' ? kind
-    : agent === 'aetheria-coder' ? 'coder' : agent === 'aetheria-computer' ? 'computer' : null;
+  const agent = text(value.agent_id).toLowerCase().replaceAll(' ', '-');
+  const workspace = kind === 'coder' || kind === 'computer' || kind === 'creation' ? kind
+    : agent === 'aetheria-coder' ? 'coder' : agent === 'aetheria-computer' ? 'computer'
+      : agent === 'creation-workflow' ? 'creation' : null;
   return { workspace, project: text(metadata?.project_name) || null };
 }
 
