@@ -1,15 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
-import { HomeIcon } from '../home/HomeIcon';
 import { readCreationSkills } from './creation-data';
+import { MessageMarkdown } from '../workspace/MessageMarkdown';
 
-export function CreationSkills({ request, conversationId, onClose }: {
+export function CreationSkills({ request, conversationId }: {
   request: ApiRequest;
   conversationId: string;
-  onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
   const lifetime = useRef<AbortController>(null);
   const [catalog, setCatalog] = useState<ReturnType<typeof readCreationSkills>>();
   const [error, setError] = useState('');
@@ -18,7 +15,6 @@ export function CreationSkills({ request, conversationId, onClose }: {
   const [custom, setCustom] = useState(false);
   const path = '/api/creation/skills/' + encodeURIComponent(conversationId);
 
-  useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
@@ -48,12 +44,7 @@ export function CreationSkills({ request, conversationId, onClose }: {
   }
 
   const selected = catalog?.skills.find(skill => skill.id === catalog.selected);
-  return <dialog ref={dialog} className="conversation-dialog creation-skills" aria-labelledby={heading}
-    onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
-    <header>
-      <h2 id={heading}>Video skills</h2>
-      <button type="button" aria-label="Close video skills" disabled={saving} onClick={onClose}><HomeIcon name="close" /></button>
-    </header>
+  return <div className="creation-skills">
     {error && <p role="alert">{error}</p>}
     {!catalog && (error ? <button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button>
       : <p role="status">Loading video skills…</p>)}
@@ -67,7 +58,7 @@ export function CreationSkills({ request, conversationId, onClose }: {
         </select>
       </label>
       {saving && <p role="status">Saving skill…</p>}
-      {selected && !custom && <details><summary>View instructions</summary><pre>{selected.instructions}</pre></details>}
+      {selected && !custom && <details key={selected.id}><summary>View instructions</summary><MessageMarkdown text={selected.instructions} /></details>}
       {custom ? <form onSubmit={event => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
@@ -81,5 +72,5 @@ export function CreationSkills({ request, conversationId, onClose }: {
         </div>
       </form> : <button type="button" disabled={saving} onClick={() => setCustom(true)}>New skill</button>}
     </>}
-  </dialog>;
+  </div>;
 }
