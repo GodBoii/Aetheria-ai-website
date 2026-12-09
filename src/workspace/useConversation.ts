@@ -10,6 +10,7 @@ import { parsePresentation, type Presentation } from './PresentationCard';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
 import { createActivityStream, readActivity, type ActivityEntry } from './conversation-activity';
 import { readRunningChatView, type RunningChat } from './running-chat-data';
+import type { VideoNote } from '../creation/creation-data';
 
 export interface SelectedChat { id: string; title: string }
 export interface TurnRequest {
@@ -19,6 +20,7 @@ export interface TurnRequest {
   ultra: boolean;
   memory: boolean;
   templateId?: string;
+  videoNotes?: readonly VideoNote[];
 }
 export interface Turn {
   id: string;
@@ -90,7 +92,7 @@ function inlineImage(value: unknown, type: unknown) {
   return /^[A-Za-z0-9+/=]+$/.test(value) ? `data:${mime};base64,${value}` : null;
 }
 
-export function useConversation({ request, conversationId, restore, resume, context, tools, coder, project, visible, enabled = true, catchupActiveOnly = false }: {
+export function useConversation({ request, conversationId, restore, resume, context, tools, coder, creation = false, project, visible, enabled = true, catchupActiveOnly = false }: {
   request: ApiRequest;
   conversationId: string;
   restore: boolean;
@@ -98,6 +100,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   context: readonly SelectedChat[];
   tools: ToolSettings;
   coder: boolean;
+  creation?: boolean;
   visible: boolean;
   project?: DeploymentProject;
   enabled?: boolean;
@@ -113,6 +116,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const [title, setTitle] = useState('');
   const [savedCoder, setSavedCoder] = useState(false);
   const [savedComputer, setSavedComputer] = useState(false);
+  const [savedCreation, setSavedCreation] = useState(false);
   const [truncated, setTruncated] = useState(false);
   const [readRevision, setReadRevision] = useState(0);
   const [readStatus, setReadStatus] = useState<'loading' | 'ready' | 'error'>(restore ? 'loading' : 'ready');
@@ -165,6 +169,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       }
       setSavedCoder(transcript.workspace === 'coder');
       setSavedComputer(transcript.workspace === 'computer');
+      setSavedCreation(transcript.workspace === 'creation');
       setTitle(transcript.title ?? '');
       setTurns(transcript.turns.map(turn => ({
         ...blankTurn(turn.id, turn.question),
@@ -470,10 +475,12 @@ export function useConversation({ request, conversationId, restore, resume, cont
     if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     if (active.current || remote.current) throw new Error('Wait for the current response to finish.');
     if (!input.prompt.trim() && !input.files.length && !context.length && !approved) return;
+    const useCreation = creation || savedCreation;
+    const usePlan = input.plan && !useCreation;
     const id = queuedId ?? crypto.randomUUID();
     const run: Run = {
       id,
-      requestId: input.plan ? crypto.randomUUID() : undefined,
+      requestId: usePlan ? crypto.randomUUID() : undefined,
       controller: new AbortController(),
       request: input,
       sent: false,
@@ -501,9 +508,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (template) {
         message += `\n\nCreate the PowerPoint using the selected "${template.name}" template. Use template="${template.id}" with create_presentation_from_outline or create_presentation. Keep the selected template unless the user changes it. Submit the deck in one compact call.`;
       }
+      const notes = useCreation ? input.videoNotes : undefined;
+      if (notes?.length) {
+        message += '\n\nVideo review notes (timestamp in seconds; pen coordinates normalized from top left):\n'
+          + JSON.stringify(notes);
+      }
       const selected = run.context.map(item => ({ session_id: item.id, title: item.title }));
-      await transport.send(input.plan ? 'plan_request' : 'send_message', {
-        ...(input.plan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
+      await transport.send(usePlan ? 'plan_request' : 'send_message', {
+        ...(usePlan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
         conversationId,
         message,
         config: run.config,
@@ -511,7 +523,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
         files: run.attachments,
         thinking_mode: input.ultra ? 'ultra' : 'standard',
         is_deepsearch: false,
-        ...((coder || savedCoder) ? { agent_mode: 'coder', coder_execution_target: 'cloud',
+        ...(useCreation ? { agent_mode: 'creation', ...(notes?.length ? { displayMessage: input.prompt.trim() } : {}) }
+          : (coder || savedCoder) ? { agent_mode: 'coder', coder_execution_target: 'cloud',
           workspace_context: project ? { site_id: project.site_id, deployment_id: project.deployment_id,
             hostname: project.hostname, project_name: project.project_name } : {} } : {}),
       }, signal);
@@ -522,7 +535,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       finishRun(id);
       throw error;
     }
-  }, [conversationId, context, request, tools, coder, savedCoder, savedComputer, project]);
+  }, [conversationId, context, request, tools, coder, creation, savedCoder, savedComputer, savedCreation, project]);
 
   async function stop() {
     const selection = remote.current;
@@ -607,7 +620,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   }
 
   return {
-    conversationId, state, activeTurnId, connection, turns, plan, questions, notice, title, readStatus, send, stop, submitAnswers, truncated,
+    conversationId, state, activeTurnId, connection, turns, plan, questions, notice, title, readStatus, send, stop, submitAnswers, truncated, savedCreation,
     canRetry: lastRequest.current !== null,
     dismissPlan() { setPlan(null); },
     retryRead() { setReadRevision(current => current + 1); },
