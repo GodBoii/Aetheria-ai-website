@@ -21,26 +21,7 @@
 
 .surface-wave.creation-wave { position: fixed; z-index: 5; }
 
-.creation-topbar {
-  grid-area: 1 / 1 / 2 / -1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: max(10px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 10px max(20px, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--home-line);
-}
-
-.creation-topbar h1 {
-  flex: 1;
-  margin: 0;
-  font-size: 17px;
-  font-weight: 580;
-  letter-spacing: -.025em;
-}
-.creation-topbar h1:focus { outline: none; }
-
-[data-creation] :is(.creation-topbar, .creation-preview) button {
+.creation-preview button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -48,8 +29,8 @@
   min-height: 44px;
 }
 
-[data-creation] .creation-icon-button { width: 44px; }
-[data-creation] :is(.creation-topbar, .creation-review-controls, .creation-skills) button svg { width: 17px; height: 17px; }
+.creation-preview .creation-icon-button { width: 44px; }
+.creation-preview .creation-review-controls button svg { width: 17px; height: 17px; }
 
 [data-creation] .conversation-scroll { grid-area: 2 / 1; }
 [data-creation] .conversation-thread { width: 100%; padding: 24px 20px 12px; }
