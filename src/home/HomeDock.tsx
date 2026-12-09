@@ -8,6 +8,7 @@ const shortcuts = [
   { label: 'Profile', icon: 'settings', panel: 'profile' },
   { label: 'Tasks', icon: 'tasks', panel: 'tasks' },
   { label: 'Coder Workspace', icon: 'code', panel: 'coder' },
+  { label: 'Creation Workspace', icon: 'film', panel: 'creation' },
 ] as const satisfies readonly { label: string; icon: HomeIconName; panel: string }[];
 
 type DockPanel = typeof shortcuts[number]['panel'];
