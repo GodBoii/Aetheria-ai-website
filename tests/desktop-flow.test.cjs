@@ -271,7 +271,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             if (method === 'POST') {
                 const { name, instructions } = request.postDataJSON();
                 videoSkills.push({ id: 'custom', name, instructions });
-                videoSkillChoices.set(chat, 'custom');
+                if (request.postDataJSON().apply !== false) videoSkillChoices.set(chat, 'custom');
             }
             if (method === 'PUT') videoSkillChoices.set(chat, request.postDataJSON().selected);
             calls.push({ type: 'creation-skill', method, chat });
@@ -387,7 +387,7 @@ async function capture(page, name) {
 }
 
 test('Creation Workspace sends video jobs and reviews frames on desktop', async t => {
-    const { page, calls, errors } = await fixture(t, { finished: true, creation: true, reducedMotion: 'no-preference' });
+    const { page, calls, errors } = await fixture(t, { width: 1536, height: 864, finished: true, creation: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
     await signIn(page);
     const home = page.getByRole('main', { name: 'Aetheria home' });
@@ -407,36 +407,62 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
             window.creationWaveSeen = pixels.some((channel, index) => index % 4 === 3 && channel > 0);
         };
     });
+    const homeComposer = home.getByRole('textbox', { name: 'Message', exact: true });
+    await homeComposer.fill('An unfinished brief');
+    assert.ok((await launch.boundingBox()).y > (await home.getByRole('button', { name: 'Computer Workspace' }).boundingBox()).y);
     await launch.focus();
     await page.keyboard.press('Enter');
     await studio.getByRole('heading', { name: 'Creation Workspace' }).waitFor();
     await page.waitForFunction(() => window.creationWaveSeen);
     await page.locator('.creation-wave').waitFor({ state: 'detached' });
     assert.equal(await home.isVisible(), false);
-    await studio.getByText('No video yet', { exact: true }).waitFor();
+    await studio.getByText('No video open', { exact: true }).waitFor();
     const composer = studio.getByRole('textbox', { name: 'Message', exact: true });
-    assert.ok((await composer.boundingBox()).x < (await studio.getByRole('region', { name: 'Preview' }).boundingBox()).x);
+    const preview = studio.locator('.creation-desktop-viewer');
+    const viewerBounds = await preview.boundingBox();
+    const composerBounds = await studio.getByRole('form', { name: 'Conversation composer' }).boundingBox();
+    assert.ok(Math.abs(viewerBounds.x - 1536 * .52) < 2 && Math.abs(viewerBounds.y - 864 * .03) < 2);
+    assert.ok(Math.abs(viewerBounds.width - 1536 * .47) < 2 && Math.abs(viewerBounds.height - 864 * .95) < 2);
+    assert.ok(Math.abs(composerBounds.x - (40 + 1536 * .02)) < 2 && Math.abs(composerBounds.y + composerBounds.height - 844) < 2);
+    assert.equal(await studio.getByRole('button', { name: 'Creation Workspace', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await composer.inputValue(), 'An unfinished brief');
+    await studio.getByRole('button', { name: 'Close viewer' }).click();
+    await launch.waitFor();
+    assert.equal(await homeComposer.inputValue(), 'An unfinished brief');
+    await launch.click();
+    await composer.fill('');
+    await page.locator('.creation-wave').waitFor({ state: 'detached' });
     await capture(page, 'creation-desktop-empty');
 
-    await studio.getByRole('button', { name: 'Skills', exact: true }).click();
-    const skills = page.getByRole('dialog', { name: 'Video skills' });
-    const skill = skills.getByLabel('Skill for this conversation');
-    await skill.selectOption('editing');
-    await skills.getByText('View instructions').click();
-    await skills.getByText('Review cuts and pacing.').waitFor();
-    await skills.getByRole('button', { name: 'New skill' }).click();
-    await skills.getByLabel('Name', { exact: true }).fill('Brand pacing');
-    await skills.getByLabel('Instructions', { exact: true }).fill('Use long holds on product shots.');
-    await skills.getByRole('button', { name: 'Save and apply' }).click();
-    await skills.getByRole('button', { name: 'New skill' }).waitFor();
-    assert.equal(await skill.inputValue(), 'custom');
+    const skillsButton = preview.getByRole('button', { name: 'Video skills' });
+    const reader = preview.getByRole('region', { name: 'Video skill' });
+    await skillsButton.click();
+    const skillSearch = preview.getByRole('searchbox', { name: 'Find a skill' });
+    await skillSearch.fill('edit');
+    await preview.getByRole('button', { name: 'Editing', exact: true }).click();
+    await reader.getByText('Review cuts and pacing.').waitFor();
+    await reader.getByRole('button', { name: 'Use in this chat' }).click();
+    await reader.getByRole('button', { name: 'In use' }).waitFor();
+    await reader.getByRole('button', { name: '← Back' }).click();
+    await skillsButton.click();
+    await preview.getByRole('button', { name: '+ New skill' }).click();
+    await reader.getByLabel('Name', { exact: true }).fill('Brand pacing');
+    await reader.getByLabel(/Instructions/).fill('Use long holds on product shots.');
+    await reader.getByRole('button', { name: 'Save skill' }).click();
+    await reader.getByRole('heading', { name: 'Brand pacing' }).waitFor();
+    await reader.getByRole('button', { name: 'Use in this chat' }).click();
+    await reader.getByRole('button', { name: 'In use' }).waitFor();
+    await reader.getByRole('button', { name: '← Back' }).click();
+    await preview.getByRole('button', { name: 'Expand viewer' }).click();
+    await studio.getByRole('dialog', { name: 'Creation Workspace' }).waitFor();
+    await page.waitForFunction(() => document.querySelector('.creation-desktop-viewer').getBoundingClientRect().width > 1400);
+    assert.equal(await studio.locator('.conversation-composer-slot').getAttribute('inert'), '');
     await page.keyboard.press('Escape');
-    await skills.waitFor({ state: 'hidden' });
+    await preview.getByRole('button', { name: 'Expand viewer' }).waitFor();
 
     await composer.fill('Make a vertical launch trailer');
     await composer.press('Enter');
-    const preview = studio.getByRole('region', { name: 'Preview' });
-    const draw = preview.getByRole('button', { name: 'Draw' });
+    const draw = preview.getByRole('button', { name: 'Pen' });
     await draw.waitFor();
     const sent = calls.find(call => call.event === 'send_message' && call.body.message === 'Make a vertical launch trailer').body;
     assert.equal(sent.agent_mode, 'creation');
@@ -448,7 +474,7 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await page.mouse.move(overlay.x + overlay.width * .6, overlay.y + overlay.height * .65, { steps: 4 });
     await page.mouse.up();
     await preview.locator('polyline[points*=","]').waitFor();
-    await preview.getByLabel('Frame note').fill('Move the title up');
+    await preview.getByLabel('What should change at this moment?').fill('Move the title up');
     await preview.getByRole('button', { name: 'Add to message' }).click();
     assert.equal(await composer.inputValue(), 'At 0.000 s: Move the title up');
     await composer.press('Enter');
@@ -461,13 +487,18 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await capture(page, 'creation-desktop-review');
     await composer.fill('Preserve this draft');
     await page.evaluate(() => window.resetCreationWave());
-    await studio.getByRole('button', { name: 'Close Creation Workspace' }).click();
-    await launch.waitFor();
+    await studio.getByRole('button', { name: 'Close viewer' }).click();
+    const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
+    const reopen = conversation.getByRole('button', { name: 'Creation Workspace', exact: true });
+    await reopen.waitFor();
     await page.waitForFunction(() => window.creationWaveSeen);
     await page.locator('.creation-wave').waitFor({ state: 'detached' });
-    assert.equal(await launch.evaluate(button => button === document.activeElement), true);
-    await launch.click();
+    assert.equal(await reopen.evaluate(button => button === document.activeElement), true);
+    await reopen.click();
     assert.equal(await composer.inputValue(), 'Preserve this draft');
+    await studio.getByRole('button', { name: 'Creation Workspace', exact: true }).click();
+    await conversation.getByRole('button', { name: 'View Generated Video' }).click();
+    await preview.getByRole('button', { name: 'Pen' }).waitFor();
     assert.deepEqual(errors, []);
 });
 
