@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { HomeScreen, type HomeRequest } from './home/HomeScreen';
+import { HomeScreen, WindowControls, type HomeRequest } from './home/HomeScreen';
 import { RunningChatsProvider } from './home/RunningChats';
 import './workspace/workspace-shell.css';
 import { ConversationWindow } from './workspace/ConversationWindow';
@@ -15,6 +15,7 @@ import type { RunningChat } from './workspace/running-chat-data';
 import type { ToolSettings as ToolValues } from './workspace/tool-config';
 import { waveOrigin, type WaveOrigin } from './workspace/useSurfaceWave';
 import { useCreationWave } from './creation/useCreationWave';
+import { useCreationDesktop } from './creation/useCreationDesktop';
 
 const AccountWindow = lazy(() => import('./account/AccountWindow').then(module => ({ default: module.AccountWindow })));
 const HistoryWindow = lazy(() => import('./history/HistoryWindow').then(module => ({ default: module.HistoryWindow })));
@@ -64,7 +65,10 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [visibleChat, setVisibleChat] = useState<string | null>(null);
   const [runningWave, setRunningWave] = useState<WaveOrigin>();
-  const [creationWave, setCreationWave] = useState<WaveOrigin>();
+  const [creationOpening, setCreationOpening] = useState<{ origin?: WaveOrigin }>();
+  const [homeDraft, setHomeDraft] = useState('');
+  const [homeDraftSeed, setHomeDraftSeed] = useState<{ prompt: string }>();
+  const desktop = useCreationDesktop();
   const [closingWave, setClosingWave] = useState<WaveOrigin>();
   const conversationVisible = visibleChat !== null;
   const [overlay, setOverlay] = useState<Overlay | null>(startsInTasks ? { kind: 'tasks' } : null);
@@ -123,7 +127,8 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     }
     setOverlay(null);
     setRunningWave(origin);
-    setCreationWave(undefined);
+    setCreationOpening(undefined);
+    setHomeDraftSeed(undefined);
     setClosingWave(undefined);
     setVisibleChat(key);
   }
@@ -136,17 +141,22 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     const previous = fresh ? undefined : conversations.filter(chat => chat.creation).at(-1);
     const conversationId = id ?? previous?.id;
     openConversation({ id: conversationId, creation: true, restore: id !== undefined });
-    setCreationWave(origin);
+    if (desktop && !conversationVisible && !id && homeDraft) setHomeDraftSeed({ prompt: homeDraft });
+    setCreationOpening({ origin });
   }
 
-  function closeCreation(origin?: WaveOrigin) {
+  function closeCreation(origin?: WaveOrigin, keepConversation?: boolean, draft?: string) {
     const fromAnotherChat = creationReturn.current !== visibleChat;
-    setVisibleChat(fromAnotherChat ? creationReturn.current : null);
-    setCreationWave(undefined);
+    if (!keepConversation) {
+      setVisibleChat(fromAnotherChat ? creationReturn.current : null);
+      if (draft !== undefined) setHomeDraft(draft);
+    }
+    setCreationOpening(undefined);
+    setHomeDraftSeed(undefined);
     setRunningWave(undefined);
     setClosingWave(origin);
     requestAnimationFrame(() => {
-      const source = creationFocus.current;
+      const source = keepConversation ? null : creationFocus.current;
       source?.focus();
       if (!source || document.activeElement !== source) {
         const surface = document.querySelector('.conversation-workspace:not([hidden])') ?? home.current;
@@ -226,6 +236,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     localStorage.setItem(themeKey, next);
     setTheme(next);
   }
+  const toggleTheme = () => chooseTheme(theme === 'dark' ? 'light' : 'dark');
 
   const avatar = user.user_metadata.avatar_url ?? user.user_metadata.picture;
   const avatarUrl = typeof avatar === 'string' && /^https:\/\//i.test(avatar) ? avatar : null;
@@ -246,7 +257,8 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           start={preferences.start}
           animatedIcons={device.animatedIcons}
           theme={theme}
-          onToggleTheme={() => chooseTheme(theme === 'dark' ? 'light' : 'dark')}
+          onToggleTheme={toggleTheme}
+          prompt={homeDraft} onDraftChange={setHomeDraft}
           onOpenWorkspace={openWorkspace}
         />
       </div>
@@ -254,7 +266,10 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
         <ConversationWindow key={conversation.key} visible={visibleChat === conversation.key} composerActive={visibleChat === conversation.key && overlay === null}
           request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
           id={conversation.id} restore={conversation.restore} resume={conversation.resume} coder={conversation.coder} project={conversation.project}
-          creation={conversation.creation} creationWave={visibleChat === conversation.key ? creationWave : undefined}
+          creation={conversation.creation} creationOpening={visibleChat === conversation.key ? creationOpening : undefined}
+          homeDraftSeed={visibleChat === conversation.key ? homeDraftSeed : undefined}
+          onHomeDraftSent={() => { setHomeDraft(''); setHomeDraftSeed(undefined); }}
+          windowControls={<WindowControls theme={theme} onToggleTheme={toggleTheme} />}
           initialPrompt={conversation.prompt} initialPromptId={conversation.promptId} composerOrigin={conversation.composerOrigin}
           runningWave={visibleChat === conversation.key ? runningWave : undefined}
           initialFiles={conversation.files} tools={tools}
