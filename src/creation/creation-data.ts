@@ -35,3 +35,17 @@ export function videoDownloadUrl(payload: unknown, id: string) {
   if (link) return link.href;
   throw new Error('The video link is unavailable.');
 }
+
+export function readSavedCreationVideos(payload: unknown): ReviewVideo[] {
+  if (!isRecord(payload) || !Array.isArray(payload.content)) throw new Error('Could not read saved videos.');
+  const files = new Map(parseHistoryFiles(payload).map(file => [file.id, file]));
+  return payload.content.flatMap((row: unknown) => {
+    if (!isRecord(row) || row.content_type !== 'upload' || typeof row.reference_id !== 'string' || !isRecord(row.metadata)) return [];
+    const { mime_type, is_generated, creation_revision } = row.metadata;
+    if (typeof mime_type !== 'string' || !mime_type.startsWith('video/') || !(is_generated === true || typeof creation_revision === 'string')) return [];
+    const file = files.get(`upload-${row.reference_id}`);
+    if (!file) return [];
+    const src = file.links.find(link => link.label === 'Open file' && link.href.startsWith('https://'))?.href;
+    return [{ id: row.reference_id, title: file.name, src }];
+  });
+}
