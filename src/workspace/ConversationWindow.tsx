@@ -17,8 +17,13 @@ import { ReasoningDisclosure } from './ReasoningDisclosure';
 import { QuestionForm } from './QuestionForm';
 import { ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
 import type { RunningChat } from './running-chat-data';
-import { useSurfaceWave, type WaveOrigin } from './useSurfaceWave';
+import { useSurfaceWave, waveOrigin, type WaveOrigin } from './useSurfaceWave';
+import { CreationPreview } from '../creation/CreationPreview';
+import { CreationSkills } from '../creation/CreationSkills';
+import { savedVideoIds, videoNoteText, type ReviewVideo, type VideoNote } from '../creation/creation-data';
+import { useCreationWave } from '../creation/useCreationWave';
 import './conversation.css';
+import '../creation/creation.css';
 
 interface Props {
   request: ApiRequest;
@@ -31,6 +36,8 @@ interface Props {
   restore?: boolean;
   resume?: RunningChat;
   coder?: boolean;
+  creation?: boolean;
+  creationWave?: WaveOrigin;
   project?: DeploymentProject;
   initialPrompt?: TurnRequest;
   initialPromptId?: string;
@@ -44,6 +51,9 @@ interface Props {
   onOpenHistory: () => void;
   onOpenTasks: () => void;
   onOpenCoder: (conversationId: string, origin?: WaveOrigin) => void;
+  onOpenCreation: (origin?: WaveOrigin) => void;
+  onCloseCreation: (origin?: WaveOrigin) => void;
+  onNewCreation: () => void;
   onHome: () => void;
 }
 
@@ -94,13 +104,16 @@ function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id:
 }
 
 export function ConversationWindow({
-  request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, resume, coder = false, project, initialPrompt, initialFiles,
-  initialPromptId, composerOrigin, runningWave, tools, selected, onSelect, onOpenAccount, onOpenHistory, onOpenTasks, onOpenCoder, onHome,
+  request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, resume, coder = false, creation: creationRequested = false,
+  creationWave, project, initialPrompt, initialFiles, initialPromptId, composerOrigin, runningWave, tools, selected, onSelect, onOpenAccount,
+  onOpenHistory, onOpenTasks, onOpenCoder, onOpenCreation, onCloseCreation, onNewCreation, onHome,
 }: Props) {
   const [draft, setDraft] = useState('');
   const [failedFiles, setFailedFiles] = useState<File[]>();
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
+  const [showSkills, setShowSkills] = useState(false);
+  const [videoNotes, setVideoNotes] = useState<VideoNote[]>([]);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
   const workspace = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -110,7 +123,9 @@ export function ConversationWindow({
   const firstMessage = useRef<HTMLDivElement>(null);
   const handled = useRef<string>(undefined);
   const [handledPromptId, setHandledPromptId] = useState<string>();
-  const run = useConversation({ request, conversationId: id, restore, resume, coder, project, context: selected, tools, visible });
+  const run = useConversation({ request, conversationId: id, restore, resume, coder, creation: creationRequested,
+    project, context: selected, tools, visible });
+  const creation = creationRequested || run.savedCreation;
   const replyActions = useReplyActions(run.title, run.turns);
 
   const queuedTurn = initialPrompt && initialPromptId && handledPromptId !== initialPromptId
@@ -180,10 +195,11 @@ export function ConversationWindow({
   }, [run.turns, run.plan, run.questions, visible]);
 
   useLayoutEffect(() => {
-    if (visible && resume) heading.current?.focus({ preventScroll: true });
-  }, [visible, resume]);
+    if (visible && (resume || creation)) heading.current?.focus({ preventScroll: true });
+  }, [visible, resume, creation]);
 
   useSurfaceWave(workspace, 'running-conversation', runningWave);
+  useCreationWave(workspace, creationWave);
 
   function goHome() {
     setShowContent(false);
@@ -191,19 +207,48 @@ export function ConversationWindow({
     onHome();
   }
   const lastTurn = turns.at(-1);
+  const videos = new Map<string, ReviewVideo>();
+  if (creation) for (const turn of turns) {
+    for (const id of savedVideoIds(turn.answer)) {
+      if (!videos.has(id)) videos.set(id, { id, title: `Video ${videos.size + 1}` });
+    }
+    for (const media of turn.media) {
+      if (media.kind === 'video' && media.artifactId) {
+        const id = media.artifactId;
+        videos.set(id, { id, title: videos.get(id)?.title ?? `Video ${videos.size + 1}`, src: media.src });
+      }
+    }
+  }
+  const previewedVideos = creation ? new Set(videos.keys()) : undefined;
+
+  function stageNote(note: VideoNote) {
+    setVideoNotes(current => [...current, note]);
+    setDraft(current => [current.trimEnd(), videoNoteText(note)].filter(Boolean).join('\n'));
+  }
 
   const dockActions = {
     profile: onOpenAccount,
     tasks: onOpenTasks,
     coder: (origin?: WaveOrigin) => onOpenCoder(run.conversationId, origin),
+    creation: onOpenCreation,
   };
 
   return (
-    <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons} aria-label="Aetheria conversation" hidden={!visible}>
-      <HomeDock avatarUrl={avatarUrl} visible={visible} onOpen={(panel, origin) => dockActions[panel](origin)} />
-      <header className="conversation-topbar">
+    <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons}
+      aria-label={creation ? 'Creation Workspace' : 'Aetheria conversation'} data-creation={creation || undefined} hidden={!visible}>
+      {!creation && <HomeDock avatarUrl={avatarUrl} visible={visible} onOpen={(panel, origin) => dockActions[panel](origin)} />}
+      {creation ? <header className="creation-topbar">
+        <button type="button" className="creation-icon-button" aria-label="Close Creation Workspace" onClick={event => {
+          onCloseCreation(waveOrigin(event.currentTarget, event.detail ? event : undefined));
+        }}><HomeIcon name="left" /></button>
+        <h1 ref={heading} tabIndex={-1}>Creation Workspace</h1>
+        <button type="button" className="creation-skills-button" onClick={() => setShowSkills(true)}><HomeIcon name="sliders" /> Skills</button>
+      </header> : <header className="conversation-topbar">
         <h1 ref={heading} tabIndex={-1}>{run.title || resume?.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
-      </header>
+      </header>}
+      <div className="conversation-body">
+      {creation && <CreationPreview request={request} conversationId={id} videos={[...videos.values()]} active={visible}
+        running={run.state !== 'ready'} canStage={run.state === 'ready'} onStage={stageNote} />}
       <div className="conversation-scroll" ref={scroll} onScroll={event => {
         const area = event.currentTarget;
         follow.current = area.scrollHeight - area.offsetHeight - area.scrollTop < 95;
@@ -222,8 +267,8 @@ export function ConversationWindow({
                   status={turn.id === activeTurnId && run.state === 'stopping' ? 'Stopping response…' : undefined} />
                 {turn.id === activeTurnId && run.truncated && <p role="status">Showing the latest part of the running response.</p>}
                 {turn.answer && <MessageMarkdown text={turn.answer} complete={turn.id !== activeTurnId}
-                  media={turn.media} session={{ id, request }} />}
-                {turn.media.map(({ title, src, kind }, index) => (
+                  media={turn.media} session={{ id, request }} previewedVideos={previewedVideos} />}
+                {turn.media.filter(item => !creation || item.kind !== 'video' || !item.artifactId).map(({ title, src, kind }, index) => (
                   <div key={`${title}-${index}`}>
                     <PreviewViewer title={title} panByDefault={kind !== 'video'}>
                       {kind === 'video' ? <video className="conversation-media" src={src} controls playsInline preload="metadata" aria-label={title} />
@@ -260,18 +305,26 @@ export function ConversationWindow({
           {lastTurn?.error && run.state === 'ready' && run.canRetry && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry message</button>}
         </div>
       </div>
+      </div>
       <footer className="conversation-composer-slot" ref={composerSlot}>
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        <ChatComposer request={request} active={composerActive && !showContent && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
+        <ChatComposer request={request} active={composerActive && !showContent && !showSkills && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
+          allowPlan={!creation} placeholder={creation ? 'Describe a video or an edit…' : undefined}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
-          onSend={async input => { setLocalError(''); await run.send(input); }}
-          onStop={stop} onNewChat={goHome} onOpenHistory={onOpenHistory}
+          onSend={async input => {
+            setLocalError('');
+            const notes = videoNotes.filter(note => input.prompt.includes(videoNoteText(note)));
+            await run.send(notes.length ? { ...input, videoNotes: notes } : input);
+            setVideoNotes([]);
+          }}
+          onStop={stop} onNewChat={creation ? onNewCreation : goHome} onOpenHistory={onOpenHistory}
           onOpenContent={() => setShowContent(true)} />
         <ReplyActionFeedback actions={replyActions} />
       </footer>
+      {showSkills && <CreationSkills request={request} conversationId={id} onClose={() => setShowSkills(false)} />}
       {showContent && <Attachments request={request} id={run.conversationId} theme={theme} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
         <PreviewViewer title={`${selectedImage.title} preview`} panByDefault>
