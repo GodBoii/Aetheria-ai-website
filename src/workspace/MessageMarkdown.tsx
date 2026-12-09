@@ -10,6 +10,7 @@ import { OutputImage, OutputPreview, previewLanguage } from './OutputPreview';
 const RenderOptions = createContext<{
   complete: boolean;
   media: readonly ConversationMedia[];
+  previewedVideos?: ReadonlySet<string>;
   session?: { id: string; request: ApiRequest };
 }>({ complete: true, media: [] });
 
@@ -48,7 +49,7 @@ function GeneratedMedia({ artifactId, kind }: { artifactId: string; kind: 'image
 }
 
 const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => {
-  const { complete, media } = useContext(RenderOptions);
+  const { complete, media, previewedVideos } = useContext(RenderOptions);
   const code = node?.children[0];
   if (code?.type === 'element' && code.tagName === 'code') {
     const classes = code.properties.className;
@@ -59,6 +60,7 @@ const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => 
     const kind = previewLanguage(name) ?? (name === 'xml' && svgMarkup ? 'svg' : undefined);
     const artifactId = source.trim();
     if ((name === 'image' || name === 'video') && mediaId.test(artifactId)) {
+      if (name === 'video' && previewedVideos?.has(artifactId)) return null;
       if (media.some(item => item.artifactId === artifactId && item.kind === name)) return null;
       return complete ? <GeneratedMedia artifactId={artifactId} kind={name} /> : null;
     }
@@ -82,14 +84,15 @@ const components: Components = {
   table: ({ children }) => <div className="message-table"><table>{children}</table></div>,
 };
 
-export function MessageMarkdown({ text, complete = true, media = [], session }: {
+export function MessageMarkdown({ text, complete = true, media = [], session, previewedVideos }: {
   text: string;
   complete?: boolean;
   media?: readonly ConversationMedia[];
   session?: { id: string; request: ApiRequest };
+  previewedVideos?: ReadonlySet<string>;
 }) {
   return <div className="conversation-markdown">
-    <RenderOptions.Provider value={{ complete, media, session }}>
+    <RenderOptions.Provider value={{ complete, media, session, previewedVideos }}>
       <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</Markdown>
     </RenderOptions.Provider>
   </div>;
