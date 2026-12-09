@@ -10,6 +10,7 @@ interface HistoryWindowProps {
   initialSessionId?: string;
   onClose: () => void;
   onUseContext?: (sessions: readonly { id: string; title: string }[]) => void;
+  onOpenCreation?: (id: string) => void;
   onHistoryChanged?: () => void;
 }
 
@@ -71,7 +72,9 @@ function HistoryRow({ session, selected, onOpen, onToggle, onEdit }: {
         </span>
         <span className="history-session-meta">
           {session.createdAt && <time dateTime={session.createdAt.toISOString()}>{historyDate(session.createdAt)}</time>}
-          {session.workspace && <span className="history-workspace-badge" data-workspace={session.workspace}>{session.workspace === 'coder' ? 'Coder' : 'Computer'}</span>}
+          {session.workspace && <span className="history-workspace-badge" data-workspace={session.workspace}>
+            {session.workspace === 'creation' ? 'Creation' : session.workspace === 'coder' ? 'Coder' : 'Computer'}
+          </span>}
           {session.project && <span>{session.project}</span>}
         </span>
       </button>
@@ -169,7 +172,7 @@ function EditHistory({ action, request, onClose, onUpdated }: {
   );
 }
 
-export function HistoryWindow({ request, theme, onClose, onUseContext, onHistoryChanged, initialSessionId }: HistoryWindowProps) {
+export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCreation, onHistoryChanged, initialSessionId }: HistoryWindowProps) {
   const [pageState, setPageState] = useState<PageState>(firstPage);
   const [search, setSearch] = useState('');
   const [searchExpanded, setSearchExpanded] = useState(false);
@@ -303,6 +306,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onHistory
       }}>
       {reader ? (
         <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
+          onOpenCreation={onOpenCreation}
           onBack={() => setReader(null)}
           onRename={(id, title) => setEdit({ kind: 'rename', id, title })}
           onDelete={(id, title) => setEdit({ kind: 'delete', id, title })} />
