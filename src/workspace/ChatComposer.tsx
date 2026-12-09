@@ -39,6 +39,8 @@ interface ChatComposerProps {
   onOpenContent?: () => void;
   onNewChat: () => void;
   initialPlan?: boolean;
+  allowPlan?: boolean;
+  placeholder?: string;
   initialUltra?: boolean;
   initialMemory?: boolean;
   initialFiles?: File[];
@@ -48,7 +50,7 @@ interface ChatComposerProps {
 export function ChatComposer({
   request, active, surface = 'conversation', inputRef, template, draft, onDraftChange, onSend, onStop,
   stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenContent, onNewChat,
-  initialPlan = false, initialUltra = false, initialMemory = true, initialFiles, theme = 'dark',
+  initialPlan = false, allowPlan = true, placeholder, initialUltra = false, initialMemory = true, initialFiles, theme = 'dark',
 }: ChatComposerProps) {
   const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   const incomingFiles = useRef(initialFiles);
@@ -61,7 +63,8 @@ export function ChatComposer({
       return [...current, ...initialFiles.filter(file => !existing.has(fileKey(file)))].slice(0, maxAttachments);
     });
   }, [initialFiles]);
-  const [plan, setPlan] = useState(initialPlan);
+  const [planEnabled, setPlan] = useState(initialPlan);
+  const plan = allowPlan && planEnabled;
   const [ultra, setUltra] = useState(initialUltra);
   const [memory, setMemory] = useState(initialMemory);
   const [showTools, setShowTools] = useState(false);
@@ -266,9 +269,9 @@ export function ChatComposer({
       </ComposerAttachments>
       {voiceStatus && voiceStatus.phase !== 'starting' && <ComposerVoiceBeam status={voiceStatus} theme={theme} paused={motionPaused} borderRadius={borderRadius} />}
       {phone && <MobileComposerMenu memory={memory} plan={plan} ultra={ultra} newChatDisabled={newChatDisabled}
-        onToggleMemory={() => setMemory(!memory)} onTogglePlan={() => setPlan(!plan)} onToggleUltra={toggleUltra}
+        onToggleMemory={() => setMemory(!memory)} onTogglePlan={allowPlan ? () => setPlan(!plan) : undefined} onToggleUltra={toggleUltra}
         onAttach={() => filePicker.current?.click()} onOpenHistory={onOpenHistory} onOpenContent={onOpenContent} onNewChat={newChat} />}
-      <textarea ref={textarea} aria-label="Message" placeholder={phone ? 'Ask anything…' : 'Ask anything'} rows={1} spellCheck
+      <textarea ref={textarea} aria-label="Message" placeholder={placeholder ?? (phone ? 'Ask anything…' : 'Ask anything')} rows={1} spellCheck
         value={displayDraft} readOnly={Boolean(voice.interimTranscript)} onChange={event => {
         latestDraft.current = event.target.value;
         onDraftChange(event.target.value);
@@ -317,7 +320,7 @@ export function ChatComposer({
         </div>
         <div className="home-toolbar-group">
           <button type="button" className="home-mode-button home-ultra-button" aria-label="Ultra Think" aria-pressed={ultra} title="Use Ultra Think for this conversation" onClick={toggleUltra}><HomeIcon name="brain" /><span>ULTRA THINK</span></button>
-          <button type="button" className="home-mode-button" aria-label="Plan Mode" aria-pressed={plan} title="Plan mode" onClick={() => setPlan(!plan)}><HomeIcon name="plan" /><span>Plan</span></button>
+          {allowPlan && <button type="button" className="home-mode-button" aria-label="Plan Mode" aria-pressed={plan} title="Plan mode" onClick={() => setPlan(!plan)}><HomeIcon name="plan" /><span>Plan</span></button>}
           <button type="button" className="composer-normal-voice" aria-pressed={dictation?.phase === 'listening'}
             aria-label={dictation?.phase === 'listening' ? 'Stop normal voice dictation' : 'Normal voice dictation'}
             title={dictation?.phase === 'listening' ? 'Stop dictation' : 'Normal voice dictation'}
