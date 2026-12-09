@@ -29,6 +29,7 @@ const authSession = { access_token: token, refresh_token: 'fixture-refresh-token
 const mediaId = '06bae805-0556-49e3-aece-494a54a0b403';
 const mediaUrl = 'https://preview.example.test/generated-image.png';
 const creationVideoId = '04cda7e6-5f00-4718-96eb-3a617a263dfa';
+const creationSecondVideoId = 'b0584e3c-1531-4d20-a652-7391d5182dae';
 const creationVideoUrl = 'https://preview.example.test/creation-review.webm';
 const mediaReference = ['Generated image description', '', '```image', mediaId, '```'].join('\n');
 const reasoningBeforeTool = ['<thi', 'nk>', '\n', 'Move', ' ', 'files in ', 'index', '.html', '.', '\r', '\n', 'Next: ', 'a', 'and', ' go', ' go', '.', '</think>'];
@@ -282,8 +283,9 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                 content: `\`\`\`video\n${creationVideoId}\n\`\`\`` }] } });
         }
         if (creation && pathname === '/api/sessions/saved-creation/content') {
-            return route.fulfill({ json: { content: [{ content_type: 'upload', reference_id: creationVideoId, signed_url: creationVideoUrl,
-                metadata: { filename: 'video.webm', mime_type: 'video/webm', creation_revision: 'v1' } }] } });
+            return route.fulfill({ json: { content: [[creationVideoId, 'First cut.webm'], [creationSecondVideoId, 'Final cut.webm']]
+                .map(([reference_id, filename]) => ({ content_type: 'upload', reference_id, signed_url: creationVideoUrl,
+                    metadata: { filename, mime_type: 'video/webm', is_generated: true } })) } });
         }
         if (pathname === '/api/onboarding') {
             const body = request.postDataJSON();
@@ -502,36 +504,77 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     assert.deepEqual(errors, []);
 });
 
-test('Creation Workspace fits a narrow phone and reopens saved video reviews', async t => {
-    const { page, errors } = await fixture(t, { width: 320, height: 568, finished: true, creation: true, hasTouch: true });
+test('Creation Workspace opens a mobile video and skills viewer above the composer', async t => {
+    const { page, calls, errors } = await fixture(t, { width: 320, height: 568, finished: true, creation: true, hasTouch: true });
     await page.goto(origin);
     await signIn(page);
     const home = page.getByRole('main', { name: 'Aetheria home' });
     await home.getByRole('button', { name: 'Window controls' }).click();
     await home.getByRole('button', { name: 'Toggle Theme' }).click();
     await home.getByRole('button', { name: 'Workspace sidebar' }).tap();
-    await home.getByRole('button', { name: 'Creation Workspace', exact: true }).tap();
+    const shortcut = home.getByRole('button', { name: 'Creation Workspace', exact: true });
+    assert.equal(await shortcut.locator('[data-home-icon="creation"]').count(), 1);
+    await shortcut.tap();
     const studio = page.getByRole('main', { name: 'Creation Workspace' });
     assert.equal(await studio.getAttribute('data-theme'), 'light');
     assert.equal(await page.locator('.creation-wave canvas').count(), 0);
     const composer = studio.getByRole('textbox', { name: 'Message', exact: true });
-    const preview = studio.getByRole('region', { name: 'Preview' });
-    assert.ok((await preview.boundingBox()).y < (await composer.boundingBox()).y);
+    const opener = studio.getByRole('button', { name: 'Open video viewer' });
+    const viewer = page.getByRole('dialog', { name: 'Creation viewer' });
+    const preview = viewer.getByRole('region', { name: 'Preview' });
+    await composer.fill('Keep this draft');
+    const launchBounds = await opener.boundingBox();
+    const sendBounds = await studio.getByRole('button', { name: 'Send message' }).boundingBox();
+    assert.ok(launchBounds.y + launchBounds.height < sendBounds.y);
+    assert.ok(Math.abs(launchBounds.x + launchBounds.width / 2 - sendBounds.x - sendBounds.width / 2) < 4);
+    assert.equal(await viewer.count(), 0);
+    await capture(page, 'creation-mobile-composer');
+    await opener.tap();
+    await viewer.getByText('No video yet', { exact: true }).waitFor();
     await capture(page, 'creation-mobile-empty');
+    await page.keyboard.press('Escape');
+    await viewer.waitFor({ state: 'hidden' });
+    assert.equal(await opener.evaluate(button => button === document.activeElement), true);
+    assert.equal(await composer.inputValue(), 'Keep this draft');
     await clickComposerAction(studio, 'View chat history');
     await page.getByText('Saved trailer', { exact: true }).click();
     await page.getByRole('button', { name: 'Open in Creation Workspace' }).click();
+    await studio.getByRole('button', { name: 'View Generated Video' }).waitFor();
+    await opener.tap();
+    const library = viewer.getByRole('list', { name: 'Videos in this chat' });
+    await library.getByRole('button', { name: 'First cut.webm' }).tap();
+    await library.getByRole('button', { name: 'Final cut.webm' }).waitFor();
     await preview.getByRole('button', { name: 'Draw' }).waitFor();
-    const savedVideo = preview.locator('video');
+    const savedVideo = preview.getByLabel('First cut.webm', { exact: true });
     assert.equal(await savedVideo.evaluate(video => video.videoWidth), 96);
+    assert.equal(await viewer.getByRole('tabpanel', { name: 'Videos' }).evaluate(panel => panel.scrollWidth > panel.clientWidth + 1), false);
     await savedVideo.evaluate(video => { void video.play(); });
     await page.waitForFunction(() => document.querySelector('.creation-video-frame video')?.currentTime > .1);
+    await viewer.getByRole('tab', { name: 'Skills' }).tap();
+    await viewer.getByRole('tabpanel', { name: 'Skills' }).getByLabel('Skill for this conversation').selectOption('editing');
+    await viewer.getByText('View instructions', { exact: true }).tap();
+    await viewer.getByText('Review cuts and pacing.', { exact: true }).waitFor();
+    assert.equal(await viewer.locator('video').evaluate(video => video.paused), true);
+    await capture(page, 'creation-mobile-skills');
+    await viewer.getByRole('tab', { name: 'Videos' }).tap();
+    await capture(page, 'creation-mobile-review');
     await preview.getByLabel('Frame note').fill('Hold the final title');
     await preview.getByRole('button', { name: 'Add to message' }).tap();
+    await viewer.waitFor({ state: 'hidden' });
     assert.match(await composer.inputValue(), /Hold the final title/);
-    await capture(page, 'creation-mobile-review');
+    assert.equal(calls.some(call => call.event === 'send_message'), false);
+    await studio.getByRole('button', { name: 'Send message' }).tap();
+    await studio.locator('.conversation-response').getByText('Fixture', { exact: false }).waitFor();
+    const revision = calls.find(call => call.event === 'send_message');
+    assert.equal(revision.body.agent_mode, 'creation');
+    assert.equal(JSON.parse(revision.body.message.split('):\n').at(-1))[0].artifactId, creationVideoId);
     const bounds = await studio.locator('.conversation-composer-slot').boundingBox();
     assert.ok(bounds.y + bounds.height <= 568);
+    await page.setViewportSize({ width: 900, height: 430 });
+    await opener.tap();
+    const landscape = await viewer.boundingBox();
+    assert.ok(landscape.y >= 0 && landscape.y + landscape.height <= 430);
+    await viewer.getByRole('button', { name: 'Close viewer' }).tap();
     await studio.getByRole('button', { name: 'Close Creation Workspace' }).tap();
     assert.deepEqual(errors, []);
 });
