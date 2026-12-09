@@ -61,27 +61,11 @@
 [data-creation] .home-composer:not([data-phone-composer]) :is(.home-toolbar-group > button, .home-tools-anchor > button):not(.home-mode-button) { width: 36px; }
 
 .creation-preview {
-  grid-area: 2 / 2 / 4;
   min-width: 0;
-  overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px clamp(20px, 3vw, 52px) 24px;
-  border-inline-start: 1px solid var(--home-line);
-  overscroll-behavior: contain;
-}
-
-.creation-preview > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 10px;
-  min-height: 44px;
 }
-
-.creation-preview h2 { margin: 0; font-size: 14px; font-weight: 550; color: var(--home-muted); }
-.creation-preview select { max-width: min(66%, 260px); }
 
 .creation-viewfinder {
   flex: 1;
@@ -145,7 +129,7 @@
 .creation-review-controls input { flex: 1; min-width: 28px; min-height: 34px; accent-color: var(--creation-accent); }
 .creation-review-controls output { min-width: 7ch; text-align: end; font-variant-numeric: tabular-nums; }
 .creation-field { display: grid; gap: 5px; color: var(--home-muted); }
-.creation-field :is(input, textarea, select), .creation-preview select {
+.creation-field :is(input, textarea, select) {
   min-width: 0;
   min-height: 44px;
   padding: 8px 10px;
@@ -160,18 +144,4 @@
 .creation-actions span { flex: 1; color: var(--home-muted); }
 [data-creation] .creation-actions button:disabled { opacity: .55; cursor: default; }
 
-.conversation-dialog.creation-skills { overflow: auto; max-height: min(80dvh, 660px); }
 .creation-skills :is(form, .creation-field, details) { margin-block: 12px; }
-.creation-skills button { min-height: 44px; }
-.creation-skills pre { overflow-wrap: anywhere; white-space: pre-wrap; font: inherit; color: var(--home-muted); }
-
-@media (max-width: 880px) {
-  .aetheria-home.conversation-workspace[data-creation] { grid-template-columns: minmax(0, 1fr); }
-  [data-creation] .conversation-body { display: block; overflow: auto; overscroll-behavior: contain; }
-  [data-creation] .conversation-scroll { overflow: visible; }
-  [data-creation] .conversation-composer-slot { grid-area: 3 / 1; padding-inline: max(11px, env(safe-area-inset-left)) max(11px, env(safe-area-inset-right)); }
-  .creation-topbar { padding-inline: max(11px, env(safe-area-inset-left)) max(11px, env(safe-area-inset-right)); }
-  .creation-preview { padding: 6px max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left)); border-inline-start: 0; overflow: visible; gap: 4px; }
-  .creation-viewfinder { min-height: clamp(190px, 39dvh, 320px); }
-  .creation-field textarea { font-size: 16px; }
-}
