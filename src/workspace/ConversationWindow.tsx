@@ -20,6 +20,9 @@ import type { RunningChat } from './running-chat-data';
 import { useSurfaceWave, waveOrigin, type WaveOrigin } from './useSurfaceWave';
 import { CreationPreview } from '../creation/CreationPreview';
 import { MobileCreationViewer } from '../creation/MobileCreationViewer';
+import { CreationWorkMenu, type CreationWorkView } from '../creation/CreationWorkMenu';
+import { useMobileCreationVideos } from '../creation/useMobileCreationVideos';
+import { fileKey, isVideo } from './attachment-files';
 import { readCreationSkills, savedVideoIds, videoNoteText, type ReviewVideo, type VideoNote } from '../creation/creation-data';
 import type { VideoSkill } from '../creation/DesktopCreationPanel';
 import { useCreationDesktop } from '../creation/useCreationDesktop';
@@ -119,7 +122,8 @@ export function ConversationWindow({
   const [failedFiles, setFailedFiles] = useState<File[]>();
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
-  const [showMobileViewer, setShowMobileViewer] = useState(false);
+  const [mobileView, setMobileView] = useState<CreationWorkView>();
+  const [draftFiles, setDraftFiles] = useState<readonly File[]>([]);
   const desktop = useCreationDesktop();
   const [desktopMode, setDesktopMode] = useState<boolean>();
   const [viewerHidden, setViewerHidden] = useState(false);
@@ -146,7 +150,7 @@ export function ConversationWindow({
   const creation = creationMode && (!desktop || !viewerHidden);
   const desktopViewer = desktop && creation;
   const mobileCreation = !desktop && creation;
-  const mobileViewer = visible && mobileCreation && showMobileViewer;
+  const mobileViewer = visible && mobileCreation ? mobileView : undefined;
   const expanded = desktopViewer && viewerExpanded;
   const replyActions = useReplyActions(run.title, run.turns);
 
@@ -155,7 +159,7 @@ export function ConversationWindow({
   }, [homeDraftSeed]);
 
   useEffect(() => {
-    if (!mobileCreation || !visible) setShowMobileViewer(false);
+    if (!mobileCreation || !visible) setMobileView(undefined);
   }, [mobileCreation, visible]);
 
   useLayoutEffect(() => {
@@ -258,6 +262,21 @@ export function ConversationWindow({
     }
   }
   const previewedVideos = usePreview ? new Set(videos.keys()) : undefined;
+  const savedVideos = useMobileCreationVideos(request, id, visible && mobileCreation && (restore || run.turns.length > 0), run.state !== 'ready');
+  const mobileVideos = new Map(savedVideos.videos.map(video => [video.id, video]));
+  if (mobileCreation) {
+    const savedAttachments = new Set(savedVideos.videos.filter(video => video.readOnly).map(video => video.title));
+    for (const turn of turns) for (const file of turn.files) {
+      if (isVideo(file) && !savedAttachments.has(file.name)) mobileVideos.set(fileKey(file), { id: fileKey(file), title: file.name, file, readOnly: true });
+    }
+    for (const video of videos.values()) {
+      const stored = mobileVideos.get(video.id);
+      mobileVideos.set(video.id, stored ? { ...stored, readOnly: false, src: stored.src ?? video.src } : video);
+    }
+    for (const file of draftFiles) {
+      if (isVideo(file)) mobileVideos.set(fileKey(file), { id: fileKey(file), title: file.name, file, readOnly: true });
+    }
+  }
 
   function stageNote(note: VideoNote) {
     setVideoNotes(current => [...current, note]);
@@ -287,11 +306,11 @@ export function ConversationWindow({
   function openVideo(id: string) {
     setVideoRequest({ id });
     if (desktop) openDesktop();
-    else setShowMobileViewer(true);
+    else setMobileView('video');
   }
 
   function closeMobileWorkspace(origin?: WaveOrigin) {
-    setShowMobileViewer(false);
+    setMobileView(undefined);
     setVideoRequest(undefined);
     onCloseCreation(origin);
   }
@@ -325,16 +344,15 @@ export function ConversationWindow({
 
   return (
     <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons}
-      aria-label={creation ? 'Creation Workspace' : 'Aetheria conversation'} data-creation={creation || undefined}
+      aria-label={creation ? 'Creation Workspace' : 'Aetheria conversation'} data-creation={desktopViewer || undefined}
       data-creation-desktop={desktopViewer || undefined} data-creation-mobile={mobileCreation || undefined} hidden={!visible}>
       <HomeDock avatarUrl={avatarUrl} visible={visible} inactive={expanded}
         creationActive={creationMode} onOpen={(panel, origin) => dockActions[panel](origin)} />
       {desktopViewer && <div className="creation-window-controls" inert={expanded}>{windowControls}</div>}
-      {mobileCreation ? <header className="creation-topbar">
-        <h1 ref={heading} tabIndex={-1}>Creation Workspace</h1>
-        <button type="button" className="creation-icon-button" aria-label="Close Creation Workspace" onClick={event => {
+      {mobileCreation ? <header className="conversation-topbar">
+        <h1 ref={heading} tabIndex={-1}><button type="button" className="creation-mode-pill" aria-label="Close Creation Workspace" onClick={event => {
           closeMobileWorkspace(waveOrigin(event.currentTarget, event.detail ? event : undefined));
-        }}><HomeIcon name="close" /></button>
+        }}><span><HomeIcon name="creation" /> Creation Workspace <HomeIcon name="close" /></span></button></h1>
       </header> : !desktopViewer && <header className="conversation-topbar">
         <h1 ref={heading} tabIndex={-1}>{run.title || resume?.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
       </header>}
@@ -413,14 +431,13 @@ export function ConversationWindow({
       <footer className="conversation-composer-slot" ref={composerSlot} inert={expanded}>
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        {mobileCreation && <button type="button" className="creation-viewer-launch" aria-label="Open video viewer"
-          aria-haspopup="dialog" aria-expanded={mobileViewer} title="Open video viewer" onClick={event => {
-            event.currentTarget.focus({ preventScroll: true });
-            setVideoRequest(undefined);
-            setShowMobileViewer(true);
-          }}><HomeIcon name="film" /></button>}
+        {mobileCreation && <CreationWorkMenu hasVideo={mobileVideos.size > 0} onSelect={view => {
+          setVideoRequest(undefined);
+          setMobileView(view);
+        }} onOpen={() => { if (savedVideos.unavailable) savedVideos.retry(); }} />}
         <ChatComposer request={request} active={composerActive && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
-          allowPlan={!creation || desktop} creationDesktop={desktopViewer} placeholder={creation && !desktop ? 'Describe a video or an edit…' : undefined}
+          allowPlan={!creation || desktop} creationDesktop={desktopViewer}
+          onFilesChange={mobileCreation ? setDraftFiles : undefined}
           attachmentAddon={desktop && creationMode && activeSkill && <div className="creation-skill-chip">
             <button type="button" onClick={() => openDesktop(undefined, activeSkill)}><HomeIcon name="book" /><span>{activeSkill.name}</span></button>
             <button type="button" disabled={removingSkill} aria-label={`Remove ${activeSkill.name}`} onClick={() => void removeSkill()}><HomeIcon name="close" /></button>
@@ -439,9 +456,9 @@ export function ConversationWindow({
           onOpenContent={desktopViewer && !turns.length ? undefined : () => setShowContent(true)} />
         <ReplyActionFeedback actions={replyActions} />
       </footer>
-      {mobileViewer && <MobileCreationViewer request={request} conversationId={id} videos={[...videos.values()]}
-        videoRequest={videoRequest} hasConversation={restore || run.turns.length > 0} running={run.state !== 'ready'}
-        onStage={stageNote} onClose={() => setShowMobileViewer(false)} />}
+      {mobileViewer && <MobileCreationViewer request={request} conversationId={id} view={mobileViewer} videos={[...mobileVideos.values()]}
+        videoRequest={videoRequest} running={run.state !== 'ready'}
+        onStage={stageNote} onClose={() => setMobileView(undefined)} />}
       {showContent && <Attachments request={request} id={run.conversationId} theme={theme} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
         <PreviewViewer title={`${selectedImage.title} preview`} panByDefault>
