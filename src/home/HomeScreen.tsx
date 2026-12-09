@@ -23,11 +23,13 @@ interface HomeScreenProps {
   start?: string;
   animatedIcons?: boolean;
   theme: 'dark' | 'light';
+  prompt: string;
+  onDraftChange: (prompt: string) => void;
   onToggleTheme: () => void;
   onOpenWorkspace: (request: HomeRequest) => void;
 }
 
-function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, 'theme' | 'onToggleTheme'>) {
+export function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, 'theme' | 'onToggleTheme'>) {
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [fullscreenError, setFullscreenError] = useState('');
@@ -75,8 +77,8 @@ function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, 'theme' 
 
 export function HomeScreen({
   request, composerActive, displayName, avatarUrl, start, animatedIcons = false, theme, onToggleTheme, onOpenWorkspace,
+  prompt, onDraftChange: setPrompt,
 }: HomeScreenProps) {
-  const [prompt, setPrompt] = useState('');
   const [templateId, setTemplateId] = useState<string>();
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const space = useRef<HTMLDivElement>(null);
