@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiRequest } from '../account-api';
 import { parseHistoryFiles, type HistoryFile } from '../history/history-data';
 import { HomeIcon } from '../home/HomeIcon';
@@ -20,10 +20,13 @@ import type { RunningChat } from './running-chat-data';
 import { useSurfaceWave, waveOrigin, type WaveOrigin } from './useSurfaceWave';
 import { CreationPreview } from '../creation/CreationPreview';
 import { CreationSkills } from '../creation/CreationSkills';
-import { savedVideoIds, videoNoteText, type ReviewVideo, type VideoNote } from '../creation/creation-data';
+import { readCreationSkills, savedVideoIds, videoNoteText, type ReviewVideo, type VideoNote } from '../creation/creation-data';
+import type { VideoSkill } from '../creation/DesktopCreationPanel';
+import { useCreationDesktop } from '../creation/useCreationDesktop';
 import { useCreationWave } from '../creation/useCreationWave';
 import './conversation.css';
 import '../creation/creation.css';
+import '../creation/creation-desktop.css';
 
 interface Props {
   request: ApiRequest;
@@ -37,7 +40,7 @@ interface Props {
   resume?: RunningChat;
   coder?: boolean;
   creation?: boolean;
-  creationWave?: WaveOrigin;
+  creationOpening?: { origin?: WaveOrigin };
   project?: DeploymentProject;
   initialPrompt?: TurnRequest;
   initialPromptId?: string;
@@ -52,9 +55,12 @@ interface Props {
   onOpenTasks: () => void;
   onOpenCoder: (conversationId: string, origin?: WaveOrigin) => void;
   onOpenCreation: (origin?: WaveOrigin) => void;
-  onCloseCreation: (origin?: WaveOrigin) => void;
+  onCloseCreation: (origin?: WaveOrigin, keepConversation?: boolean, homeDraft?: string) => void;
   onNewCreation: () => void;
   onHome: () => void;
+  homeDraftSeed?: { prompt: string };
+  onHomeDraftSent: () => void;
+  windowControls?: ReactNode;
 }
 
 function SecondaryDialog({ title, children, onClose }: {
@@ -105,14 +111,23 @@ function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id:
 
 export function ConversationWindow({
   request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, resume, coder = false, creation: creationRequested = false,
-  creationWave, project, initialPrompt, initialFiles, initialPromptId, composerOrigin, runningWave, tools, selected, onSelect, onOpenAccount,
-  onOpenHistory, onOpenTasks, onOpenCoder, onOpenCreation, onCloseCreation, onNewCreation, onHome,
+  creationOpening, project, initialPrompt, initialFiles, initialPromptId, composerOrigin, runningWave, tools, selected, onSelect, onOpenAccount,
+  onOpenHistory, onOpenTasks, onOpenCoder, onOpenCreation, onCloseCreation, onNewCreation, onHome, homeDraftSeed, onHomeDraftSent, windowControls,
 }: Props) {
   const [draft, setDraft] = useState('');
   const [failedFiles, setFailedFiles] = useState<File[]>();
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
+  const desktop = useCreationDesktop();
+  const [desktopMode, setDesktopMode] = useState<boolean>();
+  const [viewerHidden, setViewerHidden] = useState(false);
+  const [viewerExpanded, setViewerExpanded] = useState(false);
+  const [workspaceWave, setWorkspaceWave] = useState<WaveOrigin>();
+  const [activeSkill, setActiveSkill] = useState<VideoSkill>();
+  const [skillRequest, setSkillRequest] = useState<{ skill: VideoSkill }>();
+  const [videoRequest, setVideoRequest] = useState<{ id: string }>();
+  const [removingSkill, setRemovingSkill] = useState(false);
   const [videoNotes, setVideoNotes] = useState<VideoNote[]>([]);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
   const workspace = useRef<HTMLElement>(null);
@@ -123,10 +138,25 @@ export function ConversationWindow({
   const firstMessage = useRef<HTMLDivElement>(null);
   const handled = useRef<string>(undefined);
   const [handledPromptId, setHandledPromptId] = useState<string>();
-  const run = useConversation({ request, conversationId: id, restore, resume, coder, creation: creationRequested,
+  const mode = desktop ? desktopMode ?? (creationRequested || undefined) : creationRequested || undefined;
+  const run = useConversation({ request, conversationId: id, restore, resume, coder, creation: mode,
     project, context: selected, tools, visible });
-  const creation = creationRequested || run.savedCreation;
+  const creationMode = mode ?? run.savedCreation;
+  const creation = creationMode && (!desktop || !viewerHidden);
+  const desktopViewer = desktop && creation;
+  const expanded = desktopViewer && viewerExpanded;
   const replyActions = useReplyActions(run.title, run.turns);
+
+  useEffect(() => {
+    if (homeDraftSeed) setDraft(homeDraftSeed.prompt);
+  }, [homeDraftSeed]);
+
+  useLayoutEffect(() => {
+    if (!desktop || !creationOpening) return;
+    setDesktopMode(true);
+    setViewerHidden(false);
+    setWorkspaceWave(undefined);
+  }, [desktop, creationOpening]);
 
   const queuedTurn = initialPrompt && initialPromptId && handledPromptId !== initialPromptId
     ? blankTurn(initialPromptId, initialPrompt.prompt, initialPrompt.files)
@@ -199,7 +229,7 @@ export function ConversationWindow({
   }, [visible, resume, creation]);
 
   useSurfaceWave(workspace, 'running-conversation', runningWave);
-  useCreationWave(workspace, creationWave);
+  useCreationWave(workspace, visible && creation ? workspaceWave ?? creationOpening?.origin : undefined);
 
   function goHome() {
     setShowContent(false);
@@ -208,7 +238,8 @@ export function ConversationWindow({
   }
   const lastTurn = turns.at(-1);
   const videos = new Map<string, ReviewVideo>();
-  if (creation) for (const turn of turns) {
+  const usePreview = creation || (desktop && (creationRequested || desktopMode !== undefined || run.savedCreation));
+  if (usePreview) for (const turn of turns) {
     for (const id of savedVideoIds(turn.answer)) {
       if (!videos.has(id)) videos.set(id, { id, title: `Video ${videos.size + 1}` });
     }
@@ -219,37 +250,86 @@ export function ConversationWindow({
       }
     }
   }
-  const previewedVideos = creation ? new Set(videos.keys()) : undefined;
+  const previewedVideos = usePreview ? new Set(videos.keys()) : undefined;
 
   function stageNote(note: VideoNote) {
     setVideoNotes(current => [...current, note]);
     setDraft(current => [current.trimEnd(), videoNoteText(note)].filter(Boolean).join('\n'));
   }
 
+  function closeDesktop(origin?: WaveOrigin, disableMode = false) {
+    const keepConversation = turns.length > 0 || !creationRequested;
+    setWorkspaceWave(undefined);
+    setViewerExpanded(false);
+    setSkillRequest(undefined);
+    setVideoRequest(undefined);
+    if (keepConversation) {
+      setViewerHidden(true);
+      if (disableMode) setDesktopMode(false);
+    }
+    onCloseCreation(origin, keepConversation, keepConversation ? undefined : draft);
+  }
+
+  function openDesktop(origin?: WaveOrigin, skill?: VideoSkill) {
+    setDesktopMode(true);
+    setViewerHidden(false);
+    setWorkspaceWave(origin);
+    setSkillRequest(skill ? { skill } : undefined);
+  }
+
+  function openVideo(id: string) {
+    setVideoRequest({ id });
+    openDesktop();
+  }
+
+  async function removeSkill() {
+    if (removingSkill) return;
+    setRemovingSkill(true);
+    try {
+      const payload = await request('/api/creation/skills/' + encodeURIComponent(id), { method: 'PUT', body: { selected: '' } });
+      const catalog = readCreationSkills(payload);
+      setActiveSkill(catalog.skills.find(skill => skill.id === catalog.selected));
+      setSkillRequest(undefined);
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : 'Could not remove the video skill.');
+    } finally {
+      setRemovingSkill(false);
+    }
+  }
+
   const dockActions = {
     profile: onOpenAccount,
     tasks: onOpenTasks,
     coder: (origin?: WaveOrigin) => onOpenCoder(run.conversationId, origin),
-    creation: onOpenCreation,
+    creation: (origin?: WaveOrigin) => {
+      if (!desktop || coder) onOpenCreation(origin);
+      else if (creation) closeDesktop(origin, true);
+      else openDesktop(origin);
+    },
   };
 
   return (
     <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons}
-      aria-label={creation ? 'Creation Workspace' : 'Aetheria conversation'} data-creation={creation || undefined} hidden={!visible}>
-      {!creation && <HomeDock avatarUrl={avatarUrl} visible={visible} onOpen={(panel, origin) => dockActions[panel](origin)} />}
-      {creation ? <header className="creation-topbar">
+      aria-label={creation ? 'Creation Workspace' : 'Aetheria conversation'} data-creation={creation || undefined}
+      data-creation-desktop={desktopViewer || undefined} hidden={!visible}>
+      {(!creation || desktop) && <HomeDock avatarUrl={avatarUrl} visible={visible} inactive={expanded}
+        creationActive={creationMode} onOpen={(panel, origin) => dockActions[panel](origin)} />}
+      {desktopViewer && <div className="creation-window-controls" inert={expanded}>{windowControls}</div>}
+      {creation && !desktop ? <header className="creation-topbar">
         <button type="button" className="creation-icon-button" aria-label="Close Creation Workspace" onClick={event => {
           onCloseCreation(waveOrigin(event.currentTarget, event.detail ? event : undefined));
         }}><HomeIcon name="left" /></button>
         <h1 ref={heading} tabIndex={-1}>Creation Workspace</h1>
         <button type="button" className="creation-skills-button" onClick={() => setShowSkills(true)}><HomeIcon name="sliders" /> Skills</button>
-      </header> : <header className="conversation-topbar">
+      </header> : !desktopViewer && <header className="conversation-topbar">
         <h1 ref={heading} tabIndex={-1}>{run.title || resume?.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
       </header>}
       <div className="conversation-body">
       {creation && <CreationPreview request={request} conversationId={id} videos={[...videos.values()]} active={visible}
-        running={run.state !== 'ready'} canStage={run.state === 'ready'} onStage={stageNote} />}
-      <div className="conversation-scroll" ref={scroll} onScroll={event => {
+        running={run.state !== 'ready'} canStage={run.state === 'ready'} onStage={stageNote} videoRequest={videoRequest}
+        desktop={desktopViewer ? { heading, expanded, onExpand: setViewerExpanded, onClose: closeDesktop,
+          onSkillChanged: setActiveSkill, skillRequest, selectedSkillId: activeSkill?.id } : undefined} />}
+      <div className="conversation-scroll" ref={scroll} inert={expanded} onScroll={event => {
         const area = event.currentTarget;
         follow.current = area.scrollHeight - area.offsetHeight - area.scrollTop < 95;
       }}>
@@ -267,8 +347,15 @@ export function ConversationWindow({
                   status={turn.id === activeTurnId && run.state === 'stopping' ? 'Stopping response…' : undefined} />
                 {turn.id === activeTurnId && run.truncated && <p role="status">Showing the latest part of the running response.</p>}
                 {turn.answer && <MessageMarkdown text={turn.answer} complete={turn.id !== activeTurnId}
-                  media={turn.media} session={{ id, request }} previewedVideos={previewedVideos} />}
-                {turn.media.filter(item => !creation || item.kind !== 'video' || !item.artifactId).map(({ title, src, kind }, index) => (
+                  media={turn.media} session={{ id, request }} previewedVideos={previewedVideos} onOpenVideo={desktop ? openVideo : undefined} />}
+                {desktop && usePreview && turn.media.filter(item => item.kind === 'video' && item.artifactId
+                  && !savedVideoIds(turn.answer).includes(item.artifactId)).map(item => {
+                    const id = item.artifactId;
+                    return id && <button key={id} type="button" className="creation-video-reference" onClick={() => openVideo(id)}>
+                      <HomeIcon name="play" /> View Generated Video
+                    </button>;
+                  })}
+                {turn.media.filter(item => !usePreview || item.kind !== 'video' || !item.artifactId).map(({ title, src, kind }, index) => (
                   <div key={`${title}-${index}`}>
                     <PreviewViewer title={title} panByDefault={kind !== 'video'}>
                       {kind === 'video' ? <video className="conversation-media" src={src} controls playsInline preload="metadata" aria-label={title} />
@@ -306,11 +393,15 @@ export function ConversationWindow({
         </div>
       </div>
       </div>
-      <footer className="conversation-composer-slot" ref={composerSlot}>
+      <footer className="conversation-composer-slot" ref={composerSlot} inert={expanded}>
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        <ChatComposer request={request} active={composerActive && !showContent && !showSkills && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
-          allowPlan={!creation} placeholder={creation ? 'Describe a video or an edit…' : undefined}
+        <ChatComposer request={request} active={composerActive && !expanded && !showContent && !showSkills && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
+          allowPlan={!creation || desktop} creationDesktop={desktopViewer} placeholder={creation && !desktop ? 'Describe a video or an edit…' : undefined}
+          attachmentAddon={desktop && creationMode && activeSkill && <div className="creation-skill-chip">
+            <button type="button" onClick={() => openDesktop(undefined, activeSkill)}><HomeIcon name="book" /><span>{activeSkill.name}</span></button>
+            <button type="button" disabled={removingSkill} aria-label={`Remove ${activeSkill.name}`} onClick={() => void removeSkill()}><HomeIcon name="close" /></button>
+          </div>}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
@@ -319,9 +410,10 @@ export function ConversationWindow({
             const notes = videoNotes.filter(note => input.prompt.includes(videoNoteText(note)));
             await run.send(notes.length ? { ...input, videoNotes: notes } : input);
             setVideoNotes([]);
+            if (homeDraftSeed) onHomeDraftSent();
           }}
           onStop={stop} onNewChat={creation ? onNewCreation : goHome} onOpenHistory={onOpenHistory}
-          onOpenContent={() => setShowContent(true)} />
+          onOpenContent={desktopViewer && !turns.length ? undefined : () => setShowContent(true)} />
         <ReplyActionFeedback actions={replyActions} />
       </footer>
       {showSkills && <CreationSkills request={request} conversationId={id} onClose={() => setShowSkills(false)} />}
