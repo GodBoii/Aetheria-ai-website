@@ -63,7 +63,10 @@ const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => 
     const artifactId = source.trim();
     if ((name === 'image' || name === 'video') && mediaId.test(artifactId)) {
       if (name === 'video' && previewedVideos?.has(artifactId)) {
-        return onOpenVideo ? <button type="button" className="creation-video-reference" onClick={() => onOpenVideo(artifactId)}>
+        return onOpenVideo ? <button type="button" className="creation-video-reference" onClick={event => {
+          event.currentTarget.focus({ preventScroll: true });
+          onOpenVideo(artifactId);
+        }}>
           <HomeIcon name="play" /> View Generated Video
         </button> : null;
       }
