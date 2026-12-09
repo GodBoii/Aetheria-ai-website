@@ -5,12 +5,14 @@ import type { ApiRequest } from '../account-api';
 import { parseHistoryFiles } from '../history/history-data';
 import type { ConversationMedia } from './useConversation';
 import { PreviewViewer } from './PreviewViewer';
+import { HomeIcon } from '../home/HomeIcon';
 import { OutputImage, OutputPreview, previewLanguage } from './OutputPreview';
 
 const RenderOptions = createContext<{
   complete: boolean;
   media: readonly ConversationMedia[];
   previewedVideos?: ReadonlySet<string>;
+  onOpenVideo?: (id: string) => void;
   session?: { id: string; request: ApiRequest };
 }>({ complete: true, media: [] });
 
@@ -49,7 +51,7 @@ function GeneratedMedia({ artifactId, kind }: { artifactId: string; kind: 'image
 }
 
 const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => {
-  const { complete, media, previewedVideos } = useContext(RenderOptions);
+  const { complete, media, previewedVideos, onOpenVideo } = useContext(RenderOptions);
   const code = node?.children[0];
   if (code?.type === 'element' && code.tagName === 'code') {
     const classes = code.properties.className;
@@ -60,7 +62,11 @@ const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => 
     const kind = previewLanguage(name) ?? (name === 'xml' && svgMarkup ? 'svg' : undefined);
     const artifactId = source.trim();
     if ((name === 'image' || name === 'video') && mediaId.test(artifactId)) {
-      if (name === 'video' && previewedVideos?.has(artifactId)) return null;
+      if (name === 'video' && previewedVideos?.has(artifactId)) {
+        return onOpenVideo ? <button type="button" className="creation-video-reference" onClick={() => onOpenVideo(artifactId)}>
+          <HomeIcon name="play" /> View Generated Video
+        </button> : null;
+      }
       if (media.some(item => item.artifactId === artifactId && item.kind === name)) return null;
       return complete ? <GeneratedMedia artifactId={artifactId} kind={name} /> : null;
     }
@@ -84,15 +90,16 @@ const components: Components = {
   table: ({ children }) => <div className="message-table"><table>{children}</table></div>,
 };
 
-export function MessageMarkdown({ text, complete = true, media = [], session, previewedVideos }: {
+export function MessageMarkdown({ text, complete = true, media = [], session, previewedVideos, onOpenVideo }: {
   text: string;
   complete?: boolean;
   media?: readonly ConversationMedia[];
   session?: { id: string; request: ApiRequest };
   previewedVideos?: ReadonlySet<string>;
+  onOpenVideo?: (id: string) => void;
 }) {
   return <div className="conversation-markdown">
-    <RenderOptions.Provider value={{ complete, media, session, previewedVideos }}>
+    <RenderOptions.Provider value={{ complete, media, session, previewedVideos, onOpenVideo }}>
       <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</Markdown>
     </RenderOptions.Provider>
   </div>;
