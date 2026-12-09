@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { BorderBeam } from 'border-beam';
 import { HomeIcon } from '../home/HomeIcon';
 import { useMotionPaused } from '../useMotionPaused';
@@ -28,6 +28,7 @@ interface ChatComposerProps {
   surface?: 'home' | 'conversation';
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   template?: { name: string; remove: () => void };
+  attachmentAddon?: ReactNode;
   draft: string;
   onDraftChange: (draft: string) => void;
   onSend: (input: ComposerSubmission) => void | Promise<void>;
@@ -40,6 +41,7 @@ interface ChatComposerProps {
   onNewChat: () => void;
   initialPlan?: boolean;
   allowPlan?: boolean;
+  creationDesktop?: boolean;
   placeholder?: string;
   initialUltra?: boolean;
   initialMemory?: boolean;
@@ -48,9 +50,9 @@ interface ChatComposerProps {
 }
 
 export function ChatComposer({
-  request, active, surface = 'conversation', inputRef, template, draft, onDraftChange, onSend, onStop,
+  request, active, surface = 'conversation', inputRef, template, attachmentAddon, draft, onDraftChange, onSend, onStop,
   stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenContent, onNewChat,
-  initialPlan = false, allowPlan = true, placeholder, initialUltra = false, initialMemory = true, initialFiles, theme = 'dark',
+  initialPlan = false, allowPlan = true, creationDesktop, placeholder, initialUltra = false, initialMemory = true, initialFiles, theme = 'dark',
 }: ChatComposerProps) {
   const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   const incomingFiles = useRef(initialFiles);
@@ -64,6 +66,7 @@ export function ChatComposer({
     });
   }, [initialFiles]);
   const [planEnabled, setPlan] = useState(initialPlan);
+  useEffect(() => { if (creationDesktop) setPlan(false); }, [creationDesktop]);
   const plan = allowPlan && planEnabled;
   const [ultra, setUltra] = useState(initialUltra);
   const [memory, setMemory] = useState(initialMemory);
@@ -253,8 +256,9 @@ export function ChatComposer({
         setFiles(current => current.filter(item => item !== file));
         setError('');
       }}>
-        {(context.length > 0 || template) && (
+        {(context.length > 0 || template || attachmentAddon) && (
           <>
+            {attachmentAddon}
             {template && <button type="button" aria-label={`Remove ${template.name} template`} onClick={template.remove}>
               <HomeIcon name="presentation" /><span>{template.name}</span><HomeIcon name="close" />
             </button>}
@@ -319,8 +323,8 @@ export function ChatComposer({
           )}
         </div>
         <div className="home-toolbar-group">
-          <button type="button" className="home-mode-button home-ultra-button" aria-label="Ultra Think" aria-pressed={ultra} title="Use Ultra Think for this conversation" onClick={toggleUltra}><HomeIcon name="brain" /><span>ULTRA THINK</span></button>
-          {allowPlan && <button type="button" className="home-mode-button" aria-label="Plan Mode" aria-pressed={plan} title="Plan mode" onClick={() => setPlan(!plan)}><HomeIcon name="plan" /><span>Plan</span></button>}
+          <button type="button" className="home-mode-button home-ultra-button" aria-label="Ultra Think" aria-pressed={ultra} title="Use Ultra Think for this conversation" onClick={toggleUltra}><HomeIcon name={creationDesktop ? 'brain-circuit' : 'brain'} /><span>ULTRA THINK</span></button>
+          {allowPlan && <button type="button" className="home-mode-button" aria-label="Plan Mode" aria-pressed={plan} title="Plan mode" onClick={() => setPlan(!plan)}><HomeIcon name={creationDesktop ? 'roadmap' : 'plan'} /><span>Plan</span></button>}
           <button type="button" className="composer-normal-voice" aria-pressed={dictation?.phase === 'listening'}
             aria-label={dictation?.phase === 'listening' ? 'Stop normal voice dictation' : 'Normal voice dictation'}
             title={dictation?.phase === 'listening' ? 'Stop dictation' : 'Normal voice dictation'}
