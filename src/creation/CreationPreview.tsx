@@ -30,6 +30,12 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
   const [staged, setStaged] = useState(false);
 
   useEffect(() => {
+    if (video.file) {
+      const url = URL.createObjectURL(video.file);
+      setError('');
+      setSource(url);
+      return () => URL.revokeObjectURL(url);
+    }
     if (video.src && reload === 0) {
       setError('');
       setSource(video.src);
@@ -43,7 +49,7 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
         if (!controller.signal.aborted) setError('The video could not be opened.');
       });
     return () => controller.abort();
-  }, [conversationId, video.id, video.src, reload, request]);
+  }, [conversationId, video.file, video.id, video.src, reload, request]);
 
   useEffect(() => { if (!active) player.current?.pause(); }, [active]);
 
@@ -108,14 +114,14 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
           if (videoWidth && videoHeight && Number.isFinite(duration)) setDimensions({ ratio: videoWidth / videoHeight, duration });
         }}
         onTimeUpdate={event => setTime(event.currentTarget.currentTime)} />
-      {dimensions && <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none"
+      {dimensions && !video.readOnly && <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none"
         onPointerDown={startStroke} onPointerMove={extendStroke} onPointerUp={finishStroke}
         onPointerCancel={finishStroke} onLostPointerCapture={finishStroke}>
         {atStamp && [...strokes, inProgress].map((stroke, index) => <polyline key={index}
           points={stroke.map(([x, y]) => `${x * 1000},${y * 1000}`).join(' ')} />)}
       </svg>}
     </div></div> : <p className="creation-video-status" role="status">Opening video…</p>}
-    {dimensions && !error && <form className="creation-note" onSubmit={event => {
+    {dimensions && !error && !video.readOnly && <form className="creation-note" onSubmit={event => {
       event.preventDefault();
       if (!comment.trim() || !player.current || !canStage) return;
       onStage({ artifactId: video.id, seconds: Number((stamp ?? player.current.currentTime).toFixed(3)),
@@ -158,13 +164,12 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
   </div>;
 }
 
-export function CreationPreview({ videos, request, conversationId, active, running, loading = false, canStage, onStage, desktop, videoRequest }: {
+export function CreationPreview({ videos, request, conversationId, active, running, canStage, onStage, desktop, videoRequest }: {
   videos: readonly ReviewVideo[];
   request: ApiRequest;
   conversationId: string;
   active: boolean;
   running: boolean;
-  loading?: boolean;
   canStage: boolean;
   onStage: (note: VideoNote) => void;
   desktop?: Pick<ComponentProps<typeof DesktopCreationPanel>, 'heading' | 'expanded' | 'onExpand' | 'onClose'
@@ -201,8 +206,8 @@ export function CreationPreview({ videos, request, conversationId, active, runni
         <div className="creation-frame-corners" aria-hidden="true" />
         <div className="creation-empty" role="status">
           <span aria-hidden="true"><HomeIcon name="film" /></span>
-          <h3>{running ? 'Working on your request' : loading ? 'Loading videos…' : 'No video yet'}</h3>
-          {!loading && <p>{running ? 'Your video will appear here when it’s ready.' : 'Describe your video or attach reference footage.'}</p>}
+          <h3>{running ? 'Working on your request' : 'No video yet'}</h3>
+          <p>{running ? 'Your video will appear here when it’s ready.' : 'Describe your video or attach reference footage.'}</p>
         </div>
       </div>}
   </section>;
