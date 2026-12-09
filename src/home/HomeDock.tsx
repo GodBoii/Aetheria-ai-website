@@ -3,16 +3,14 @@ import { waveOrigin, type WaveOrigin } from '../workspace/useSurfaceWave';
 import { ComputerWorkspaceShortcut } from './ComputerWorkspaceShortcut';
 import { HomeIcon, type HomeIconName } from './HomeIcon';
 import { RunningChats } from './RunningChats';
-import { useCreationDesktop } from '../creation/useCreationDesktop';
 
 const shortcuts = [
   { label: 'Profile', icon: 'settings', panel: 'profile' },
   { label: 'Tasks', icon: 'tasks', panel: 'tasks' },
   { label: 'Coder Workspace', icon: 'code', panel: 'coder' },
-  { label: 'Creation Workspace', icon: 'film', panel: 'creation' },
 ] as const satisfies readonly { label: string; icon: HomeIconName; panel: string }[];
 
-type DockPanel = typeof shortcuts[number]['panel'];
+type DockPanel = typeof shortcuts[number]['panel'] | 'creation';
 
 const magnification = 0.42;
 const reach = 12;
@@ -166,11 +164,10 @@ export function HomeDock({ avatarUrl, onOpen, visible = true, creationActive = f
   const [invalidAvatar, setInvalidAvatar] = useState<string>();
   const [mobile, setMobile] = useState(() => matchMedia(mobileDockQuery).matches);
   const [expanded, setExpanded] = useState(false);
-  const desktopCreation = useCreationDesktop();
 
   useEffect(() => {
     if (rail.current && tooltip.current) return animateDock(rail.current, tooltip.current);
-  }, [desktopCreation]);
+  }, []);
 
   useEffect(() => {
     const media = matchMedia(mobileDockQuery);
@@ -225,9 +222,9 @@ export function HomeDock({ avatarUrl, onOpen, visible = true, creationActive = f
   }
 
   const creationShortcut = <button className="home-icon-button home-creation-shortcut" type="button"
-    aria-label="Creation Workspace" data-label="Creation Workspace" aria-pressed={desktopCreation ? creationActive : undefined}
+    aria-label="Creation Workspace" data-label="Creation Workspace" aria-pressed={creationActive}
     onClick={event => openPanel('creation', event)}>
-    <HomeIcon name={desktopCreation ? 'creation' : 'film'} />
+    <HomeIcon name="creation" />
   </button>;
 
   return (
@@ -239,7 +236,7 @@ export function HomeDock({ avatarUrl, onOpen, visible = true, creationActive = f
       </button>
       <nav className="home-dock" id={railId} ref={rail} aria-label="Workspace shortcuts"
         data-expanded={expanded} inert={inactive || (mobile && !expanded)}>
-        {shortcuts.filter(shortcut => shortcut.panel !== 'creation').map(({ label, panel, icon }) => (
+        {shortcuts.map(({ label, panel, icon }) => (
           <button key={icon} className="home-icon-button" type="button"
             aria-label={label} data-label={label} onClick={event => openPanel(panel, event)}>
             {panel === 'profile' && avatarUrl && avatarUrl !== invalidAvatar
@@ -247,9 +244,8 @@ export function HomeDock({ avatarUrl, onOpen, visible = true, creationActive = f
               : <HomeIcon name={icon} />}
           </button>
         ))}
-        {!desktopCreation && creationShortcut}
         <ComputerWorkspaceShortcut />
-        {desktopCreation && creationShortcut}
+        {creationShortcut}
         <RunningChats enabled={visible && (!mobile || expanded)} onSelect={() => {
           if (mobile) setExpanded(false);
         }} />
