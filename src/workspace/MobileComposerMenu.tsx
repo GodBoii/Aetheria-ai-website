@@ -8,7 +8,7 @@ interface MobileComposerMenuProps {
   ultra: boolean;
   newChatDisabled: boolean;
   onToggleMemory: () => void;
-  onTogglePlan: () => void;
+  onTogglePlan?: () => void;
   onToggleUltra: () => boolean;
   onAttach: () => void;
   onOpenHistory: () => void;
@@ -74,9 +74,9 @@ export function MobileComposerMenu({
           <button type="button" aria-pressed={ultra} onClick={() => { if (!onToggleUltra()) close(); }}>
             <HomeIcon name="chip" /> Ultra Think {ultra && <HomeIcon name="check" />}
           </button>
-          <button type="button" aria-pressed={plan} onClick={onTogglePlan}>
+          {onTogglePlan && <button type="button" aria-pressed={plan} onClick={onTogglePlan}>
             <HomeIcon name="plan" /> Plan Mode {plan && <HomeIcon name="check" />}
-          </button>
+          </button>}
           {onOpenContent && <button type="button" aria-label="View session content" onClick={() => { close(); onOpenContent(); }}>
             <HomeIcon name="archive" /> Session content
           </button>}
