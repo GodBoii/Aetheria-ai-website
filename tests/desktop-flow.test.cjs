@@ -545,7 +545,17 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     });
     const compact = await sheet.boundingBox();
     assert.ok(compact.height < 450 && compact.y + compact.height === 568);
+    assert.equal(await sheet.evaluate(dialog => getComputedStyle(dialog).borderRadius), '0px');
+    const addSkill = sheet.getByRole('button', { name: 'Add skill', exact: true });
+    const titleBounds = await sheet.getByRole('heading', { name: 'Skills', exact: true }).boundingBox();
+    const addBounds = await addSkill.boundingBox();
+    assert.ok(addBounds.x >= titleBounds.x + titleBounds.width && addBounds.x - titleBounds.x - titleBounds.width <= 10);
     await capture(page, 'creation-mobile-skills');
+    await addSkill.tap();
+    await sheet.getByRole('heading', { name: 'New skill' }).waitFor();
+    await sheet.getByLabel('Name', { exact: true }).waitFor();
+    await sheet.getByRole('button', { name: 'Back to skills' }).tap();
+    assert.equal(await addSkill.evaluate(button => button === document.activeElement), true);
     await sheet.getByRole('button', { name: 'Editing', exact: true }).tap();
     await sheet.getByText('Review cuts and pacing.', { exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector('dialog[data-view="skills"]')?.getBoundingClientRect().top < 2);
