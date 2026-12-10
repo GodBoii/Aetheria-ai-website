@@ -17,8 +17,9 @@ export function CreationSkills({ request, conversationId, headingId, onClose }: 
 }) {
   const lifetime = useRef<AbortController>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const addSkill = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const lastSkill = useRef<string>(undefined);
+  const lastSkill = useRef<string | null>(undefined);
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -42,6 +43,7 @@ export function CreationSkills({ request, conversationId, headingId, onClose }: 
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     if (view.kind !== 'list') heading.current?.focus({ preventScroll: true });
+    else if (lastSkill.current === null) addSkill.current?.focus({ preventScroll: true });
     else if (lastSkill.current !== undefined) {
       [...body.current?.querySelectorAll<HTMLButtonElement>('[data-skill-id]') ?? []]
         .find(button => button.dataset.skillId === lastSkill.current)?.focus({ preventScroll: true });
@@ -71,6 +73,12 @@ export function CreationSkills({ request, conversationId, headingId, onClose }: 
       {view.kind !== 'list' && <button type="button" className="creation-viewer-dismiss" aria-label="Back to skills" disabled={saving}
         onClick={() => { setError(''); setView({ kind: 'list' }); }}><HomeIcon name="left" /></button>}
       <h2 id={headingId} ref={heading} tabIndex={-1}>{view.kind === 'detail' ? view.skill.name : view.kind === 'new' ? 'New skill' : 'Skills'}</h2>
+      {view.kind === 'list' && <button ref={addSkill} type="button" className="creation-viewer-dismiss creation-add-skill"
+        aria-label="Add skill" title="Add skill" disabled={!catalog} onClick={() => {
+          lastSkill.current = null;
+          setError('');
+          setView({ kind: 'new' });
+        }}><HomeIcon name="plus" /></button>}
       <button type="button" className="creation-viewer-dismiss" aria-label="Close skills" onClick={onClose}><HomeIcon name="close" /></button>
     </header>
     <div ref={body} className="mobile-creation-panel creation-skills">
@@ -87,7 +95,6 @@ export function CreationSkills({ request, conversationId, headingId, onClose }: 
           }}><span>{skill.name}</span>{catalog.selected === skill.id && <small>In use</small>}<HomeIcon name="right" /></button></li>)}
         </ul>
         {!items.length && <p role="status">No matching skills.</p>}
-        <button type="button" className="creation-new-skill" onClick={() => setView({ kind: 'new' })}><HomeIcon name="plus" /> New skill</button>
       </>}
       {view.kind === 'detail' && <MessageMarkdown text={view.skill.instructions} />}
       {view.kind === 'new' && <form id={headingId + '-form'} onSubmit={event => {
