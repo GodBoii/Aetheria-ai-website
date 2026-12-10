@@ -179,9 +179,10 @@
 }
 .creation-skill-list svg { grid-column: 3; width: 15px; height: 15px; color: var(--home-muted); }
 .creation-skill-list small { color: var(--creation-accent); }
-.creation-new-skill { display: inline-flex; align-items: center; gap: 8px; }
-.creation-new-skill svg { width: 15px; height: 15px; }
 .creation-skills-header h2 { flex: 1; overflow-wrap: anywhere; outline: none; }
+.creation-skills-header:has(.creation-add-skill) h2 { flex: none; }
+.mobile-creation-viewer .creation-skills-header .creation-add-skill { margin-inline-end: auto; }
+.mobile-creation-viewer .creation-add-skill:disabled { opacity: .45; cursor: default; }
 .creation-skill-footer { padding: 10px 12px max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--home-line); background: var(--creation-frame); }
 .mobile-creation-viewer .creation-skill-footer button { width: 100%; min-height: 44px; background: var(--creation-accent); color: var(--creation-accent-ink); font-weight: 600; }
 .mobile-creation-viewer .creation-skill-footer button:disabled { background: var(--home-secondary); color: var(--home-muted); cursor: default; }
@@ -219,10 +220,10 @@
   width: 100%;
   height: min(360px, var(--sheet-height) - 36px);
   margin: 0;
-  border-radius: 20px 20px 0 0;
+  border-radius: 0;
   transform: translateY(24px);
   transition: transform var(--modal-open-dur) var(--modal-ease),
-    opacity var(--modal-open-dur) var(--modal-ease), height 300ms var(--modal-ease), border-radius 300ms var(--modal-ease);
+    opacity var(--modal-open-dur) var(--modal-ease), height 300ms var(--modal-ease);
 }
 .mobile-creation-viewer.t-modal[data-view='skills'].is-open { transform: translateY(0); }
 .mobile-creation-viewer.t-modal[data-view='skills'].is-closing {
@@ -231,7 +232,6 @@
 }
 .mobile-creation-viewer[data-view='skills']:has([data-skill-detail]) {
   height: var(--sheet-height);
-  border-radius: 0;
 }
 .mobile-creation-viewer[data-view='skills'] [data-skill-detail] { padding-block-start: max(7px, env(safe-area-inset-top)); }
 .mobile-creation-viewer[data-view='skills']:not(:has([data-skill-detail])) .mobile-creation-panel { padding-block-end: max(12px, env(safe-area-inset-bottom)); }
