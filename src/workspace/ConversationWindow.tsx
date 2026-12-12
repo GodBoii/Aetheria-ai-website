@@ -21,7 +21,7 @@ import { useSurfaceWave, waveOrigin, type WaveOrigin } from './useSurfaceWave';
 import { CreationPreview } from '../creation/CreationPreview';
 import { MobileCreationViewer } from '../creation/MobileCreationViewer';
 import { CreationWorkMenu, type CreationWorkView } from '../creation/CreationWorkMenu';
-import { useMobileCreationVideos } from '../creation/useMobileCreationVideos';
+import { useCreationVideos } from '../creation/useMobileCreationVideos';
 import { fileKey, isVideo } from './attachment-files';
 import { readCreationSkills, savedVideoIds, videoNoteText, type ReviewVideo, type VideoNote } from '../creation/creation-data';
 import type { VideoSkill } from '../creation/DesktopCreationPanel';
@@ -261,17 +261,17 @@ export function ConversationWindow({
       }
     }
   }
+  const savedVideos = useCreationVideos(request, id, visible && creation && (restore || run.turns.length > 0), run.contentRevision);
+  for (const saved of savedVideos.videos) {
+    const live = videos.get(saved.id);
+    videos.set(saved.id, { ...saved, src: saved.src ?? live?.src });
+  }
   const previewedVideos = usePreview ? new Set(videos.keys()) : undefined;
-  const savedVideos = useMobileCreationVideos(request, id, visible && mobileCreation && (restore || run.turns.length > 0), run.state !== 'ready');
-  const mobileVideos = new Map(savedVideos.videos.map(video => [video.id, video]));
+  const mobileVideos = new Map(videos);
   if (mobileCreation) {
     const savedAttachments = new Set(savedVideos.videos.filter(video => video.readOnly).map(video => video.title));
     for (const turn of turns) for (const file of turn.files) {
       if (isVideo(file) && !savedAttachments.has(file.name)) mobileVideos.set(fileKey(file), { id: fileKey(file), title: file.name, file, readOnly: true });
-    }
-    for (const video of videos.values()) {
-      const stored = mobileVideos.get(video.id);
-      mobileVideos.set(video.id, stored ? { ...stored, readOnly: false, src: stored.src ?? video.src } : video);
     }
     for (const file of draftFiles) {
       if (isVideo(file)) mobileVideos.set(fileKey(file), { id: fileKey(file), title: file.name, file, readOnly: true });
@@ -288,7 +288,6 @@ export function ConversationWindow({
     setWorkspaceWave(undefined);
     setViewerExpanded(false);
     setSkillRequest(undefined);
-    setVideoRequest(undefined);
     if (keepConversation) {
       setViewerHidden(true);
       if (disableMode) setDesktopMode(false);
@@ -311,7 +310,6 @@ export function ConversationWindow({
 
   function closeMobileWorkspace(origin?: WaveOrigin) {
     setMobileView(undefined);
-    setVideoRequest(undefined);
     onCloseCreation(origin);
   }
 
@@ -359,6 +357,7 @@ export function ConversationWindow({
       <div className="conversation-body">
       {desktopViewer && <CreationPreview request={request} conversationId={id} videos={[...videos.values()]} active={visible}
         running={run.state !== 'ready'} canStage={run.state === 'ready'} onStage={stageNote} videoRequest={videoRequest}
+        onSelect={id => setVideoRequest({ id })}
         desktop={{ heading, expanded, onExpand: setViewerExpanded, onClose: closeDesktop,
           onSkillChanged: setActiveSkill, skillRequest, selectedSkillId: activeSkill?.id }} />}
       <div className="conversation-scroll" ref={scroll} inert={expanded} onScroll={event => {
@@ -376,7 +375,8 @@ export function ConversationWindow({
               </div>}
               <div className="conversation-response">
                 <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === activeTurnId}
-                  status={turn.id === activeTurnId && run.state === 'stopping' ? 'Stopping response…' : undefined} />
+                  status={turn.id !== activeTurnId ? undefined : run.state === 'stopping' ? 'Stopping response…'
+                    : run.confirming ? 'Confirming delivery…' : undefined} />
                 {turn.id === activeTurnId && run.truncated && <p role="status">Showing the latest part of the running response.</p>}
                 {turn.answer && <MessageMarkdown text={turn.answer} complete={turn.id !== activeTurnId}
                   media={turn.media} session={{ id, request }} previewedVideos={previewedVideos} onOpenVideo={usePreview ? openVideo : undefined} />}
@@ -432,7 +432,6 @@ export function ConversationWindow({
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}</p>}
         {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
         {mobileCreation && <CreationWorkMenu hasVideo={mobileVideos.size > 0} onSelect={view => {
-          setVideoRequest(undefined);
           setMobileView(view);
         }} onOpen={() => { if (savedVideos.unavailable) savedVideos.retry(); }} />}
         <ChatComposer request={request} active={composerActive && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
@@ -457,7 +456,7 @@ export function ConversationWindow({
         <ReplyActionFeedback actions={replyActions} />
       </footer>
       {mobileViewer && <MobileCreationViewer request={request} conversationId={id} view={mobileViewer} videos={[...mobileVideos.values()]}
-        videoRequest={videoRequest} running={run.state !== 'ready'}
+        videoRequest={videoRequest} running={run.state !== 'ready'} onSelect={id => setVideoRequest({ id })}
         onStage={stageNote} onClose={() => setMobileView(undefined)} />}
       {showContent && <Attachments request={request} id={run.conversationId} theme={theme} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
