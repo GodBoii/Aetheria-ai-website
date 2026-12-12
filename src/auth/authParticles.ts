@@ -1,10 +1,11 @@
+import { readPerformancePreference, subscribeToPerformancePreference } from '../performance-preference';
+
 const STAR_PATH =
   'M0 -.98 C-.04 -.24 -.24 -.04 -.98 0 C-.24 .04 -.04 .24 0 .98 C.04 .24 .24 .04 .98 0 C.24 -.04 .04 -.24 0 -.98Z';
 const PALETTE = ['99,123,255', '144,114,255', '185,133,255', '216,173,255', '247,232,255', '162,208,255'];
 const SPACE_PALETTE = ['87,124,211', '121,154,231', '146,172,246', '190,207,252', '247,249,255', '203,221,255'];
 const SPACE_MARK_PALETTE = ['62,103,255', '96,128,255', '145,105,255', '192,133,255', '222,207,255', '111,157,255'];
 const TAU = 2 * Math.PI;
-const FRAME_INTERVAL = 1000 / 30;
 const clampUnit = (value: number) => Math.min(1, Math.max(0, value));
 
 function sampleScene(mask: CanvasRenderingContext2D, { space, compactScene }: { space: boolean; compactScene: boolean }) {
@@ -105,6 +106,7 @@ export function startAuthParticles({
   const compactMarkSize = compactScene ? 0.73 : 0.58;
   const listeners = new AbortController();
   const listenerOptions = { signal: listeners.signal };
+  let highPerformance = readPerformancePreference() === 'high';
   let paused = false;
   let contextLost = false;
   let frame = 0;
@@ -178,7 +180,8 @@ export function startAuthParticles({
     }
 
     const small = compact.matches || (space && mark.width <= 80);
-    const density = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 1.75);
+    const maxDensity = highPerformance ? (small ? 1.75 : 2) : (small ? 1.5 : 1.75);
+    const density = Math.min(window.devicePixelRatio || 1, maxDensity);
     const pixelWidth = Math.max(1, Math.round(width * density));
     const pixelHeight = Math.max(1, Math.round(height * density));
     if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -200,7 +203,8 @@ export function startAuthParticles({
   }
 
   function animate(now: number) {
-    if (lastPaint === null || now - lastPaint >= FRAME_INTERVAL - 1) {
+    const interval = 1000 / (highPerformance ? 60 : 30);
+    if (lastPaint === null || now - lastPaint >= interval - 1) {
       if (lastPaint !== null) time += Math.min(now - lastPaint, 80) / 1000;
       lastPaint = now;
       draw();
@@ -242,12 +246,19 @@ export function startAuthParticles({
   const observer = new ResizeObserver(resize);
   observer.observe(layout);
   observer.observe(artwork);
+  const unsubscribe = subscribeToPerformancePreference(() => {
+    const enabled = readPerformancePreference() === 'high';
+    if (enabled === highPerformance) return;
+    highPerformance = enabled;
+    resize();
+  });
   resize();
 
   return () => {
     cancelAnimationFrame(frame);
     observer.disconnect();
     listeners.abort();
+    unsubscribe();
     delete layout.dataset.particles;
     if (toggle) {
       toggle.hidden = true;
