@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useThreadScroll } from './useThreadScroll';
+import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiRequest } from '../account-api';
 import { parseHistoryFiles, type HistoryFile } from '../history/history-data';
 import { HomeIcon } from '../home/HomeIcon';
@@ -136,9 +137,8 @@ export function ConversationWindow({
   const [videoNotes, setVideoNotes] = useState<VideoNote[]>([]);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
   const workspace = useRef<HTMLElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
+  const { scroll, thread } = useThreadScroll(visible, true);
   const heading = useRef<HTMLHeadingElement>(null);
-  const follow = useRef(true);
   const composerSlot = useRef<HTMLElement>(null);
   const firstMessage = useRef<HTMLDivElement>(null);
   const handled = useRef<string>(undefined);
@@ -230,10 +230,6 @@ export function ConversationWindow({
     }
     void run.stop();
   }
-
-  useLayoutEffect(() => {
-    if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [run.turns, run.plan, run.questions, visible]);
 
   useLayoutEffect(() => {
     if (visible && (resume || creation)) heading.current?.focus({ preventScroll: true });
@@ -360,11 +356,9 @@ export function ConversationWindow({
         onSelect={id => setVideoRequest({ id })}
         desktop={{ heading, expanded, onExpand: setViewerExpanded, onClose: closeDesktop,
           onSkillChanged: setActiveSkill, skillRequest, selectedSkillId: activeSkill?.id }} />}
-      <div className="conversation-scroll" ref={scroll} inert={expanded} onScroll={event => {
-        const area = event.currentTarget;
-        follow.current = area.scrollHeight - area.offsetHeight - area.scrollTop < 95;
-      }}>
-        <div className="conversation-thread" aria-label="Messages">
+      <div className="conversation-scroll" ref={scroll} inert={expanded}>
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+        <div ref={thread} className="conversation-thread" aria-label="Messages">
           {run.readStatus === 'loading' && <p role="status">Loading conversation…</p>}
           {run.readStatus === 'error' && <button type="button" onClick={run.retryRead}>Retry loading conversation</button>}
           {turns.map(turn => (
@@ -426,6 +420,7 @@ export function ConversationWindow({
           </form>}
           {lastTurn?.error && run.state === 'ready' && run.canRetry && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry message</button>}
         </div>
+        </Activity>
       </div>
       </div>
       <footer className="conversation-composer-slot" ref={composerSlot} inert={expanded}>
