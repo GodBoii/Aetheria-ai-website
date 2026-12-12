@@ -9,7 +9,7 @@ import type { DeploymentProject } from '../account/services/AccountServices';
 import { parsePresentation, type Presentation } from './PresentationCard';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
 import { createActivityStream, readActivity, type ActivityEntry } from './conversation-activity';
-import { readRunningChatView, type RunningChat } from './running-chat-data';
+import { readRunningChatView, turnOutcome, type RunningChat } from './running-chat-data';
 import type { VideoNote } from '../creation/creation-data';
 
 export interface SelectedChat { id: string; title: string }
@@ -32,6 +32,7 @@ export interface Turn {
   media: ConversationMedia[];
   presentations: Presentation[];
   error?: string;
+  retryable?: boolean;
 }
 export type ConversationMedia = {
   src: string;
@@ -44,6 +45,9 @@ type Run = {
   id: string;
   requestId?: string;
   sent: boolean;
+  confirming?: boolean;
+  uncertain?: boolean;
+  payload?: Record<string, unknown>;
   controller: AbortController;
   request: TurnRequest;
   config: Record<string, boolean>;
@@ -59,6 +63,7 @@ export type AgentQuestions = { requestId: string; questions: Question[]; message
 const defaults = Object.fromEntries(workspaceTools.flatMap(([, , keys]) => keys.map(key => [key, true])));
 const hasText = (value: unknown): value is string => typeof value === 'string' && Boolean(value);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request could not complete.';
+const refreshChats = () => window.dispatchEvent(new Event('active-runs-changed'));
 
 function parseQuestions(value: Record<string, unknown>): AgentQuestions | null {
   if (!hasText(value.requestId) || !hasText(value.id) || !Array.isArray(value.questions)) return null;
@@ -124,7 +129,10 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const active = useRef<Run>(null);
   const remote = useRef<{ id: string; answered?: string }>(null);
   const resumedMessageId = useRef<string>(undefined);
-  const lastRequest = useRef<TurnRequest>(null);
+  const lastRun = useRef<Run>(null);
+  const [contentRevision, setContentRevision] = useState(0);
+  const reconcile = useRef<() => void>(undefined);
+  const [confirmingId, setConfirmingId] = useState<string>();
   const stopTimer = useRef<number>(0);
   const pendingAnswers = useRef<{ id: string; dispose: (error: Error) => void }>(null);
   const answerSubmission = useRef<{ requestId: string; submissionId: string }>(null);
@@ -134,6 +142,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   useEffect(() => {
     visibleRef.current = visible;
     if (visible) refreshRemote.current?.();
+    if (visible) reconcile.current?.();
   }, [visible]);
 
   function updateTurn(id: string, update: (turn: Turn) => Turn) {
@@ -145,10 +154,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
   function finishRun(id: string) {
     if (active.current?.id !== id) return;
     active.current = null;
+    setConfirmingId(undefined);
+    setNotice('');
     window.clearTimeout(stopTimer.current);
     setQuestions(null);
     setActiveTurnId(undefined);
     setState('ready');
+    refreshChats();
+    setContentRevision(value => value + 1);
   }
 
   const restoringRunningChat = restore && Boolean(resume);
@@ -174,6 +187,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
       setTurns(transcript.turns.map(turn => ({
         ...blankTurn(turn.id, turn.question),
         answer: turn.answer,
+        error: turn.error,
+        retryable: turn.retryable,
         activity: turn.activity,
       })));
       setReadStatus('ready');
@@ -202,14 +217,18 @@ export function useConversation({ request, conversationId, restore, resume, cont
     setNotice('');
     let timer: number | undefined;
     let pending = false;
+    let sequence = -1;
 
     function finish() {
+      if (remote.current !== selection) return;
       remote.current = null;
       setActiveTurnId(undefined);
       setState('ready');
       setQuestions(null);
       setTruncated(false);
       window.clearTimeout(stopTimer.current);
+      refreshChats();
+      setContentRevision(value => value + 1);
     }
 
     async function refresh() {
@@ -220,16 +239,16 @@ export function useConversation({ request, conversationId, restore, resume, cont
         const view = readRunningChatView(await request(path, { signal }), chat);
         if (signal.aborted || remote.current !== selection) return;
         setNotice('');
-        const error = view.status === 'failed' ? 'The agent could not finish this response.'
-          : view.status === 'cancelled' ? 'Response stopped.'
-          : view.status === 'expired' ? 'The request for input expired.' : undefined;
+        if (view.status === 'running' && view.sequence !== undefined && view.sequence < sequence) return;
+        sequence = view.sequence ?? sequence;
         setTurns(current => {
           // The saved history uses the server run ID. The live UI uses the message ID.
           const saved = current.find(turn => turn.id === view.runId);
           const previous = current.find(turn => turn.id === selection.id) ?? saved ?? blankTurn(selection.id);
           const updated = {
             ...previous, id: selection.id, prompt: view.prompt ?? previous.prompt,
-            answer: view.answer ?? previous.answer, activity: view.activity ?? previous.activity, error,
+            answer: view.answer ?? previous.answer, activity: view.activity ?? previous.activity,
+            error: view.error, retryable: view.retryable,
           };
           const prior = current.filter(turn => turn.id !== selection.id && turn.id !== view.runId);
           return [...prior, updated];
@@ -282,6 +301,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       setConnection('connected');
       const auth = socket.auth;
       socket.emit('join_conversation', { conversationId, accessToken: typeof auth === 'object' ? auth.token : undefined });
+      refreshChats();
     }
     function disconnect() {
       if (active.current?.sent) interruptedRun = active.current;
@@ -289,7 +309,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
     }
     function reply(value: unknown) {
       const run = active.current;
-      if (!run || !isRecord(value) || value.id !== run.id) return;
+      if (!run || !isRecord(value) || value.id !== run.id || (value.conversationId && value.conversationId !== conversationId)) return;
       const { id } = run;
       const activity = run.activity.append({ ...value, channel: 'response' });
       if (!activity) return;
@@ -311,13 +331,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
     }
     function activity(channel: 'agent_step' | 'reasoning_step' | 'computer_tool_result_preview', value: unknown) {
       const run = active.current;
-      if (!run || !isRecord(value) || value.id !== run.id) return;
+      if (!run || !isRecord(value) || value.id !== run.id || (value.conversationId && value.conversationId !== conversationId)) return;
       const entries = run.activity.append({ ...value, channel });
       if (entries) updateTurn(run.id, turn => ({ ...turn, activity: entries }));
     }
     function planReply(value: unknown) {
       const run = active.current;
-      if (!run?.requestId || !isRecord(value) || (value.requestId !== run.requestId && value.messageId !== run.id)) return;
+      if (!run?.requestId || !isRecord(value) || (value.conversationId && value.conversationId !== conversationId)
+        || (value.requestId !== run.requestId && value.messageId !== run.id)) return;
       if ((value.requestId != null && value.requestId !== run.requestId) || (value.messageId != null && value.messageId !== run.id)) return;
       if (value.success === false) {
         updateTurn(run.id, turn => ({ ...turn, error: hasText(value.error) ? value.error : 'Could not create the plan.' }));
@@ -338,9 +359,9 @@ export function useConversation({ request, conversationId, restore, resume, cont
     function status(value: unknown) {
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
       if (value.status === 'completed' || value.status === 'cancelled') fetchReplay(value);
-      if (value.status === 'cancelled' || value.status === 'failed') {
+      if (value.status === 'cancelled' || value.status === 'failed' || value.status === 'expired') {
         if (active.current?.id === value.messageId) {
-          updateTurn(value.messageId, turn => ({ ...turn, error: value.status === 'cancelled' ? 'Response stopped.' : 'Please try again in a moment.' }));
+          updateTurn(value.messageId, turn => ({ ...turn, ...turnOutcome(value.status, value.failure) }));
           finishRun(value.messageId);
         }
       }
@@ -350,29 +371,76 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
       const id = value.messageId;
       const run = active.current?.id === id ? active.current : interruptedRun?.id === id ? interruptedRun : undefined;
-      if (!run && id === resumedMessageId.current) return;
+      if (!run && (active.current || remote.current || id === resumedMessageId.current || restore || lastRun.current?.id !== id)) return;
       if (catchupActiveOnly && !run) return;
       const answer = typeof value.content === 'string' ? value.content : undefined;
       const activity = readActivity(value.events);
-      if (answer === undefined && !activity.length) return;
+      if (answer === undefined && !activity.length && value.status !== 'completed' && value.status !== 'cancelled') return;
       if (hasText(value.title)) setTitle(value.title);
       const stopped = value.status === 'cancelled';
       updateTurn(id, turn => ({ ...turn,
         answer: run?.requestId ? turn.answer : answer ?? turn.answer,
         activity: activity.length ? activity : turn.activity,
-        error: stopped ? 'Response stopped.' : turn.error,
+        ...turnOutcome(value.status, value.failure),
       }));
-      if (run?.requestId && run === active.current && !stopped) {
+      if (run?.requestId && run === active.current && !stopped && value.status === 'completed') {
         if (answer?.trim()) setPlan({ run, text: answer });
         else updateTurn(id, turn => ({ ...turn, error: 'The agent returned an empty plan.' }));
       }
       if (interruptedRun?.id === id) interruptedRun = undefined;
       finishRun(id);
     }
+    async function reconcileLocal() {
+      const run = active.current;
+      if (!run?.sent || run.confirming || fetchingResults.has(run.id) || wire.current !== transport) return;
+      const { id } = run;
+      fetchingResults.add(id);
+      try {
+        const path = `/api/conversations/${encodeURIComponent(conversationId)}/view?messageId=${encodeURIComponent(id)}`;
+        const view = readRunningChatView(await request(path, { signal: replayController.signal, timeoutMs: 6000 }),
+          { conversationId, messageId: id });
+        if (active.current !== run || wire.current !== transport) return;
+        run.uncertain = false;
+        setNotice('');
+        if (view.status === 'running' || view.status === 'waiting_for_input') {
+          if (view.status === 'waiting_for_input') {
+            const question = view.requests.map(parseQuestions).find(item => item?.messageId === id);
+            if (question) setQuestions(question);
+          } else setQuestions(null);
+          return;
+        }
+        updateTurn(id, turn => ({ ...turn, answer: run.requestId ? turn.answer : view.answer || turn.answer,
+          activity: view.activity?.length ? view.activity : turn.activity, error: view.error, retryable: view.retryable }));
+        if (run.requestId && view.status === 'completed' && view.answer) setPlan({ run, text: view.answer });
+        finishRun(id);
+      } catch (error) {
+        if (active.current !== run || wire.current !== transport) return;
+        const status = isRecord(error) ? error.status : undefined;
+        if (status === 409 || status === 401 || status === 403 || status === 404 || run.uncertain) {
+          const uncertain = run.uncertain && status !== 409 && status !== 401 && status !== 403;
+          run.uncertain = uncertain;
+          const message = uncertain ? 'Delivery unconfirmed. Retry to check the same message.'
+            : status === 409 ? 'A newer response started. Reopen this chat from Running chats.'
+            : 'This response is unavailable. Check conversation history.';
+          updateTurn(id, turn => ({ ...turn, error: message, retryable: Boolean(uncertain) }));
+          finishRun(id);
+        } else setNotice('Could not refresh the response. Retrying…');
+      } finally {
+        fetchingResults.delete(id);
+      }
+    }
+    function checkLocal() { void reconcileLocal(); }
+    reconcile.current = checkLocal;
+    document.addEventListener('visibilitychange', checkLocal);
+    window.addEventListener('online', checkLocal);
     function fetchReplay(value: unknown) {
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
       const id = value.messageId;
-      if (interruptedRun?.id !== id || fetchingResults.has(id)) return;
+      if (fetchingResults.has(id) || (active.current?.id !== id && interruptedRun?.id !== id)) return;
+      if (interruptedRun?.id !== id) {
+        checkLocal();
+        return;
+      }
       fetchingResults.add(id);
       void request(`/api/conversations/${encodeURIComponent(conversationId)}/result`, { signal: replayController.signal })
         .then(result => {
@@ -393,7 +461,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (isRecord(value) && value.conversationId === conversationId && hasText(value.title)) setTitle(value.title);
     });
     socket.on('sandbox-artifacts-created', (value: unknown) => {
-      if (!isRecord(value) || !hasText(value.id) || !Array.isArray(value.artifacts)) return;
+      if (!isRecord(value) || !hasText(value.id) || !Array.isArray(value.artifacts)
+        || (value.conversationId && value.conversationId !== conversationId)) return;
       const id = value.id;
       const artifacts = value.artifacts.flatMap(item => isRecord(item) && hasText(item.artifact_id) && hasText(item.file_path)
         ? [{ id: item.artifact_id, name: item.file_path.split('/').pop() || item.file_path }] : []);
@@ -408,13 +477,18 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (!isRecord(value) || value.conversationId !== conversationId) return;
       const { id, artifactId, mediaType } = value;
       const src = secureUrl(value.mediaUrl);
-      if (!hasText(id) || active.current?.id !== id || !hasText(artifactId) || !src || (mediaType !== 'image' && mediaType !== 'video')) return;
+      if (!hasText(id) || !hasText(artifactId) || !src || (mediaType !== 'image' && mediaType !== 'video')) return;
+      if (mediaType === 'video') setContentRevision(current => current + 1);
       const title = mediaType === 'image' ? 'Generated Image' : 'Generated Video';
-      updateTurn(id, turn => turn.media.length >= 8 || turn.media.some(item => item.artifactId === artifactId)
-        ? turn : { ...turn, media: [...turn.media, { src, title, kind: mediaType, artifactId }] });
+      setTurns(current => current.map(turn => {
+        if (turn.id !== id) return turn;
+        const existing = turn.media.find(item => item.artifactId === artifactId);
+        if (existing || turn.media.length >= 8) return turn;
+        return { ...turn, media: [...turn.media, { src, title, kind: mediaType, artifactId }] };
+      }));
     });
     socket.on('image_generated', (value: unknown) => {
-      if (!isRecord(value)) return;
+      if (!isRecord(value) || (value.conversationId && value.conversationId !== conversationId)) return;
       const id = value.id ?? value.messageId;
       const src = inlineImage(value.image_base64 ?? value.base64, value.mime_type);
       if (!hasText(id) || !src || active.current?.id !== id) return;
@@ -422,7 +496,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         ? turn : { ...turn, media: [...turn.media, { src, title: 'Generated Image' }] });
     });
     socket.on('presentation_generated', (value: unknown) => {
-      if (!isRecord(value)) return;
+      if (!isRecord(value) || (value.conversationId && value.conversationId !== conversationId)) return;
       const id = value.id ?? value.messageId;
       const presentation = parsePresentation(value.metadata);
       if (!hasText(id) || !presentation || active.current?.id !== id) return;
@@ -431,7 +505,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
       }));
     });
     socket.on('browser_screenshot', (value: unknown) => {
-      if (!isRecord(value) || !active.current) return;
+      if (!isRecord(value) || !active.current || (value.conversationId && value.conversationId !== conversationId)
+        || (value.messageId && value.messageId !== active.current.id)) return;
       const id = active.current.id;
       if ((value.session_id && value.session_id !== conversationId) || (value.message_id && value.message_id !== id)) return;
       const src = secureUrl(value.screenshot_url) ?? inlineImage(value.screenshot ?? value.image_base64 ?? value.imageData, value.mime_type);
@@ -443,10 +518,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
     });
     socket.on('error', (value: unknown) => {
       const run = active.current;
-      if (!run || !isRecord(value) || (hasText(value.id) && value.id !== run.id)) return;
-      const message = hasText(value.message) ? value.message : 'The agent could not finish this request.';
-      updateTurn(run.id, turn => ({ ...turn, error: message }));
-      finishRun(run.id);
+      if (!run || !isRecord(value) || (value.conversationId && value.conversationId !== conversationId)
+          || (value.id && value.id !== run.id) || (value.messageId && value.messageId !== run.id)) return;
+      if (value.conversationId === conversationId && (value.messageId === run.id || value.id === run.id)) {
+        updateTurn(run.id, turn => ({ ...turn, ...turnOutcome('failed', value.failure) }));
+        finishRun(run.id);
+        return;
+      }
+      checkLocal();
     });
     socket.on('user_question', (value: unknown) => {
       if (isRecord(value) && value.conversationId === conversationId) {
@@ -461,30 +540,42 @@ export function useConversation({ request, conversationId, restore, resume, cont
     });
     return () => {
       replayController.abort();
+      window.removeEventListener('online', checkLocal);
+      document.removeEventListener('visibilitychange', checkLocal);
+      reconcile.current = undefined;
       if (wire.current === transport) wire.current = null;
       active.current?.controller.abort();
+      active.current = null;
       pendingAnswers.current?.dispose(new Error('The conversation closed.'));
       window.clearTimeout(stopTimer.current);
       transport.dispose();
     };
-  }, [conversationId, readStatus, enabled, catchupActiveOnly, request]);
+  }, [conversationId, readStatus, enabled, catchupActiveOnly, request, restore]);
 
-  const send = useCallback(async (input: TurnRequest, { approved, queuedId }: { approved?: Run; queuedId?: string } = {}) => {
+  useEffect(() => {
+    if (!enabled || !visible || !activeTurnId || !active.current) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) reconcile.current?.();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [enabled, visible, activeTurnId]);
+
+  const send = useCallback(async (input: TurnRequest, { approved, queuedId, retry }: { approved?: Run; queuedId?: string; retry?: Run } = {}) => {
     if (savedComputer) throw new Error('Continue computer-control chats in the Aetheria desktop app.');
     const transport = wire.current;
     if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     if (active.current || remote.current) throw new Error('Wait for the current response to finish.');
-    if (!input.prompt.trim() && !input.files.length && !context.length && !approved) return;
+    if (!input.prompt.trim() && !input.files.length && !context.length && !approved && !retry) return;
     const useCreation = creation ?? savedCreation;
     const usePlan = input.plan;
-    const id = queuedId ?? crypto.randomUUID();
+    const id = retry?.uncertain ? retry.id : queuedId ?? crypto.randomUUID();
     const run: Run = {
       id,
       requestId: usePlan ? crypto.randomUUID() : undefined,
       controller: new AbortController(),
       request: input,
       sent: false,
-      attachments: approved?.attachments ?? [],
+      attachments: retry?.attachments ?? approved?.attachments ?? [],
       context: approved?.context ?? context,
       config: approved?.config ?? { ...defaults, ...tools, use_memory: input.memory, enable_computer_control: false },
       planText: '',
@@ -495,11 +586,12 @@ export function useConversation({ request, conversationId, restore, resume, cont
     setState('running');
     setNotice('');
     setActiveTurnId(id);
-    setTurns(current => [...current, blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files)]);
-    lastRequest.current = input;
+    setTurns(current => [...current.filter(turn => turn.id !== id),
+      blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files)]);
+    lastRun.current = run;
     try {
       let message = input.prompt.trim();
-      if (!approved) {
+      if (!approved && !retry?.payload) {
         const { attachments, inline } = await prepareMessageFiles(input.files, request, signal, input.ultra);
         run.attachments = attachments;
         for (const file of inline) message += `\n\nAttached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``;
@@ -514,7 +606,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           + JSON.stringify(notes);
       }
       const selected = run.context.map(item => ({ session_id: item.id, title: item.title }));
-      await transport.send(usePlan ? 'plan_request' : 'send_message', {
+      run.payload = retry?.payload ? { ...retry.payload, id } : {
         ...(usePlan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
         conversationId,
         message,
@@ -527,11 +619,26 @@ export function useConversation({ request, conversationId, restore, resume, cont
           : (coder || savedCoder) ? { agent_mode: 'coder', coder_execution_target: 'cloud',
           workspace_context: project ? { site_id: project.site_id, deployment_id: project.deployment_id,
             hostname: project.hostname, project_name: project.project_name } : {} } : {}),
-      }, signal);
-      run.sent = true;
+      };
+      const result = await transport.send(usePlan ? 'plan_request' : 'send_message', run.payload, signal, () => {
+        run.sent = true;
+        run.confirming = true;
+        setConfirmingId(id);
+      });
+      run.confirming = false;
+      if (signal.aborted || wire.current !== transport) return;
       if (approved) setPlan(null);
+      if (active.current !== run) return;
+      setConfirmingId(undefined);
+      run.sent = true;
+      refreshChats();
+      run.uncertain = result === 'uncertain';
+      if (run.uncertain || result === 'replayed') reconcile.current?.();
     } catch (error) {
-      setTurns(current => current.filter(turn => turn.id !== id));
+      if (wire.current !== transport || active.current !== run) return;
+      if (retry?.uncertain) updateTurn(id, turn => ({ ...turn, error: errorText(error), retryable: false }));
+      else setTurns(current => current.filter(turn => turn.id !== id));
+      lastRun.current = retry ?? null;
       finishRun(id);
       throw error;
     }
@@ -539,47 +646,40 @@ export function useConversation({ request, conversationId, restore, resume, cont
 
   async function stop() {
     const selection = remote.current;
-    if (selection) {
-      if (state === 'stopping') return;
-      setState('stopping');
-      try {
-        const result = await request(`/api/conversations/${encodeURIComponent(conversationId)}/cancel`, {
-          method: 'POST', body: { messageId: selection.id },
-        });
-        if (remote.current !== selection) return;
-        if (!isRecord(result) || result.accepted !== true) throw new Error('The server could not confirm the stop request.');
-        stopTimer.current = window.setTimeout(() => {
-          if (remote.current !== selection) return;
-          setNotice('Waiting for the agent to confirm the stop request.');
-          setState('running');
-        }, 7000);
-      } catch (error) {
-        if (remote.current !== selection) return;
-        setNotice(errorText(error));
-        setState('running');
-      }
-      return;
-    }
     const run = active.current;
-    if (!run || state === 'stopping') return;
-    if (!run.sent) {
+    const id = selection?.id ?? run?.id;
+    if (!id || state === 'stopping') return;
+    if (run && !run.sent) {
       run.controller.abort();
-      setTurns(current => current.filter(turn => turn.id !== run.id));
-      finishRun(run.id);
+      setTurns(current => current.filter(turn => turn.id !== id));
+      finishRun(id);
       return;
     }
+    const transport = wire.current;
+    const current = () => wire.current === transport && (selection ? remote.current === selection : active.current === run);
+    const check = () => selection ? refreshRemote.current?.() : reconcile.current?.();
     setState('stopping');
     try {
-      await wire.current?.send('send_message', { type: 'terminate_session', conversationId, id: run.id });
-      if (active.current?.id !== run.id) return;
+      const result = await request(`/api/conversations/${encodeURIComponent(conversationId)}/cancel`, {
+        method: 'POST', body: { messageId: id },
+      });
+      if (!current()) return;
+      check();
+      if (!isRecord(result) || result.accepted !== true || (result.messageId && result.messageId !== id)) {
+        throw new Error('The server could not confirm the stop request.');
+      }
+      window.clearTimeout(stopTimer.current);
       stopTimer.current = window.setTimeout(() => {
-        if (active.current?.id !== run.id) return;
+        if (!current()) return;
         setNotice('Waiting for the agent to confirm the stop request.');
         setState('running');
+        check();
       }, 7000);
     } catch (error) {
+      if (!current()) return;
       setNotice(errorText(error));
       setState('running');
+      check();
     }
   }
 
@@ -603,7 +703,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
         else resolve();
       }
       function acknowledge(value: unknown) {
-        if (!isRecord(value) || value.requestId !== requestId) return;
+        if (!isRecord(value) || value.requestId !== requestId || (value.conversationId && value.conversationId !== conversationId)
+          || (value.id && value.id !== current.messageId) || (value.messageId && value.messageId !== current.messageId)) return;
         if (value.success !== true) done(new Error(hasText(value.error) ? value.error : 'Could not submit answers.'));
         else {
           if (selection?.id === current.messageId && remote.current === selection) selection.answered = requestId;
@@ -621,9 +722,13 @@ export function useConversation({ request, conversationId, restore, resume, cont
 
   return {
     conversationId, state, activeTurnId, connection, turns, plan, questions, notice, title, readStatus, send, stop, submitAnswers, truncated, savedCreation,
-    canRetry: lastRequest.current !== null,
+    contentRevision, confirming: Boolean(confirmingId && confirmingId === activeTurnId),
+    canRetry: Boolean(lastRun.current && lastRun.current.id === turns.at(-1)?.id && turns.at(-1)?.retryable !== false),
     dismissPlan() { setPlan(null); },
     retryRead() { setReadRevision(current => current + 1); },
-    async retry() { if (lastRequest.current) await send(lastRequest.current); },
+    async retry() {
+      const previous = lastRun.current;
+      if (previous) await send(previous.request, { retry: previous.requestId ? undefined : previous });
+    },
   };
 }
