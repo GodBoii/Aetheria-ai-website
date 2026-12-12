@@ -50,6 +50,13 @@
 .conversation-workspace :where(button):not(.home-icon-button, .home-composer button, .composer-attachment-strip button, .composer-attachment-preview button, .response-actions button, .running-chats-panel button):hover { background: var(--home-hover); }
 .conversation-scroll { overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 .conversation-thread { width: min(100%, 760px); margin-inline: auto; padding: 80px 22px 36px; }
+/* Let the browser skip distant replies while preserving find, selection and print. */
+@media screen {
+  .conversation-turn:nth-last-child(n + 5):not(:focus-within) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 280px;
+  }
+}
 .conversation-turn { display: grid; row-gap: 15px; margin-bottom: 24px; overflow-wrap: anywhere; }
 .conversation-user-message {
   justify-self: end;
