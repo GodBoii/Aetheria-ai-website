@@ -798,6 +798,34 @@ test('phone signup validates mobile numbers and requests email confirmation', as
     assert.deepEqual(errors, []);
 });
 
+// WebGL discards the drawing buffer after presentation. Sample before compositing.
+async function particleFrame(canvas) {
+    return canvas.evaluate(element => new Promise(resolve => requestAnimationFrame(() => {
+        const sample = document.createElement('canvas');
+        sample.width = sample.height = 192;
+        const ctx = sample.getContext('2d');
+        ctx.drawImage(element, 0, 0, 192, 192);
+        const pixels = ctx.getImageData(0, 0, 192, 192).data;
+        resolve(pixels.some(channel => channel > 0) ? sample.toDataURL() : null);
+    })));
+}
+
+test('particles keep moving without WebGL', async t => {
+    const { page, errors } = await fixture(t, { reducedMotion: 'no-preference', width: 390, height: 844 });
+    await page.addInitScript(() => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            return type === 'webgl2' ? null : getContext.call(this, type, ...args);
+        };
+    });
+    await page.goto(origin);
+    const canvas = page.locator('[data-particles="active"] .auth-constellation');
+    const first = await particleFrame(canvas);
+    assert.ok(first);
+    assert.notEqual(await particleFrame(canvas), first);
+    assert.deepEqual(errors, []);
+});
+
 test('signup fits short windows and keeps animating after returning to sign-in', async t => {
     const { page, errors } = await fixture(t, { width: 390, height: 600, reducedMotion: 'no-preference' });
     await page.goto(origin);
@@ -807,15 +835,18 @@ test('signup fits short windows and keeps animating after returning to sign-in',
     assert.ok(box && box.y >= 0 && box.y + box.height <= 600, JSON.stringify(box));
     await page.locator('[data-particles="active"] canvas').waitFor();
     const canvas = page.locator('.auth-constellation');
-    const initialFrame = await canvas.evaluate(element => element.toDataURL());
+    const initialFrame = await particleFrame(canvas);
+    assert.ok(initialFrame);
     await page.waitForTimeout(4200);
-    const signupFrame = await canvas.evaluate(element => element.toDataURL());
+    const signupFrame = await particleFrame(canvas);
+    assert.ok(signupFrame);
     assert.notEqual(signupFrame, initialFrame);
-    await page.waitForFunction(previous => document.querySelector('.auth-constellation').toDataURL() !== previous, signupFrame);
+    assert.notEqual(await particleFrame(canvas), signupFrame);
     await back.click();
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-    const loginFrame = await canvas.evaluate(element => element.toDataURL());
-    await page.waitForFunction(previous => document.querySelector('.auth-constellation').toDataURL() !== previous, loginFrame);
+    const loginFrame = await particleFrame(canvas);
+    assert.ok(loginFrame);
+    assert.notEqual(await particleFrame(canvas), loginFrame);
     assert.equal(await page.locator('#auth-login-email').evaluate(input => document.activeElement === input), true);
     assert.deepEqual(errors, []);
 });
@@ -856,9 +887,10 @@ test('onboarding keeps one starfield across forward and back transitions', async
     assert.equal(await pages.getAttribute('data-direction'), 'back');
     assert.equal(await goals.evaluate(heading => heading === document.activeElement), true);
     await pages.locator('.setup-previous').waitFor({ state: 'detached' });
-    const pausedFrame = await canvas.evaluate(element => element.toDataURL());
     await page.getByRole('button', { name: 'Resume particle animation' }).click();
-    await page.waitForFunction(frame => document.querySelector('.setup-starfield').toDataURL() !== frame, pausedFrame);
+    const resumed = await particleFrame(canvas);
+    assert.ok(resumed);
+    assert.notEqual(await particleFrame(canvas), resumed);
     await page.setViewportSize({ width: 390, height: 600 });
     await capture(page, 'onboarding-goals-phone');
     assert.equal(await canvas.evaluate(element => element === document.querySelector('.setup-starfield')), true);
@@ -1287,6 +1319,55 @@ test('the phone composer fits at the bottom and opens its tools without changing
     await capture(page, 'phone-live-composer');
     await clickComposerAction(chat, 'View session content');
     await page.getByRole('dialog', { name: 'Conversation content' }).waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('a burst of streamed tokens is ordered and complete before reply actions appear', async t => {
+    const chunks = Array.from({ length: 120 }, (_, index) => 'part' + index + ' ');
+    const { page, errors } = await fixture(t, { finished: true, onChat({ body, emit, receipt }) {
+        receipt({});
+        for (const content of chunks) emit('response', { id: body.id, content, streaming: true });
+        emit('response', { id: body.id, content: 'finished', done: true });
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Stream the list');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Copy response', exact: true }).waitFor();
+    assert.equal(await page.locator('.conversation-markdown').textContent(), chunks.join('') + 'finished');
+    assert.deepEqual(errors, []);
+});
+
+test('long conversations follow new replies until the reader scrolls back', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    const chat = { conversationId: 'long-chat', messageId: 'active', title: 'Long thread', status: 'running' };
+    let content = 'Latest reply';
+    await page.route(backendOrigin + '/api/conversations/active', route => route.fulfill({ json: { runs: [chat] } }));
+    await page.route(backendOrigin + '/api/sessions/long-chat/history', route => route.fulfill({ json: {
+        runs: Array.from({ length: 60 }, (_, index) => ({
+            run_id: 'turn-' + index, user_message: 'Question ' + index,
+            content: '## Answer ' + index + '\n\n' + 'Some **formatted** text. '.repeat(index % 10 + 1),
+        })),
+    } }));
+    await page.route(backendOrigin + '/api/conversations/long-chat/view?*', route => route.fulfill({ json: {
+        ...chat, runId: 'latest', prompt: 'Final question', content,
+    } }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Running chats', exact: true }).hover();
+    await page.getByRole('button', { name: 'Long thread Running' }).click();
+    await page.getByText(content, { exact: true }).waitFor();
+    await page.waitForFunction(() => {
+        const area = document.querySelector('.conversation-scroll');
+        return area.scrollHeight > 3 * area.clientHeight && area.scrollHeight - area.clientHeight - area.scrollTop < 3;
+    });
+    const area = page.locator('.conversation-scroll');
+    await area.evaluate(node => { node.scrollTop = 0; });
+    await page.getByText('Question 0', { exact: true }).waitFor();
+    content = 'Updated reply while reading';
+    await page.getByText(content, { exact: true }).waitFor();
+    assert.equal(await area.evaluate(node => node.scrollTop), 0);
     assert.deepEqual(errors, []);
 });
 
