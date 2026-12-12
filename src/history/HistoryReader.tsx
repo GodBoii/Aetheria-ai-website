@@ -231,12 +231,13 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
               {project ? ` · ${project}` : ''}
             </p>}
             {details.turns.length === 0 && run.turns.length === 0 && <p className="history-state">This session has no conversation history.</p>}
-            {details.turns.map(({ id, question, answer, activity }) => (
+            {details.turns.map(({ id, question, answer, activity, error }) => (
               <article className="history-turn" key={id}>
                 {question && <section aria-label="Your message" className="history-user-message"><Markdown>{question}</Markdown></section>}
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={activity} theme={theme} request={request} />
                   {answer && <><MessageMarkdown text={answer} session={{ id: sessionId, request }} /><ReplyActions turn={{ prompt: question, answer, files: [] }} actions={replyActions} /></>}
+                  {error && <p className="history-error" role="status">{error}</p>}
                 </section>
               </article>
             ))}
@@ -249,7 +250,8 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                 </section>
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={active}
-                    status={active && run.state === 'stopping' ? 'Stopping response…' : undefined} />
+                    status={!active ? undefined : run.state === 'stopping' ? 'Stopping response…'
+                      : run.confirming ? 'Confirming delivery…' : undefined} />
                   {turn.answer && <MessageMarkdown text={turn.answer} complete={!active} media={turn.media} session={{ id: sessionId, request }} />}
                   {turn.media.map(({ src, title, kind }) => (
                     <PreviewViewer key={src} title={title} panByDefault={kind !== 'video'}>
@@ -260,6 +262,8 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                   {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                   {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
                   {turn.error && <p className="history-error" role="alert">{turn.error}</p>}
+                  {turn.error && turn === run.turns.at(-1) && run.state === 'ready' && run.canRetry &&
+                    <button type="button" onClick={() => void run.retry().catch(error => setEarlierError(historyError(error, 'Could not retry.')))}>Retry message</button>}
                   {turn.answer && !active && <ReplyActions turn={turn} actions={replyActions} />}
                 </section>
               </article>;
