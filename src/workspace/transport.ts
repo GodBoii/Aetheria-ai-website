@@ -47,6 +47,8 @@ export async function prepareMessageFiles(files: readonly File[], request: ApiRe
 }
 
 export function createChatConnection() {
+  let disposed = false;
+  let owner: string | undefined;
   const socket = io(backendUrl, {
     autoConnect: false,
     transports: ['websocket', 'polling'],
@@ -56,32 +58,56 @@ export function createChatConnection() {
     timeout: 20_000,
   });
   const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-    if (session) socket.auth = { token: session.access_token };
-    else socket.disconnect();
+    if (disposed) return;
+    if (session && (!owner || owner === session.user.id)) socket.auth = { token: session.access_token };
+    else {
+      owner = undefined;
+      socket.disconnect();
+    }
   });
 
   async function start() {
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
     if (!data.session) throw new Error('Sign in to use the chat.');
+    if (disposed) return;
+    owner = data.session.user.id;
     socket.auth = { token: data.session.access_token };
     socket.connect();
   }
 
-  async function send(event: 'send_message' | 'plan_request' | 'submit_user_answers', payload: object, signal?: AbortSignal) {
+  async function send(event: 'send_message' | 'plan_request' | 'submit_user_answers',
+    payload: Record<string, unknown>, signal?: AbortSignal, onEmit?: () => void) {
     if (!socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
-    if (!data.session) throw new Error('Sign in to use the chat.');
+    if (disposed || !data.session || data.session.user.id !== owner) throw new Error('Sign in to use the chat.');
     signal?.throwIfAborted();
     if (!socket.connected) throw new Error('The chat connection was interrupted. Try again.');
     const authenticated = { ...payload, accessToken: data.session.access_token, deviceType: 'web', supports_user_questions: true };
-    socket.emit(event, event === 'submit_user_answers' ? authenticated : JSON.stringify(authenticated));
+    if (event !== 'send_message' || payload.type) {
+      socket.emit(event, event === 'submit_user_answers' ? authenticated : JSON.stringify(authenticated));
+      return;
+    }
+    const body = JSON.stringify({ ...authenticated, supports_send_ack: true });
+    onEmit?.();
+    let receipt: unknown;
+    try {
+      receipt = await socket.timeout(15_000).emitWithAck(event, body);
+    } catch {
+      return 'uncertain';
+    }
+    if (disposed || owner !== data.session.user.id) throw new Error('The conversation closed.');
+    if (!isRecord(receipt) || receipt.conversationId !== payload.conversationId ||
+        receipt.messageId !== payload.id || typeof receipt.accepted !== 'boolean') return 'uncertain';
+    if (!receipt.accepted) throw new Error(typeof receipt.message === 'string' ? receipt.message : 'The request was declined.');
+    return receipt.replayed === true ? 'replayed' : 'accepted';
   }
 
   return {
     socket, start, send,
     dispose() {
+      disposed = true;
       subscription.unsubscribe();
       socket.removeAllListeners();
       socket.disconnect();
