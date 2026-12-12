@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { snapshot, WaveController, type WaveOptions } from 'distortion-waves';
+import { readPerformancePreference } from '../performance-preference';
 
 const designs = {
   account: { type: 'center', palette: 'colorful', waveStyle: { travel: .45, amplitude: 36, aberration: .88, particleCount: 26 } },
@@ -73,7 +74,10 @@ export function useSurfaceWave(ref: RefObject<HTMLElement | null>, surface: Surf
 
         const bounds = overlay.getBoundingClientRect();
         if (!bounds.width || !bounds.height) return stop();
-        const resolution = Math.min(.75, Math.sqrt(320_000 / (bounds.width * bounds.height)));
+        const highPerformance = readPerformancePreference() === 'high';
+        const maxScale = highPerformance ? 1 : .75;
+        const pixelBudget = highPerformance ? 540_000 : 320_000;
+        const resolution = Math.min(maxScale, Math.sqrt(pixelBudget / (bounds.width * bounds.height)));
         const { rect, pointer } = origin;
         const focus = pointer && { x: pointer.clientX - bounds.left, y: pointer.clientY - bounds.top };
         const source = {
