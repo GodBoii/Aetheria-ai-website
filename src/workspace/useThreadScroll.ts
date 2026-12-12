@@ -9,12 +9,22 @@ export function useThreadScroll(visible: boolean, startAtBottom: boolean) {
     const area = scroll.current;
     const content = thread.current;
     if (!visible || !area || !content) return;
-    function trackPosition() {
-      if (area) follow.current = area.scrollHeight - area.clientHeight - area.scrollTop < 95;
-    }
+    let lastTop = area.scrollTop;
+    const trackPosition = () => {
+      // A queued scroll event can arrive after another reply extended the thread.
+      // Only movement back toward earlier messages should disengage follow mode.
+      const top = area.scrollTop;
+      if (!follow.current || top < lastTop) {
+        follow.current = area.scrollHeight - area.clientHeight - top < 95;
+      }
+      lastTop = top;
+    };
     // Observe after layout so token bursts, images and font loads share one scroll write.
     const observer = new ResizeObserver(() => {
-      if (follow.current) area.scrollTop = area.scrollHeight;
+      if (follow.current) {
+        area.scrollTop = area.scrollHeight;
+        lastTop = area.scrollTop;
+      }
     });
     observer.observe(content);
     observer.observe(area);
