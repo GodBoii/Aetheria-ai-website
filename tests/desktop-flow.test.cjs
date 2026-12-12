@@ -63,10 +63,12 @@ after(async () => {
 });
 
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
+    performance = 'standard', deviceScaleFactor = 1,
     reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, reasoningReconnect, serviceWorkers = 'block',
     savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat } = {}) {
-    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch });
+    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch, deviceScaleFactor });
     t.after(() => context.close());
+    if (performance) await context.addCookies([{ name: 'aetheria_performance', value: performance, url: origin }]);
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
     const errors = [];
@@ -706,6 +708,67 @@ test('first sign-in shows web settings and persists the account setup', async t 
     ]);
     await page.reload();
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('the performance cookie applies a higher rendering budget and can be switched back', async t => {
+    const { page, errors } = await fixture(t, { finished: true, performance: null, deviceScaleFactor: 2 });
+    const context = page.context();
+    await page.goto(origin);
+    const prompt = page.getByRole('complementary', { name: 'Performance cookie' });
+    const canvas = page.locator('.auth-constellation');
+    const scale = expected => page.waitForFunction(value => {
+        const element = document.querySelector('.auth-constellation');
+        return element?.width === Math.round(element?.getBoundingClientRect().width * value);
+    }, expected);
+    await prompt.waitFor();
+    await scale(1.75);
+    assert.equal((await context.cookies()).some(cookie => cookie.name === 'aetheria_performance'), false);
+    await capture(page, 'performance-cookie-desktop');
+    await prompt.getByRole('button', { name: 'High performance' }).press('Enter');
+    await prompt.waitFor({ state: 'hidden' });
+    await scale(2);
+    assert.equal(await page.getByRole('button', { name: 'Pause particle animation' }).isVisible(), false);
+    const frame = await canvas.evaluate(element => element.toDataURL());
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await canvas.evaluate(element => element.toDataURL()), frame);
+
+    const cookie = (await context.cookies()).find(item => item.name === 'aetheria_performance');
+    assert.equal(cookie?.value, 'high');
+    assert.equal(cookie.sameSite, 'Lax');
+    assert.equal(cookie.path, '/');
+    assert.ok(cookie.expires > Date.now() / 1000);
+    await page.reload();
+    await scale(2);
+    assert.equal(await prompt.count(), 0);
+
+    await signIn(page);
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    await account.getByText('Settings', { exact: true }).click();
+    await account.getByRole('button', { name: 'General', exact: true }).click();
+    const mode = account.getByRole('combobox', { name: 'Performance mode' });
+    assert.equal(await mode.inputValue(), 'high');
+    await mode.selectOption('standard');
+    assert.equal((await context.cookies()).find(item => item.name === 'aetheria_performance')?.value, 'standard');
+    assert.deepEqual(errors, []);
+});
+
+test('the performance cookie prompt fits a narrow phone and remembers Standard', async t => {
+    const { page, errors } = await fixture(t, { width: 320, height: 568, hasTouch: true, performance: 'unknown' });
+    const context = page.context();
+    await page.goto(origin);
+    const prompt = page.getByRole('complementary', { name: 'Performance cookie' });
+    await prompt.waitFor();
+    const bounds = await prompt.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.y >= 0 && bounds.y + bounds.height <= 568);
+    assert.equal(await prompt.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+    await capture(page, 'performance-cookie-phone');
+    await prompt.getByRole('button', { name: 'Keep Standard' }).tap();
+    assert.equal((await context.cookies()).find(item => item.name === 'aetheria_performance')?.value, 'standard');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await prompt.count(), 0);
     assert.deepEqual(errors, []);
 });
 
