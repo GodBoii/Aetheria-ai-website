@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiRequest } from '../account-api';
@@ -93,6 +93,11 @@ const components: Components = {
   table: ({ children }) => <div className="message-table"><table>{children}</table></div>,
 };
 
+// Media and controls may change while the Markdown syntax tree stays identical.
+const ParsedMessage = memo(function ParsedMessage({ text }: { text: string }) {
+  return <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</Markdown>;
+});
+
 export function MessageMarkdown({ text, complete = true, media = [], session, previewedVideos, onOpenVideo }: {
   text: string;
   complete?: boolean;
@@ -103,7 +108,7 @@ export function MessageMarkdown({ text, complete = true, media = [], session, pr
 }) {
   return <div className="conversation-markdown">
     <RenderOptions.Provider value={{ complete, media, session, previewedVideos, onOpenVideo }}>
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</Markdown>
+      <ParsedMessage text={text} />
     </RenderOptions.Provider>
   </div>;
 }
