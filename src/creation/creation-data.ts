@@ -8,7 +8,7 @@ export type VideoNote = {
   strokes: [number, number][][];
 };
 
-export type ReviewVideo = { id: string; title: string; src?: string; file?: File; readOnly?: boolean };
+export type ReviewVideo = { id: string; title: string; src?: string; file?: File; readOnly?: boolean; revision?: string };
 
 export function videoNoteText(note: VideoNote) {
   return `At ${note.seconds.toFixed(3)} s: ${note.comment}`;
@@ -46,6 +46,7 @@ export function readSavedCreationVideos(payload: unknown): ReviewVideo[] {
     const file = files.get(`upload-${row.reference_id}`);
     if (!file) return [];
     const src = file.links.find(link => link.label === 'Open file' && link.href.startsWith('https://'))?.href;
-    return [{ id: row.reference_id, title: file.name, src, readOnly: is_generated !== true && typeof creation_revision !== 'string' }];
+    const revision = typeof creation_revision === 'string' && creation_revision ? creation_revision : undefined;
+    return [{ id: row.reference_id, title: file.name, src, revision, readOnly: is_generated !== true && !revision }];
   });
 }
