@@ -137,21 +137,68 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const pendingAnswers = useRef<{ id: string; dispose: (error: Error) => void }>(null);
   const answerSubmission = useRef<{ requestId: string; submissionId: string }>(null);
   const visibleRef = useRef(visible);
+  const pending = useRef<{ id: string; text: string; activity: ActivityEntry[] } | null>(null);
+  const frame = useRef<number | undefined>(undefined);
+
+  function flushStream() {
+    if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+    frame.current = undefined;
+    const batch = pending.current;
+    pending.current = null;
+    if (batch) applyTurn(batch.id, turn => ({
+      ...turn, answer: turn.answer + batch.text, activity: batch.activity,
+    }));
+  }
+
+  function queueStream(id: string, activity: ActivityEntry[], text = '') {
+    if (pending.current && pending.current.id !== id) flushStream();
+    const batch = pending.current ??= { id, text: '', activity };
+    batch.text += text;
+    batch.activity = activity;
+    if (frame.current === undefined && visibleRef.current && !document.hidden) {
+      frame.current = requestAnimationFrame(flushStream);
+    }
+  }
+
+  useEffect(() => {
+    function resumeStream() {
+      if (visibleRef.current && !document.hidden) flushStream();
+    }
+    document.addEventListener('visibilitychange', resumeStream);
+    return () => {
+      document.removeEventListener('visibilitychange', resumeStream);
+      if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+      frame.current = undefined;
+      pending.current = null;
+    };
+  }, [conversationId]);
   const refreshRemote = useRef<() => void>(undefined);
 
   useEffect(() => {
     visibleRef.current = visible;
+    if (visible) flushStream();
     if (visible) refreshRemote.current?.();
     if (visible) reconcile.current?.();
   }, [visible]);
 
   function updateTurn(id: string, update: (turn: Turn) => Turn) {
-    setTurns(current => current.some(turn => turn.id === id)
-      ? current.map(turn => turn.id === id ? update(turn) : turn)
-      : [...current, update(blankTurn(id))]);
+    // Snapshots, errors and media events must stay ordered with the stream.
+    flushStream();
+    applyTurn(id, update);
+  }
+
+  function applyTurn(id: string, update: (turn: Turn) => Turn) {
+    setTurns(current => {
+      const index = current.findIndex(turn => turn.id === id);
+      if (index < 0) return [...current, update(blankTurn(id))];
+      const next = current.slice();
+      next[index] = update(current[index]);
+      return next;
+    });
   }
 
   function finishRun(id: string) {
+    flushStream();
     if (active.current?.id !== id) return;
     active.current = null;
     setConfirmingId(undefined);
@@ -314,10 +361,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const activity = run.activity.append({ ...value, channel: 'response' });
       if (!activity) return;
       const content = typeof value.content === 'string' ? value.content : '';
-      updateTurn(id, turn => ({ ...turn,
-        answer: value.is_log ? turn.answer : turn.answer + content,
-        activity,
-      }));
+      queueStream(id, activity, value.is_log ? '' : content);
       if (value.done === true) {
         finishRun(id);
         const settings = readBrowserDevicePreferences();
@@ -333,7 +377,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const run = active.current;
       if (!run || !isRecord(value) || value.id !== run.id || (value.conversationId && value.conversationId !== conversationId)) return;
       const entries = run.activity.append({ ...value, channel });
-      if (entries) updateTurn(run.id, turn => ({ ...turn, activity: entries }));
+      if (entries) queueStream(run.id, entries);
     }
     function planReply(value: unknown) {
       const run = active.current;
@@ -347,7 +391,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       }
       const activity = run.activity.append({ ...value, channel: 'plan_response' });
       if (!activity) return;
-      updateTurn(run.id, turn => ({ ...turn, activity }));
+      queueStream(run.id, activity);
       const body = typeof value.plan === 'string' ? value.plan : typeof value.content === 'string' ? value.content : '';
       if (body) run.planText = body.startsWith(run.planText) ? body : run.planText + body;
       if (value.done === true || hasText(value.plan)) {
