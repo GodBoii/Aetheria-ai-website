@@ -20,6 +20,7 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
   const [source, setSource] = useState(video.src);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const resumeTime = useRef(0);
   const [dimensions, setDimensions] = useState<{ ratio: number; duration: number }>();
   const [time, setTime] = useState(0);
   const [stamp, setStamp] = useState<number>();
@@ -107,10 +108,23 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
       }}>Reload video</button>
     </div> : source ? <div className="creation-review-player"><div className="creation-video-frame" data-drawing={drawing}
       style={dimensions ? { width: `min(100%, ${dimensions.ratio} * var(--creation-video-height))` } : undefined}>
-      <video ref={player} src={source} aria-label={video.title} preload="metadata" controls={!drawing} playsInline
-        onError={() => setError('The video could not be played.')}
+      <video ref={player} src={source} aria-label={video.title} data-artifact-id={video.id} data-revision={video.revision}
+        preload="metadata" controls={!drawing} playsInline
+        onError={event => {
+          if (video.file || reload > 0) {
+            setError('The video could not be played.');
+            return;
+          }
+          resumeTime.current = event.currentTarget.currentTime;
+          setSource(undefined);
+          setReload(1);
+        }}
         onLoadedMetadata={event => {
           const { videoWidth, videoHeight, duration } = event.currentTarget;
+          if (resumeTime.current) {
+            event.currentTarget.currentTime = resumeTime.current;
+            resumeTime.current = 0;
+          }
           if (videoWidth && videoHeight && Number.isFinite(duration)) setDimensions({ ratio: videoWidth / videoHeight, duration });
         }}
         onTimeUpdate={event => setTime(event.currentTarget.currentTime)} />
@@ -164,7 +178,7 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
   </div>;
 }
 
-export function CreationPreview({ videos, request, conversationId, active, running, canStage, onStage, desktop, videoRequest }: {
+export function CreationPreview({ videos, request, conversationId, active, running, canStage, onStage, desktop, videoRequest, onSelect }: {
   videos: readonly ReviewVideo[];
   request: ApiRequest;
   conversationId: string;
@@ -175,14 +189,11 @@ export function CreationPreview({ videos, request, conversationId, active, runni
   desktop?: Pick<ComponentProps<typeof DesktopCreationPanel>, 'heading' | 'expanded' | 'onExpand' | 'onClose'
     | 'onSkillChanged' | 'skillRequest' | 'selectedSkillId'>;
   videoRequest?: { id: string };
+  onSelect: (id: string) => void;
 }) {
-  const [selected, setSelected] = useState('');
   const heading = useId();
-  useEffect(() => {
-    if (videoRequest) setSelected(videoRequest.id);
-  }, [videoRequest]);
-  const video = videos.find(item => item.id === selected) ?? videos.at(-1);
-  const revisions = videos.length > 1 && <select aria-label="Video to review" value={video?.id} onChange={event => setSelected(event.currentTarget.value)}>
+  const video = videos.find(item => item.id === videoRequest?.id) ?? videos.at(-1);
+  const revisions = videos.length > 1 && <select aria-label="Video to review" value={video?.id} onChange={event => onSelect(event.currentTarget.value)}>
         {videos.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </select>;
   const player = video && <VideoReview key={video.id} video={video} request={request} conversationId={conversationId}
@@ -197,7 +208,7 @@ export function CreationPreview({ videos, request, conversationId, active, runni
     <h3 className="app-sr-only" id={heading}>Preview</h3>
     {videos.length > 1 && <ul className="creation-video-list" aria-label="Videos in this chat">
       {videos.map(item => <li key={item.id}>
-        <button type="button" aria-pressed={video?.id === item.id} onClick={() => setSelected(item.id)}>
+        <button type="button" aria-pressed={video?.id === item.id} onClick={() => onSelect(item.id)}>
           <HomeIcon name="play" /><span>{item.title}</span>
         </button>
       </li>)}
