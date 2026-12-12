@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { useMotionPaused } from '../useMotionPaused';
 import type { ApiRequest } from '../account-api';
@@ -42,8 +42,8 @@ function ToolDetails({ label, name, preview, request }: { label: ReactNode; name
   </details>;
 }
 
-export function ReasoningDisclosure({ entries, theme, request, active = false, status }: Props) {
-  const motionPaused = useMotionPaused();
+export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, theme, request, active = false, status }: Props) {
+  const motionPaused = useMotionPaused(active);
   const display = entries.flatMap((entry, index) => {
     if (entry.kind !== 'reasoning') return [{ entry, index }];
     const text = entry.text.replace(/<\/?(?:think|reasoning)>/gi, '').replace(/\r\n?/g, '\n');
@@ -92,4 +92,4 @@ export function ReasoningDisclosure({ entries, theme, request, active = false, s
       </div>
     </details>
   );
-}
+});
