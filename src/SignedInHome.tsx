@@ -3,7 +3,6 @@ import type { User } from '@supabase/supabase-js';
 import { HomeScreen, WindowControls, type HomeRequest } from './home/HomeScreen';
 import { RunningChatsProvider } from './home/RunningChats';
 import './workspace/workspace-shell.css';
-import { ConversationWindow } from './workspace/ConversationWindow';
 import type { OnboardingPreferences } from './onboarding/model';
 import { signOut } from './auth/session';
 import type { ApiRequest } from './account-api';
@@ -17,6 +16,8 @@ import { waveOrigin, type WaveOrigin } from './workspace/useSurfaceWave';
 import { useCreationWave } from './creation/useCreationWave';
 import { useCreationDesktop } from './creation/useCreationDesktop';
 
+const loadConversation = () => import('./workspace/ConversationWindow');
+const ConversationWindow = lazy(() => loadConversation().then(module => ({ default: module.ConversationWindow })));
 const AccountWindow = lazy(() => import('./account/AccountWindow').then(module => ({ default: module.AccountWindow })));
 const HistoryWindow = lazy(() => import('./history/HistoryWindow').then(module => ({ default: module.HistoryWindow })));
 const TasksWindow = lazy(() => import('./tasks/TasksWindow').then(module => ({ default: module.TasksWindow })));
@@ -113,6 +114,17 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       window.removeEventListener('storage', onStoredTheme);
     };
   }, [followSystem]);
+
+  useEffect(() => {
+    if (conversations.length || !home.current) return;
+    const target = home.current;
+    const prepare = () => {
+      // A failed speculative fetch can be retried when the workspace opens.
+      void loadConversation().catch(() => undefined);
+    };
+    target.addEventListener('input', prepare, { once: true });
+    return () => target.removeEventListener('input', prepare);
+  }, [conversations.length]);
 
   function openConversation(next: Partial<Omit<Conversation, 'key' | 'selected'>> = {}, selection: readonly SelectedChat[] = [], origin?: WaveOrigin) {
     if (!conversationVisible) homeFocus.current = overlayFocus.current;
@@ -262,6 +274,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           onOpenWorkspace={openWorkspace}
         />
       </div>
+      <Suspense fallback={<div className="app-overlay-status" role="status">Opening conversation…</div>}>
       {conversations.map(conversation => (
         <ConversationWindow key={conversation.key} visible={visibleChat === conversation.key} composerActive={visibleChat === conversation.key && overlay === null}
           request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
@@ -285,6 +298,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
             setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project, origin });
           }} />
       ))}
+      </Suspense>
       {overlay && (
         <Suspense fallback={<div className="app-overlay-status" role="status">Opening workspace…</div>}>
           {overlay.kind === 'account' ? (
