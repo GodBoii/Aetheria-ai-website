@@ -7,7 +7,7 @@ import type { ReviewVideo, VideoNote } from './creation-data';
 import type { CreationWorkView } from './CreationWorkMenu';
 
 export function MobileCreationViewer({ request, conversationId, view, videos, videoRequest, running,
-  onStage, onClose }: {
+  onStage, onClose, onSelect }: {
   request: ApiRequest;
   conversationId: string;
   view: CreationWorkView;
@@ -16,6 +16,7 @@ export function MobileCreationViewer({ request, conversationId, view, videos, vi
   running: boolean;
   onStage: (note: VideoNote) => void;
   onClose: () => void;
+  onSelect: (id: string) => void;
 }) {
   const viewer = useRef<HTMLDialogElement>(null);
   const closing = useRef(false);
@@ -75,7 +76,7 @@ export function MobileCreationViewer({ request, conversationId, view, videos, vi
     </header>
     <div className="mobile-creation-panel">
       <CreationPreview request={request} conversationId={conversationId} videos={clips}
-        active running={running} canStage={!running} videoRequest={videoRequest}
+        active running={running} canStage={!running} videoRequest={videoRequest} onSelect={onSelect}
         onStage={note => { onStage(note); dismiss(); }} />
     </div>
     </>}
