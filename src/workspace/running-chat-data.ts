@@ -1,6 +1,28 @@
 import { isRecord } from '../onboarding/model';
 import { readActivity } from './conversation-activity';
 
+export function turnOutcome(status: unknown, failure: unknown) {
+  if (status === 'cancelled') return { error: 'Response stopped.', retryable: false };
+  if (status === 'expired') return { error: 'The request for input expired.', retryable: false };
+  if (status !== 'failed') return {};
+  const detail = isRecord(failure) ? failure : {};
+  let error = 'Please try again in a moment.';
+  switch (detail.code) {
+    case 'provider_rate_limited':
+      error = typeof detail.retryAfterSeconds === 'number' && detail.retryAfterSeconds > 0
+        ? `The provider is busy. Try again in ${Math.ceil(detail.retryAfterSeconds)} seconds.`
+        : 'The provider is busy. Try again shortly.';
+      break;
+    case 'provider_timeout': error = 'The provider timed out. Try again shortly.'; break;
+    case 'worker_interrupted': error = 'The response was interrupted. Check completed actions before retrying.'; break;
+    case 'import_unavailable': error = 'Video import failed. Attach the recording instead.'; break;
+    case 'invalid_media_range': error = 'The edit exceeds the source duration. Adjust the timestamps.'; break;
+    case 'video_input_unavailable': error = 'The provider could not process the video. Try a different input.'; break;
+    case 'provider_payment_required': error = 'The provider declined this request due to a billing limit.'; break;
+  }
+  return { error, retryable: detail.retryable !== false };
+}
+
 export type RunningChat = {
   conversationId: string;
   messageId: string;
@@ -23,7 +45,7 @@ export function readRunningChats(value: unknown): RunningChat[] {
   return [...chats.values()];
 }
 
-export function readRunningChatView(value: unknown, chat: RunningChat) {
+export function readRunningChatView(value: unknown, chat: Pick<RunningChat, 'conversationId' | 'messageId'>) {
   if (!isRecord(value) || value.conversationId !== chat.conversationId || value.messageId !== chat.messageId) {
     throw new Error('Could not read the running response.');
   }
@@ -34,6 +56,8 @@ export function readRunningChatView(value: unknown, chat: RunningChat) {
   }
   return {
     status,
+    ...turnOutcome(status, value.failure),
+    sequence: typeof value.sequence === 'number' ? value.sequence : undefined,
     runId: typeof value.runId === 'string' ? value.runId : undefined,
     prompt: typeof value.prompt === 'string' ? value.prompt : undefined,
     answer: typeof value.content === 'string' ? value.content : undefined,
