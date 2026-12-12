@@ -1,4 +1,5 @@
 import { readActivity, type ActivityEntry } from '../workspace/conversation-activity';
+import { turnOutcome } from '../workspace/running-chat-data';
 
 export interface HistorySession {
   id: string;
@@ -15,6 +16,8 @@ export interface HistoryPage {
 }
 
 interface HistoryTurn {
+  error?: string;
+  retryable?: boolean;
   id: string;
   question: string;
   answer: string;
@@ -122,8 +125,9 @@ export function parseHistoryTranscript(value: unknown): HistoryTranscript {
     const answer = markdown(run.content) || markdown(run.assistant_response);
     const recorded = readActivity(record(run.metadata)?.activity_events);
     const activity = recorded.length ? recorded : readActivity(run.events);
-    if (!question && !answer && activity.length === 0) return [];
-    return [{ id: text(run.run_id) || `turn-${(beforeTurn ?? 0) + position}`, question, answer, activity }];
+    const outcome = turnOutcome(run.outcome, run.failure);
+    if (!question && !answer && activity.length === 0 && !outcome.error) return [];
+    return [{ id: text(run.run_id) || `turn-${(beforeTurn ?? 0) + position}`, question, answer, activity, ...outcome }];
   });
   return { title: text(payload.session_title) || null, beforeTurn, turns, ...workspaceInfo(payload) };
 }
