@@ -1,3 +1,4 @@
+import { createParticleRenderer } from './particleRenderer';
 import { readPerformancePreference, subscribeToPerformancePreference } from '../performance-preference';
 
 const STAR_PATH =
@@ -89,16 +90,22 @@ interface SceneBounds {
 export function startAuthParticles({
   layout, canvas, artwork, toggle, space = false, compactScene = false, focusFallback,
 }: ParticleOptions): (() => void) | undefined {
-  const context = canvas.getContext('2d');
   const mask = document.createElement('canvas').getContext('2d');
-  if (!context || !mask || typeof Path2D === 'undefined') return;
+  if (!mask || typeof Path2D === 'undefined') return;
 
   const { particles, stars } = sampleScene(mask, { space, compactScene });
   const palette = space ? SPACE_PALETTE : PALETTE;
-  const dots = palette.map((color) => makeSprite(color, false));
-  const sparks = palette.map((color) => makeSprite(color, true));
-  const markDots = space ? SPACE_MARK_PALETTE.map((color) => makeSprite(color, false)) : dots;
-  const markSparks = space ? SPACE_MARK_PALETTE.map((color) => makeSprite(color, true)) : sparks;
+  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false });
+  const context = gl ? null : canvas.getContext('2d');
+  if (!gl && !context) return;
+  const makeSprites = () => {
+    const dots = palette.map((color) => makeSprite(color, false));
+    const sparks = palette.map((color) => makeSprite(color, true));
+    const markDots = space ? SPACE_MARK_PALETTE.map((color) => makeSprite(color, false)) : dots;
+    const markSparks = space ? SPACE_MARK_PALETTE.map((color) => makeSprite(color, true)) : sparks;
+    return { dots, sparks, markDots, markSparks };
+  };
+  const sprites = context ? makeSprites() : undefined;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const compact = window.matchMedia('(max-width: 720px)');
   const starSpeed = compactScene ? 0.34 : space ? 0.18 : 1;
@@ -107,7 +114,19 @@ export function startAuthParticles({
   const listeners = new AbortController();
   const listenerOptions = { signal: listeners.signal };
   let highPerformance = readPerformancePreference() === 'high';
+  const setup = () => gl && createParticleRenderer(gl, {
+    stars, particles, palette, markPalette: space ? SPACE_MARK_PALETTE : palette,
+    space, starSpeed, backdropOpacity, compactMarkSize,
+  });
+  let renderer = setup();
+  if (gl && !renderer) return;
   let paused = false;
+  let onscreen = true;
+  let quality = 1;
+  let fastest = Infinity;
+  let samples = 0;
+  let misses = 0;
+  let stable = 0;
   let contextLost = false;
   let frame = 0;
   let lastPaint: number | null = null;
@@ -115,8 +134,17 @@ export function startAuthParticles({
   let scene: SceneBounds | undefined;
 
   function draw() {
-    if (!context || !scene || contextLost) return;
+    if (!scene || contextLost) return;
     const { width, height, centerX, centerY, scale, small } = scene;
+    const starCount = compactScene ? (compact.matches ? 220 : stars.length) : small ? 380 : stars.length;
+    const particleCount = small && !compactScene ? (space ? 850 : 1700) : particles.length;
+    if (renderer) {
+      renderer.draw(time, starCount, particleCount);
+      if (!layout.dataset.particles) layout.dataset.particles = 'active';
+      return;
+    }
+    if (!context || !sprites) return;
+    const { dots, sparks, markDots, markSparks } = sprites;
     const yaw = 0.23 + Math.sin(time * 0.7) * 0.15;
     const cosine = Math.cos(yaw);
     const sine = Math.sin(yaw);
@@ -125,7 +153,6 @@ export function startAuthParticles({
     const rollSin = Math.sin(roll);
 
     context.clearRect(0, 0, width, height);
-    const starCount = compactScene ? (compact.matches ? 220 : stars.length) : small ? 380 : stars.length;
     for (let index = 0; index < starCount; index++) {
       const star = stars[index];
       if (!star) break;
@@ -142,7 +169,6 @@ export function startAuthParticles({
       context.drawImage(sprite, x - size / 2, y - size / 2, size, size);
     }
 
-    const particleCount = small && !compactScene ? (space ? 850 : 1700) : particles.length;
     for (let index = 0; index < particleCount; index++) {
       const point = particles[index];
       if (!point) break;
@@ -165,11 +191,11 @@ export function startAuthParticles({
     }
 
     context.globalAlpha = 1;
-    layout.dataset.particles = 'active';
+    if (!layout.dataset.particles) layout.dataset.particles = 'active';
   }
 
   function resize() {
-    if (!context || contextLost) return;
+    if (contextLost) return;
     const bounds = canvas.getBoundingClientRect();
     const mark = artwork.getBoundingClientRect();
     const { width, height } = bounds;
@@ -181,14 +207,14 @@ export function startAuthParticles({
 
     const small = compact.matches || (space && mark.width <= 80);
     const maxDensity = highPerformance ? (small ? 1.75 : 2) : (small ? 1.5 : 1.75);
-    const density = Math.min(window.devicePixelRatio || 1, maxDensity);
+    const density = Math.min(window.devicePixelRatio || 1, maxDensity) * quality;
     const pixelWidth = Math.max(1, Math.round(width * density));
     const pixelHeight = Math.max(1, Math.round(height * density));
     if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
     }
-    context.setTransform(density, 0, 0, density, 0, 0);
+    context?.setTransform(density, 0, 0, density, 0, 0);
     const firstPaint = !scene;
     scene = {
       width,
@@ -198,29 +224,49 @@ export function startAuthParticles({
       centerY: mark.top - bounds.top + mark.height / 2,
       scale: Math.min(mark.width * (space ? 0.46 : 0.38), mark.height * 0.43, 220),
     };
+    renderer?.resize(scene);
     draw();
     if (firstPaint) syncMotion();
   }
 
   function animate(now: number) {
-    const interval = 1000 / (highPerformance ? 60 : 30);
-    if (lastPaint === null || now - lastPaint >= interval - 1) {
-      if (lastPaint !== null) time += Math.min(now - lastPaint, 80) / 1000;
-      lastPaint = now;
-      draw();
+    const elapsed = lastPaint === null ? 0 : now - lastPaint;
+    lastPaint = now;
+    time += Math.min(elapsed, 80) / 1000;
+    // Sample the browser cadence. Change backing resolution only after sustained
+    // misses, and wait several healthy windows before increasing it again.
+    if (elapsed >= 3) {
+      fastest = Math.min(fastest, elapsed);
+      if (elapsed > fastest * 1.5) misses++;
+      if (++samples >= 90) {
+        stable = misses <= 2 ? stable + 1 : 0;
+        const next = misses > 15 ? Math.max(.75, quality - .125)
+          : stable >= 3 ? Math.min(1, quality + .125) : quality;
+        samples = misses = 0;
+        fastest = Infinity;
+        if (next !== quality) {
+          stable = 0;
+          quality = next;
+          resize();
+          return syncMotion();
+        }
+      }
     }
+    draw();
     frame = requestAnimationFrame(animate);
   }
 
   function syncMotion() {
     cancelAnimationFrame(frame);
     lastPaint = null;
+    fastest = Infinity;
+    samples = misses = stable = 0;
     const motionDisabled = reducedMotion.matches || contextLost;
     if (toggle) {
       if (motionDisabled && document.activeElement === toggle) focusFallback?.();
       toggle.hidden = motionDisabled;
     }
-    if (scene && !paused && !motionDisabled && !document.hidden) frame = requestAnimationFrame(animate);
+    if (scene && onscreen && !paused && !motionDisabled && !document.hidden) frame = requestAnimationFrame(animate);
   }
 
   toggle?.addEventListener('click', () => {
@@ -229,12 +275,15 @@ export function startAuthParticles({
     toggle.setAttribute('aria-label', paused ? 'Resume particle animation' : 'Pause particle animation');
     syncMotion();
   }, listenerOptions);
-  canvas.addEventListener('contextlost', () => {
+  canvas.addEventListener(gl ? 'webglcontextlost' : 'contextlost', event => {
+    if (gl) event.preventDefault();
     contextLost = true;
     delete layout.dataset.particles;
     syncMotion();
   }, listenerOptions);
-  canvas.addEventListener('contextrestored', () => {
+  canvas.addEventListener(gl ? 'webglcontextrestored' : 'contextrestored', () => {
+    renderer = setup();
+    if (gl && !renderer) return;
     contextLost = false;
     resize();
     syncMotion();
@@ -243,6 +292,11 @@ export function startAuthParticles({
   document.addEventListener('visibilitychange', syncMotion, listenerOptions);
   window.addEventListener('resize', resize, listenerOptions);
 
+  const visibility = new IntersectionObserver(([entry]) => {
+    onscreen = entry.isIntersecting;
+    syncMotion();
+  });
+  visibility.observe(canvas);
   const observer = new ResizeObserver(resize);
   observer.observe(layout);
   observer.observe(artwork);
@@ -250,6 +304,7 @@ export function startAuthParticles({
     const enabled = readPerformancePreference() === 'high';
     if (enabled === highPerformance) return;
     highPerformance = enabled;
+    quality = 1;
     resize();
   });
   resize();
@@ -257,6 +312,8 @@ export function startAuthParticles({
   return () => {
     cancelAnimationFrame(frame);
     observer.disconnect();
+    visibility.disconnect();
+    renderer?.destroy();
     listeners.abort();
     unsubscribe();
     delete layout.dataset.particles;
