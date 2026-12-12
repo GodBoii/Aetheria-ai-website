@@ -1,5 +1,6 @@
 import { ToolPreferences } from '../workspace/ToolSettings';
 import { useContext, useState } from 'react';
+import { PerformanceCookieSetting } from '../PerformanceCookies';
 import {
   deviceOptions, type DeviceSettings, unavailableReason,
 } from '../onboarding/deviceSettings';
@@ -100,6 +101,7 @@ export function DevicePanels({ section, settings, theme, onChange, onTheme }: Pr
             </label>
           );
         })}
+        {section === 'general' && <PerformanceCookieSetting />}
         {message && <p className="account-error" role="status">{message}</p>}
       </div>
     </section>
