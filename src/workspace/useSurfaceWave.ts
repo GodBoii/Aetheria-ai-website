@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react';
-import { snapshot, WaveController, type WaveOptions } from 'distortion-waves';
+import { WaveController, type WaveOptions } from 'distortion-waves';
 import { readPerformancePreference } from '../performance-preference';
 
 const designs = {
@@ -97,38 +97,8 @@ export function useSurfaceWave(ref: RefObject<HTMLElement | null>, surface: Surf
             particleLife: .36, ...design.waveStyle,
           },
           onFinish: stop,
-          async capture({ width, height, scale, ignore }) {
-            // Let the leading edge render before the snapshot starts.
-            await new Promise<void>(resolve => {
-              requestAnimationFrame(() => window.setTimeout(resolve, 0));
-            });
-            if (signal.aborted) return document.createElement('canvas');
-            const result = await snapshot(target, {
-              width, height, scale, background: decoration.backgroundColor,
-              skip: element => ignore(element) || element.matches('iframe, video, dialog:not([open]), .home-dock, .home-dock-toggle'),
-              force: element => element === target ? {
-                position: 'absolute',
-                left: `${-target.clientLeft}px`,
-                top: `${-target.clientTop}px`,
-                right: 'auto',
-                bottom: 'auto',
-                width: `${target.offsetWidth}px`,
-                height: `${target.offsetHeight}px`,
-                'box-sizing': 'border-box',
-                'min-width': '0',
-                'min-height': '0',
-                'max-width': 'none',
-                'max-height': 'none',
-                margin: '0',
-                transform: 'none',
-                opacity: '1',
-                visibility: 'visible',
-                'border-radius': '0',
-                'box-shadow': 'none',
-              } : undefined,
-            });
-            return result.canvas;
-          },
+          // Composite the wave over the live UI without cloning the workspace.
+          capture: false,
         });
         renderer.play({ source, focus });
         if (!renderer.debug.webgl) stop();
