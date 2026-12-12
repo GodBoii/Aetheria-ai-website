@@ -1,4 +1,5 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useRef, useState } from 'react';
+import { useThreadScroll } from '../workspace/useThreadScroll';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiRequest } from '../account-api';
@@ -94,7 +95,7 @@ function HistoryContent({ sessionId, request, theme, onClose }: { sessionId: str
   );
 }
 
-function Markdown({ children }: { children: string }) {
+const Markdown = memo(function Markdown({ children }: { children: string }) {
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml
       components={{
@@ -104,7 +105,7 @@ function Markdown({ children }: { children: string }) {
       }}
     >{children}</ReactMarkdown>
   );
-}
+});
 
 export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onOpenCreation, onRename, onDelete }: HistoryReaderProps) {
   const [transcript, setTranscript] = useState<LoadState<HistoryTranscript>>({ kind: 'loading' });
@@ -115,8 +116,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
   const historyRead = useRef<AbortController>(null);
   const back = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLButtonElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
-  const follow = useRef(false);
+  const { scroll, thread, followLatest } = useThreadScroll(transcript.kind === 'ready', false);
   const tools = useContext(ToolPreferences)?.values ?? defaultTools;
   const details = transcript.kind === 'ready' ? transcript.value : null;
   const title = titleOverride ?? session?.title ?? details?.title ?? 'Conversation';
@@ -164,10 +164,6 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
     return pages.reverse().flatMap(page => page.turns.map(({ question, answer }) => ({ prompt: question, answer, files: [] })));
   });
 
-  useLayoutEffect(() => {
-    if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [run.turns, run.questions]);
-
   useEffect(() => {
     back.current?.focus();
   }, []);
@@ -206,10 +202,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
           </div>
         )}
       </header>
-      <div className="history-reader-body" inert={showContent} ref={scroll} onScroll={event => {
-        const area = event.currentTarget;
-        follow.current = area.scrollHeight - area.clientHeight - area.scrollTop < 95;
-      }}>
+      <div className="history-reader-body" inert={showContent} ref={scroll}>
         {transcript.kind === 'loading' && <p className="history-state" role="status">Loading conversation…</p>}
         {transcript.kind === 'error' && (
           <div className="history-state" role="alert">
@@ -221,7 +214,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
           </div>
         )}
         {details && (
-          <>
+          <div ref={thread}>
             {details.beforeTurn !== null && <button type="button" disabled={loadingEarlier} onClick={() => void showEarlier()}>
               {loadingEarlier ? 'Loading earlier messages…' : 'Load earlier messages'}
             </button>}
@@ -271,7 +264,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
             {run.questions && <QuestionForm key={run.questions.requestId} value={run.questions}
               onSubmit={answers => run.questions ? run.submitAnswers(run.questions, answers) : Promise.resolve()}
               onStop={() => void run.stop()} />}
-          </>
+          </div>
         )}
       </div>
       {details && workspace === 'computer' && <p className="history-desktop-only">Resume in the Aetheria desktop app</p>}
@@ -285,8 +278,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         </p>}
         <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state}
           onStop={() => void run.stop()} onSend={input => {
-            follow.current = true;
-            if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+            followLatest();
             return run.send(input);
           }} />
       </>}
