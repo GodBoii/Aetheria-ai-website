@@ -1,0 +1,41 @@
+.performance-cookies {
+  position: fixed;
+  z-index: 20;
+  inset-inline-end: max(12px, env(safe-area-inset-right));
+  inset-block-end: max(12px, env(safe-area-inset-bottom));
+  inline-size: min(25rem, calc(100% - 24px));
+  padding: 14px;
+  border: 1px solid #68627e;
+  border-radius: 16px;
+  background: #17162b;
+  color: #f5f0fd;
+  box-shadow: 0 8px 28px #08071780;
+}
+
+.performance-cookies h2 { margin: 0; font-size: 1rem; }
+.performance-cookies p { margin: 4px 0 12px; color: #d4cce4; font-size: .875rem; line-height: 1.45; }
+.performance-cookies-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.performance-cookies-actions button {
+  flex: 1 1 auto;
+  min-block-size: 44px;
+  padding: 6px 10px;
+  border: 1px solid #817896;
+  border-radius: 9px;
+  background: #211f37;
+  color: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.performance-cookies-actions button:hover { background: #35304b; }
+.performance-cookies-actions button:active { background: #45405d; }
+.performance-cookies-actions button:focus-visible { outline: 2px solid #e6d8ff; outline-offset: 2px; }
+
+@media (max-width: 720px) {
+  .performance-cookies {
+    inset-block-start: max(12px, env(safe-area-inset-top));
+    inset-block-end: auto;
+  }
+}
