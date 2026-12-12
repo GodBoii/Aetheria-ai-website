@@ -27,11 +27,18 @@ export function RunningChatsProvider({ request, currentId, onOpen, children }: {
 
   useEffect(() => {
     const controller = new AbortController();
+    setChats([]);
+    setStatus('loading');
     const { signal } = controller;
     let pending = false;
+    let queued = false;
     let timer: number | undefined;
     async function load() {
-      if (document.hidden || pending) return;
+      if (document.hidden || signal.aborted) return;
+      if (pending) {
+        queued = true;
+        return;
+      }
       window.clearTimeout(timer);
       pending = true;
       let interval = 10_000;
@@ -41,14 +48,15 @@ export function RunningChatsProvider({ request, currentId, onOpen, children }: {
         setChats(rows);
         setStatus('ready');
         interval = rows.length ? 4_000 : 15_000;
-      } catch {
+      } catch (error) {
         if (!signal.aborted) {
-          setChats([]);
+          if (error instanceof Error && 'status' in error && (error.status === 401 || error.status === 403)) setChats([]);
           setStatus('error');
         }
       } finally {
         pending = false;
-        if (!signal.aborted) timer = window.setTimeout(load, interval);
+        if (!signal.aborted) timer = window.setTimeout(load, queued ? 0 : interval);
+        queued = false;
       }
     }
     function reload() { void load(); }
@@ -57,12 +65,14 @@ export function RunningChatsProvider({ request, currentId, onOpen, children }: {
     document.addEventListener('visibilitychange', reload);
     window.addEventListener('focus', reload);
     window.addEventListener('online', reload);
+    window.addEventListener('active-runs-changed', reload);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', reload);
       window.removeEventListener('focus', reload);
       window.removeEventListener('online', reload);
+      window.removeEventListener('active-runs-changed', reload);
     };
   }, [request]);
 
@@ -145,7 +155,7 @@ export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect
       <section className="running-chats-panel" ref={panel} id={panelId} aria-label="Running chats" hidden={!open}>
         <h2>Running chats</h2>
         {status === 'loading' && <p role="status">Loading chats…</p>}
-        {status === 'error' && <p role="status">Could not refresh running chats. <button type="button" onClick={refresh}>Retry</button></p>}
+        {status === 'error' && <p role="status">Could not refresh running chats. {chats.length > 0 && 'Showing the last known status. '}<button type="button" onClick={refresh}>Retry</button></p>}
         {status === 'ready' && chats.length === 0 && <p role="status">No background task is running.</p>}
         {chats.length > 0 && <ul>{chats.map(chat => (
           <li key={chat.conversationId}>
