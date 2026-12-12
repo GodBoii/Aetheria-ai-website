@@ -64,7 +64,7 @@ after(async () => {
 
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
     reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, reasoningReconnect, serviceWorkers = 'block',
-    savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false } = {}) {
+    savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch });
     t.after(() => context.close());
     const page = await context.newPage();
@@ -91,10 +91,21 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
                 return;
             }
             if (!message.startsWith('42')) return;
-            const [event, data] = JSON.parse(message.slice(2));
+            const packet = message.indexOf('[');
+            const acknowledgement = message.slice(2, packet);
+            const [event, data] = JSON.parse(message.slice(packet));
             const body = typeof data === 'string' ? JSON.parse(data) : data;
             if (!body) return;
             calls.push({ type: 'socket', event, body });
+            if (event === 'send_message' && onChat && await onChat({ body, emit, receipt: fields => {
+                socket.send('43' + acknowledgement + JSON.stringify([{ conversationId: body.conversationId,
+                    messageId: body.id, accepted: true, ...fields }]));
+            } })) return;
+            if (acknowledgement) {
+                assert.equal(body.supports_send_ack, true);
+                socket.send('43' + acknowledgement + JSON.stringify([{ accepted: true,
+                    conversationId: body.conversationId, messageId: body.id, replayed: false }]));
+            }
             if (event === 'submit_user_answers') {
                 const valid = typeof body.submissionId === 'string'
                     && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.submissionId);
@@ -1684,6 +1695,265 @@ test('returning accounts send an attachment, review a plan and open saved chats 
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
     assert.equal(await page.getByRole('main', { name: 'Aetheria conversation' }).count(), 0);
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
+    assert.deepEqual(errors, []);
+});
+
+for (const width of [1440, 390]) {
+    test(`shared turn recovery and retry at ${width}px`, async t => {
+        let writes = 0;
+        const sent = [];
+        const { page, errors } = await fixture(t, { width, finished: true, creation: true, onChat({ body, emit, receipt }) {
+            sent.push(body);
+            receipt({});
+            const ids = { conversationId: body.conversationId, messageId: body.id };
+            if (sent.length === 1) {
+                writes++;
+                emit('agent_step', { ...ids, id: body.id, type: 'tool_end', tool_call_id: 'saved',
+                    name: 'update_user_memory', tool: { result: 'Saved' } });
+                emit('response', { ...ids, id: body.id, content: 'Partial answer.', streaming: true });
+                emit('run_status', { ...ids, status: 'failed', error: 'Private provider details',
+                    failure: { code: 'provider_rate_limited', retryable: true } });
+            } else {
+                for (let index = 0; index < 100; index++) {
+                    emit('error', { conversationId: 'other', messageId: body.id, message: 'Wrong conversation' });
+                    emit('run_status', { ...ids, messageId: sent[0].id, status: 'failed' });
+                }
+                emit('media_generated', { id: sent[0].id, conversationId: body.conversationId,
+                    artifactId: creationVideoId, mediaType: 'video', mediaUrl: creationVideoUrl });
+                emit('response', { ...ids, id: body.id, content: 'Waiting for final', streaming: true });
+            }
+            return true;
+        } });
+        await page.route(backendOrigin + '/api/conversations/*/view?*', route => {
+            const last = sent.at(-1);
+            return route.fulfill({ json: { conversationId: last.conversationId, messageId: last.id,
+                status: 'completed', content: 'Recovered final answer.' } });
+        });
+        await page.goto(origin);
+        await signIn(page);
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Test partial delivery');
+        await page.getByRole('button', { name: 'Send message', exact: true }).click();
+        await page.getByText('Partial answer.', { exact: true }).waitFor();
+        await page.getByText('The provider is busy. Try again shortly.').waitFor();
+        await page.getByRole('button', { name: 'Retry message' }).click();
+        await page.getByText('Waiting for final', { exact: true }).waitFor();
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await page.getByText('Recovered final answer.', { exact: true }).waitFor();
+        assert.equal(await page.locator('.conversation-turn').count(), 2);
+        assert.equal(await page.locator('.conversation-turn .conversation-error').count(), 1);
+        assert.equal(await page.locator('.conversation-turn').last().locator('video').count(), 0);
+        assert.equal(await page.locator('.conversation-turn').first().locator('video').count(), 1);
+        assert.equal(await page.getByText('Private provider details').count(), 0);
+        assert.equal(sent.length, 2);
+        assert.equal(writes, 1);
+        assert.notEqual(sent[0].id, sent[1].id);
+        assert.equal(sent[0].conversationId, sent[1].conversationId);
+        assert.ok(sent.every(body => body.supports_send_ack && body.deviceType === 'web'));
+        await page.route(backendOrigin + '/api/sessions/saved-chat/history*', route => route.fulfill({ json: { runs: [
+            { run_id: 'first', content: 'Partial answer.', outcome: 'failed', failure: { code: 'provider_rate_limited' } },
+            { run_id: 'second', content: 'Recovered final answer.', outcome: 'completed' },
+        ] } }));
+        await page.reload();
+        await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+        await clickComposerAction(page, 'View chat history');
+        await page.getByRole('button', { name: /^Saved conversation/ }).click();
+        await page.locator('.history-turn').getByText('The provider is busy. Try again shortly.').waitFor();
+        assert.equal(await page.locator('.history-turn').count(), 2);
+        assert.deepEqual(errors, []);
+    });
+}
+
+test('Creation refreshes an expired cut once and keeps its identity across desktop and phone layouts', async t => {
+    const { page, errors } = await fixture(t, { width: 1440, height: 900, finished: true, creation: true });
+    let expired = 0;
+    let renewalReads = 0;
+    const expiredUrl = 'https://preview.example.test/expired.webm';
+    await page.route(expiredUrl, route => {
+        expired++;
+        return route.fulfill({ status: 403 });
+    });
+    await page.route(backendOrigin + '/api/sessions/saved-creation/content', route => {
+        if (expired) renewalReads++;
+        return route.fulfill({ json: { content: [
+            { content_type: 'upload', reference_id: creationVideoId, signed_url: creationVideoUrl,
+                metadata: { filename: 'Upload.webm', mime_type: 'video/webm' } },
+            { content_type: 'upload', reference_id: creationSecondVideoId, signed_url: expired ? creationVideoUrl : expiredUrl,
+                metadata: { filename: 'Selected cut.webm', mime_type: 'video/webm', creation_revision: 'revision-2' } },
+        ] } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByText('Saved trailer', { exact: true }).click();
+    await page.getByRole('button', { name: 'Open in Creation Workspace' }).click();
+    const select = page.getByRole('combobox', { name: 'Video to review' });
+    await select.waitFor();
+    await page.waitForFunction(() => document.querySelector('video[data-revision="revision-2"]')?.videoWidth === 96);
+    assert.equal(expired, 1);
+    assert.equal(renewalReads, 1);
+    await select.selectOption(creationVideoId);
+    await page.locator('video[aria-label="Upload.webm"]').waitFor();
+    assert.equal(await page.locator('form.creation-note').count(), 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Work', exact: true }).click();
+    await page.getByRole('group', { name: 'Creation work' }).getByRole('button', { name: 'Video', exact: true }).click();
+    const viewer = page.getByRole('dialog', { name: 'Video', exact: true });
+    await viewer.locator('video[data-artifact-id="' + creationVideoId + '"]').waitFor();
+    await viewer.getByRole('button', { name: 'Selected cut.webm' }).click();
+    await viewer.getByLabel('Frame note').waitFor();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await select.waitFor();
+    assert.equal(await select.inputValue(), creationSecondVideoId);
+    assert.deepEqual(errors, []);
+});
+
+test('two tabs retain stale discovery and converge after stopping a turn from the phone', async t => {
+    let row;
+    let offline = false;
+    let stopped = false;
+    let stops = 0;
+    const { page, errors } = await fixture(t, { finished: true, onChat({ body, receipt, emit }) {
+        row = { conversationId: body.conversationId, messageId: body.id, title: 'Shared job', status: 'running' };
+        receipt({});
+        emit('response', { id: body.id, content: 'Work in progress', streaming: true });
+        return true;
+    } });
+    const context = page.context();
+    await context.route(backendOrigin + '/api/conversations/active', route => offline
+        ? route.fulfill({ status: 503, json: { error: 'offline' } })
+        : route.fulfill({ json: { runs: row && !stopped ? [row] : [] } }));
+    await context.route(backendOrigin + '/api/conversations/*/view?*', route => {
+        assert.equal(new URL(route.request().url()).searchParams.get('messageId'), row.messageId);
+        return route.fulfill({ json: { ...row, prompt: 'Run in both tabs', status: stopped ? 'cancelled' : 'running',
+            sequence: 1, content: 'Work in progress' } });
+    });
+    await context.route(backendOrigin + '/api/conversations/*/cancel', route => {
+        assert.deepEqual(route.request().postDataJSON(), { messageId: row.messageId });
+        stops++;
+        stopped = true;
+        return route.fulfill({ status: 202, json: { accepted: true, messageId: row.messageId } });
+    });
+    await context.route(backendOrigin + '/api/sessions/*/history', route => route.fulfill({ json: { runs: [] } }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Run in both tabs');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByText('Work in progress', { exact: true }).waitFor();
+    const phone = await context.newPage();
+    phone.setDefaultTimeout(12_000);
+    await phone.setViewportSize({ width: 390, height: 844 });
+    await phone.goto(origin);
+    await phone.getByRole('button', { name: 'Workspace sidebar' }).click();
+    await phone.getByRole('button', { name: 'Running chats', exact: true }).click();
+    const job = phone.getByRole('button', { name: 'Shared job Running' });
+    await job.waitFor();
+    offline = true;
+    await phone.evaluate(() => window.dispatchEvent(new Event('online')));
+    await phone.getByText(/Showing the last known status/).waitFor();
+    offline = false;
+    await job.click();
+    await phone.getByText('Work in progress', { exact: true }).waitFor();
+    await phone.getByRole('button', { name: 'Stop response', exact: true }).click();
+    await phone.getByText('Response stopped.', { exact: true }).waitFor();
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.getByText('Response stopped.', { exact: true }).waitFor();
+    assert.equal(stops, 1);
+    assert.deepEqual(errors, []);
+});
+
+test('a hidden tab reconciles a lost final event on return without another send', async t => {
+    let sent;
+    let sends = 0;
+    const { page, errors } = await fixture(t, { finished: true, onChat({ body, receipt, emit }) {
+        sends++;
+        sent = body;
+        receipt({});
+        emit('response', { id: body.id, content: 'Before hiding', streaming: true });
+        return true;
+    } });
+    let completed = false;
+    await page.route(backendOrigin + '/api/conversations/*/view?*', route => route.fulfill({ json: {
+        conversationId: sent.conversationId, messageId: sent.id, status: completed ? 'completed' : 'running',
+        content: completed ? 'Finished in background' : 'Before hiding',
+    } }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Continue in background');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByText('Before hiding', { exact: true }).waitFor();
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    completed = true;
+    await page.evaluate(() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.getByText('Finished in background', { exact: true }).waitFor();
+    assert.equal(sends, 1);
+    assert.equal(await page.locator('.conversation-turn').count(), 1);
+    assert.deepEqual(errors, []);
+});
+
+test('local Stop keeps the composer busy until the server confirms cancellation', async t => {
+    let run;
+    let cancelled = false;
+    const { page, errors } = await fixture(t, { width: 390, finished: true, onChat({ body, receipt }) {
+        run = { conversationId: body.conversationId, messageId: body.id };
+        receipt({});
+        return true;
+    } });
+    await page.route(backendOrigin + '/api/conversations/*/cancel', route => {
+        assert.deepEqual(route.request().postDataJSON(), { messageId: run.messageId });
+        return route.fulfill({ status: 202, json: { ...run, accepted: true } });
+    });
+    await page.route(backendOrigin + '/api/conversations/*/view?*', route => route.fulfill({
+        json: { ...run, status: cancelled ? 'cancelled' : 'running', content: 'Draft answer' },
+    }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Cancel my request');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.conversation-turn'));
+    await page.getByRole('button', { name: 'Stop response', exact: true }).click();
+    const stopping = page.getByRole('button', { name: 'Stopping response', exact: true });
+    await stopping.waitFor();
+    assert.equal(await stopping.isDisabled(), true);
+    cancelled = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.getByText('Response stopped.', { exact: true }).waitFor();
+    await page.getByText('Draft answer', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('uncertain delivery retries the same ID and a refused send restores the composer', async t => {
+    const attempts = [];
+    const { page, errors } = await fixture(t, { finished: true, onChat({ body, receipt }) {
+        attempts.push(body);
+        if (attempts.length === 1) receipt({ messageId: 'wrong' });
+        if (attempts.length === 2) receipt({ replayed: true });
+        if (attempts.length === 3) receipt({ accepted: false, message: 'Already running' });
+        return true;
+    } });
+    await page.route(backendOrigin + '/api/conversations/*/view?*', route => attempts.length === 1
+        ? route.fulfill({ status: 404, json: { error: 'Unavailable' } })
+        : route.fulfill({ json: { conversationId: attempts[0].conversationId, messageId: attempts[0].id,
+            status: 'completed', content: 'Already delivered' } }));
+    await page.goto(origin);
+    await signIn(page);
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('Confirm this request');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry message' }).click();
+    await page.getByText('Already delivered', { exact: true }).waitFor();
+    assert.deepEqual(attempts[0], attempts[1]);
+    assert.equal(await page.locator('.conversation-turn').count(), 1);
+    await input.fill('Keep this draft');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByText('Already running', { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), 'Keep this draft');
     assert.deepEqual(errors, []);
 });
 
