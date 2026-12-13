@@ -1,0 +1,97 @@
+.turn-failure {
+  --error-ink: #9c2536;
+  --error-icon: #c03548;
+  --error-fill: #fff2f3;
+  --error-line: #f5cbd0;
+  --retry-fill: #a2293b;
+  --retry-ink: #fff;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  margin: 14px 0 10px;
+  padding: 5px 15px;
+  min-height: 44px;
+  border: 1px solid var(--error-line);
+  border-radius: 28px;
+  background: var(--error-fill);
+  color: var(--error-ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 500;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.turn-failure > span:is(.conversation-error, .history-error) { color: inherit; }
+
+.turn-failure:has(button) {
+  padding-inline-end: 5px;
+}
+
+[data-theme="dark"] .turn-failure {
+  --error-ink: #ffbdc1;
+  --error-icon: #ff818a;
+  --error-fill: #271619;
+  --error-line: #603037;
+  --retry-fill: #ffd3d6;
+  --retry-ink: #48151c;
+}
+
+.turn-failure::before,
+.turn-failure > button::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: var(--symbol) center / contain no-repeat;
+}
+
+.turn-failure::before {
+  color: var(--error-icon);
+  --symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 7.5v5.6M12 16.6v.1'/%3E%3C/svg%3E");
+}
+
+.turn-failure > button::before {
+  width: 15px;
+  height: 15px;
+  --symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 10a8.5 8.5 0 1 1 1 6M3.5 4.5V10H9'/%3E%3C/svg%3E");
+}
+
+.turn-failure > button[type="button"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  margin: 0 0 0 3px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--retry-fill);
+  color: var(--retry-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.turn-failure > button[type="button"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--retry-fill) 90%, var(--retry-ink));
+}
+
+.turn-failure > button:focus-visible {
+  outline: 2px solid var(--error-icon);
+  outline-offset: 2px;
+}
+
+.turn-failure > button:active:not(:disabled) { transform: scale(.97); }
+.turn-failure > button:disabled { opacity: .6; cursor: wait; }
+
+@media (pointer: coarse) {
+  .turn-failure > button[type="button"] { min-height: 44px; }
+}
