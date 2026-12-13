@@ -261,10 +261,8 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                   {run.plan?.run.id === turn.id && <MessageMarkdown text={run.plan.text} session={{ id: sessionId, request }} />}
                   {turn.answer && <MessageMarkdown text={turn.answer} complete={!active} media={turn.media} session={{ id: sessionId, request }} />}
                   {turn.media.map(({ src, title, kind }) => (
-                    <PreviewViewer key={src} title={title} panByDefault={kind !== 'video'}>
-                      {kind === 'video' ? <video className="conversation-media" src={src} controls playsInline preload="metadata" aria-label={title} />
-                        : <OutputImage src={src} alt={title} />}
-                    </PreviewViewer>
+                    kind === 'video' ? <video key={src} className="canvas-playback" src={src} controls playsInline preload="metadata" aria-label={title} />
+                      : <PreviewViewer key={src} title={title} panByDefault><OutputImage src={src} alt={title} /></PreviewViewer>
                   ))}
                   {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                   {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
