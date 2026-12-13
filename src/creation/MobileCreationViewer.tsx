@@ -71,7 +71,7 @@ export function MobileCreationViewer({ request, conversationId, view, videos, vi
     onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
     {view === 'skills' ? <CreationSkills request={request} conversationId={conversationId} headingId={title} onClose={dismiss} /> : <>
     <header>
-      <h2 id={title}><HomeIcon name="film" /> Video</h2>
+      <h2 id={title}><HomeIcon name="film" /> Video Canvas</h2>
       <button type="button" className="creation-viewer-dismiss" aria-label="Close viewer" onClick={dismiss}><HomeIcon name="close" /></button>
     </header>
     <div className="mobile-creation-panel">
