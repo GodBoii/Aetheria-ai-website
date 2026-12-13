@@ -33,6 +33,8 @@ export interface Turn {
   presentations: Presentation[];
   error?: string;
   retryable?: boolean;
+  retryId?: string;
+  retryPlan?: boolean;
 }
 export type ConversationMedia = {
   src: string;
@@ -235,7 +237,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         ...blankTurn(turn.id, turn.question),
         answer: turn.answer,
         error: turn.error,
-        retryable: turn.retryable,
+        retryable: turn.retryable, retryId: turn.retryId, retryPlan: turn.retryPlan,
         activity: turn.activity,
       })));
       setReadStatus('ready');
@@ -295,7 +297,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           const updated = {
             ...previous, id: selection.id, prompt: view.prompt ?? previous.prompt,
             answer: view.answer ?? previous.answer, activity: view.activity ?? previous.activity,
-            error: view.error, retryable: view.retryable,
+            error: view.error, retryable: view.retryable, retryId: view.retryId, retryPlan: view.retryPlan,
           };
           const prior = current.filter(turn => turn.id !== selection.id && turn.id !== view.runId);
           return [...prior, updated];
@@ -385,7 +387,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         || (value.requestId !== run.requestId && value.messageId !== run.id)) return;
       if ((value.requestId != null && value.requestId !== run.requestId) || (value.messageId != null && value.messageId !== run.id)) return;
       if (value.success === false) {
-        updateTurn(run.id, turn => ({ ...turn, error: hasText(value.error) ? value.error : 'Could not create the plan.' }));
+        updateTurn(run.id, turn => ({ ...turn, ...turnOutcome('failed', value.failure) }));
         finishRun(run.id);
         return;
       }
@@ -454,7 +456,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           return;
         }
         updateTurn(id, turn => ({ ...turn, answer: run.requestId ? turn.answer : view.answer || turn.answer,
-          activity: view.activity?.length ? view.activity : turn.activity, error: view.error, retryable: view.retryable }));
+          activity: view.activity?.length ? view.activity : turn.activity, error: view.error, retryable: view.retryable, retryId: view.retryId, retryPlan: view.retryPlan }));
         if (run.requestId && view.status === 'completed' && view.answer) setPlan({ run, text: view.answer });
         finishRun(id);
       } catch (error) {
@@ -604,15 +606,15 @@ export function useConversation({ request, conversationId, restore, resume, cont
     return () => window.clearInterval(timer);
   }, [enabled, visible, activeTurnId]);
 
-  const send = useCallback(async (input: TurnRequest, { approved, queuedId, retry }: { approved?: Run; queuedId?: string; retry?: Run } = {}) => {
+  const send = useCallback(async (input: TurnRequest, { approved, queuedId, retry, retryOf }: { approved?: Run; queuedId?: string; retry?: Run; retryOf?: string } = {}) => {
     if (savedComputer) throw new Error('Continue computer-control chats in the Aetheria desktop app.');
     const transport = wire.current;
     if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     if (active.current || remote.current) throw new Error('Wait for the current response to finish.');
-    if (!input.prompt.trim() && !input.files.length && !context.length && !approved && !retry) return;
+    if (!input.prompt.trim() && !input.files.length && !context.length && !approved && !retry && !retryOf) return;
     const useCreation = creation ?? savedCreation;
     const usePlan = input.plan;
-    const id = retry?.uncertain ? retry.id : queuedId ?? crypto.randomUUID();
+    const id = retry?.uncertain && !retryOf ? retry.id : queuedId ?? crypto.randomUUID();
     const run: Run = {
       id,
       requestId: usePlan ? crypto.randomUUID() : undefined,
@@ -635,7 +637,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
     lastRun.current = run;
     try {
       let message = input.prompt.trim();
-      if (!approved && !retry?.payload) {
+      if (!approved && !retry?.payload && !retryOf) {
         const { attachments, inline } = await prepareMessageFiles(input.files, request, signal, input.ultra);
         run.attachments = attachments;
         for (const file of inline) message += `\n\nAttached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``;
@@ -650,7 +652,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
           + JSON.stringify(notes);
       }
       const selected = run.context.map(item => ({ session_id: item.id, title: item.title }));
-      run.payload = retry?.payload ? { ...retry.payload, id } : {
+      run.payload = retryOf ? { id, conversationId, retryOf, requestId: run.requestId }
+        : retry?.payload ? { ...retry.payload, id } : {
         ...(usePlan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
         conversationId,
         message,
@@ -664,7 +667,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           workspace_context: project ? { site_id: project.site_id, deployment_id: project.deployment_id,
             hostname: project.hostname, project_name: project.project_name } : {} } : {}),
       };
-      const result = await transport.send(usePlan ? 'plan_request' : 'send_message', run.payload, signal, () => {
+      const result = await transport.send(usePlan && !run.payload.retryOf ? 'plan_request' : 'send_message', run.payload, signal, () => {
         run.sent = true;
         run.confirming = true;
         setConfirmingId(id);
@@ -680,7 +683,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (run.uncertain || result === 'replayed') reconcile.current?.();
     } catch (error) {
       if (wire.current !== transport || active.current !== run) return;
-      if (retry?.uncertain) updateTurn(id, turn => ({ ...turn, error: errorText(error), retryable: false }));
+      if (retry?.uncertain && !retryOf) updateTurn(id, turn => ({ ...turn, error: errorText(error), retryable: false }));
       else setTurns(current => current.filter(turn => turn.id !== id));
       lastRun.current = retry ?? null;
       finishRun(id);
@@ -764,15 +767,24 @@ export function useConversation({ request, conversationId, restore, resume, cont
     });
   }
 
+  const latest = turns.at(-1);
+  const previous = lastRun.current?.id === latest?.id ? lastRun.current : null;
   return {
     conversationId, state, activeTurnId, connection, turns, plan, questions, notice, title, readStatus, send, stop, submitAnswers, truncated, savedCreation,
     contentRevision, confirming: Boolean(confirmingId && confirmingId === activeTurnId),
-    canRetry: Boolean(lastRun.current && lastRun.current.id === turns.at(-1)?.id && turns.at(-1)?.retryable !== false),
+    canRetry: Boolean(latest?.error && latest.retryable !== false && (previous || latest.retryId)),
     dismissPlan() { setPlan(null); },
     retryRead() { setReadRevision(current => current + 1); },
     async retry() {
-      const previous = lastRun.current;
-      if (previous) await send(previous.request, { retry: previous.requestId ? undefined : previous });
+      if (!latest?.error || latest.retryable === false) return;
+      if (previous?.uncertain && !latest.retryId) {
+        await send(previous.request, { retry: previous });
+        return;
+      }
+      const retryOf = latest.retryId ?? previous?.id;
+      if (!retryOf) return;
+      await send(previous?.request ?? { prompt: latest.prompt, files: [], plan: Boolean(latest.retryPlan),
+        memory: false, ultra: false }, { retryOf, retry: previous ?? undefined });
     },
   };
 }
