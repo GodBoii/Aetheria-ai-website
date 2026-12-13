@@ -133,7 +133,7 @@ export function ConversationWindow({
   const [workspaceWave, setWorkspaceWave] = useState<WaveOrigin>();
   const [activeSkill, setActiveSkill] = useState<VideoSkill>();
   const [skillRequest, setSkillRequest] = useState<{ skill: VideoSkill }>();
-  const [videoRequest, setVideoRequest] = useState<{ id: string }>();
+  const [videoRequest, setVideoRequest] = useState<{ id: string; note?: VideoNote }>();
   const [removingSkill, setRemovingSkill] = useState(false);
   const [videoNotes, setVideoNotes] = useState<VideoNote[]>([]);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
@@ -276,7 +276,10 @@ export function ConversationWindow({
   }
 
   function stageNote(note: VideoNote) {
-    setVideoNotes(current => [...current, note]);
+    const previous = videoRequest?.note;
+    setVideoNotes(current => previous && current.includes(previous)
+      ? current.map(item => item === previous ? note : item) : [...current, note]);
+    if (previous) setVideoRequest({ id: note.artifactId });
     setViewerExpanded(false);
   }
 
@@ -299,8 +302,8 @@ export function ConversationWindow({
     setSkillRequest(skill ? { skill } : undefined);
   }
 
-  function openVideo(id: string) {
-    setVideoRequest({ id });
+  function openVideo(id: string, note?: VideoNote) {
+    setVideoRequest({ id, note });
     if (desktop) openDesktop();
     else setMobileView('video');
   }
@@ -443,10 +446,13 @@ export function ConversationWindow({
           hasFrameNotes={creationMode && videoNotes.length > 0}
           attachmentAddon={creationMode && (videoNotes.length > 0 || (desktop && activeSkill)) && <>
             {videoNotes.map((note, index) => <div className="canvas-chip" key={note.artifactId + ':' + index}>
-              <button type="button" title={videoNoteText(note)} onClick={() => openVideo(note.artifactId)}>
+              <button type="button" title={videoNoteText(note)} onClick={() => openVideo(note.artifactId, note)}>
                 <HomeIcon name="film" />Video Canvas · {note.seconds.toFixed(2)}s
               </button>
-              <button type="button" aria-label="Remove frame note" onClick={() => setVideoNotes(current => current.filter(item => item !== note))}>
+              <button type="button" aria-label="Remove frame note" onClick={() => {
+                setVideoNotes(current => current.filter(item => item !== note));
+                if (videoRequest?.note === note) setVideoRequest({ id: note.artifactId });
+              }}>
                 <HomeIcon name="close" />
               </button>
             </div>)}
@@ -461,7 +467,10 @@ export function ConversationWindow({
             setLocalError('');
             const notes = creationMode ? videoNotes : [];
             await run.send(notes.length ? { ...input, plan: false, prompt: input.prompt || notes.map(videoNoteText).join('\n'), videoNotes: notes } : input);
-            if (notes.length) setVideoNotes(current => current.filter(note => !notes.includes(note)));
+            if (notes.length) {
+              setVideoNotes(current => current.filter(note => !notes.includes(note)));
+              if (videoRequest?.note) setVideoRequest({ id: videoRequest.id });
+            }
             if (homeDraftSeed) onHomeDraftSent();
           }}
           onStop={stop} onNewChat={creation ? onNewCreation : goHome} onOpenHistory={onOpenHistory}
