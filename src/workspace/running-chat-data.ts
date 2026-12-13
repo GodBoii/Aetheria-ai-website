@@ -6,21 +6,9 @@ export function turnOutcome(status: unknown, failure: unknown) {
   if (status === 'expired') return { error: 'The request for input expired.', retryable: false };
   if (status !== 'failed') return {};
   const detail = isRecord(failure) ? failure : {};
-  let error = 'Please try again in a moment.';
-  switch (detail.code) {
-    case 'provider_rate_limited':
-      error = typeof detail.retryAfterSeconds === 'number' && detail.retryAfterSeconds > 0
-        ? `The provider is busy. Try again in ${Math.ceil(detail.retryAfterSeconds)} seconds.`
-        : 'The provider is busy. Try again shortly.';
-      break;
-    case 'provider_timeout': error = 'The provider timed out. Try again shortly.'; break;
-    case 'worker_interrupted': error = 'The response was interrupted. Check completed actions before retrying.'; break;
-    case 'import_unavailable': error = 'Video import failed. Attach the recording instead.'; break;
-    case 'invalid_media_range': error = 'The edit exceeds the source duration. Adjust the timestamps.'; break;
-    case 'video_input_unavailable': error = 'The provider could not process the video. Try a different input.'; break;
-    case 'provider_payment_required': error = 'The provider declined this request due to a billing limit.'; break;
-  }
-  return { error, retryable: detail.retryable !== false };
+  return { error: 'Something went wrong.', retryable: true,
+    retryId: typeof detail.retryId === 'string' ? detail.retryId : undefined,
+    retryPlan: detail.plan === true };
 }
 
 export type RunningChat = {
