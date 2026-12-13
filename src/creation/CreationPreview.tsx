@@ -6,8 +6,9 @@ import { DesktopCreationPanel } from './DesktopCreationPanel';
 
 type Point = [number, number];
 
-function VideoReview({ video, request, conversationId, active, canStage, onStage, desktop }: {
+function VideoReview({ video, note, request, conversationId, active, canStage, onStage, desktop }: {
   video: ReviewVideo;
+  note?: VideoNote;
   request: ApiRequest;
   conversationId: string;
   active: boolean;
@@ -20,14 +21,14 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
   const [source, setSource] = useState(video.src);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
-  const resumeTime = useRef(0);
+  const resumeTime = useRef(note?.seconds ?? 0);
   const [dimensions, setDimensions] = useState<{ ratio: number; duration: number }>();
   const [time, setTime] = useState(0);
-  const [stamp, setStamp] = useState<number>();
+  const [stamp, setStamp] = useState(note?.seconds);
   const [drawing, setDrawing] = useState(false);
-  const [strokes, setStrokes] = useState<Point[][]>([]);
+  const [strokes, setStrokes] = useState<Point[][]>(note?.strokes ?? []);
   const [inProgress, setInProgress] = useState<Point[]>([]);
-  const [comment, setComment] = useState('');
+  const [comment, setComment] = useState(note?.comment ?? '');
   const [staged, setStaged] = useState(false);
 
   useEffect(() => {
@@ -176,7 +177,7 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
       </label>
       <div className="creation-actions">
         <span role="status">{staged ? 'Added to your message.' : !canStage ? 'Wait for the current response.' : ''}</span>
-        <button type="submit" disabled={!canStage || !comment.trim()}>Add to message</button>
+        <button type="submit" disabled={!canStage || !comment.trim()}>{note ? 'Update note' : 'Add to message'}</button>
       </div>
     </form>}
   </div>;
@@ -192,7 +193,7 @@ export function CreationPreview({ videos, request, conversationId, active, runni
   onStage: (note: VideoNote) => void;
   desktop?: Pick<ComponentProps<typeof DesktopCreationPanel>, 'heading' | 'expanded' | 'onExpand' | 'onClose'
     | 'onSkillChanged' | 'skillRequest' | 'selectedSkillId'>;
-  videoRequest?: { id: string };
+  videoRequest?: { id: string; note?: VideoNote };
   onSelect: (id: string) => void;
 }) {
   const heading = useId();
@@ -200,7 +201,8 @@ export function CreationPreview({ videos, request, conversationId, active, runni
   const revisions = videos.length > 1 && <select aria-label="Video to review" value={video?.id} onChange={event => onSelect(event.currentTarget.value)}>
         {videos.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </select>;
-  const player = video && <VideoReview key={video.id} video={video} request={request} conversationId={conversationId}
+  const note = videoRequest?.note?.artifactId === video?.id ? videoRequest?.note : undefined;
+  const player = video && <VideoReview key={JSON.stringify([video.id, note])} note={note} video={video} request={request} conversationId={conversationId}
     active={active} canStage={canStage} onStage={onStage} desktop={Boolean(desktop)} />;
   if (desktop) return <DesktopCreationPanel {...desktop} request={request} conversationId={conversationId} video={video}>
     {player ? <>{revisions}{player}</> : <div className="creation-desktop-empty" role="status">
