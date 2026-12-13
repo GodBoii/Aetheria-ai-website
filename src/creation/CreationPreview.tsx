@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ComponentProps, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ComponentProps, type PointerEvent } from 'react';
 import type { ApiRequest } from '../account-api';
 import { HomeIcon } from '../home/HomeIcon';
 import { videoDownloadUrl, type ReviewVideo, type VideoNote } from './creation-data';
@@ -90,6 +90,7 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
 
   const atStamp = stamp !== undefined && Math.abs(time - stamp) < .02;
   const seek = dimensions && <input type="range" aria-label={desktop ? 'Seek video' : 'Review timestamp'}
+    style={{ '--played': `${100 * time / dimensions.duration}%` } as CSSProperties}
     min={0} max={dimensions.duration} step=".001" value={time}
     onChange={event => {
       if (!player.current) return;
@@ -146,22 +147,25 @@ function VideoReview({ video, request, conversationId, active, canStage, onStage
       setStrokes([]);
       setDrawing(false);
     }}>
-      {desktop && seek}
+      {seek}
       <div className="creation-review-controls">
-        {desktop && <output aria-label="Video timestamp">{(stamp ?? time).toFixed(3)} s</output>}
+        <output aria-label="Video timestamp">{(stamp ?? time).toFixed(3)} s</output>
         <button type="button" aria-pressed={drawing} onClick={() => {
           player.current?.pause();
           setDrawing(value => !value);
-        }}>{desktop ? 'Pen' : <><HomeIcon name="pencil" /> Draw</>}</button>
-        {!desktop && <>{seek}<output aria-label="Note timestamp">{(stamp ?? time).toFixed(3)} s</output></>}
+        }}><HomeIcon name="pencil" /> Draw</button>
+        <button type="button" disabled={!strokes.length} onClick={() => {
+          setStrokes(current => current.slice(0, -1));
+          if (strokes.length === 1 && !comment.trim()) setStamp(undefined);
+        }}>Undo</button>
         {(desktop || strokes.length > 0) && <button type="button" className={desktop ? undefined : 'creation-icon-button'}
           aria-label="Clear marks" disabled={desktop && !strokes.length} onClick={() => {
           setStrokes([]);
           setStamp(undefined);
-        }}>{desktop ? 'Clear marks' : <HomeIcon name="trash" />}</button>}
+        }}><HomeIcon name="trash" /></button>}
       </div>
-      <label className="creation-field">{desktop ? 'What should change at this moment?' : 'Frame note'}
-        <textarea value={comment} rows={2} maxLength={2000} placeholder={desktop ? undefined : 'What should change at this timestamp?'}
+      <label className="creation-field">Frame note
+        <textarea value={comment} rows={2} maxLength={2000} placeholder="Ask a question or describe a change here"
           onFocus={() => player.current?.pause()}
           onChange={event => {
             const next = event.currentTarget.value;
