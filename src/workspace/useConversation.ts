@@ -23,6 +23,7 @@ export interface TurnRequest {
   videoNotes?: readonly VideoNote[];
 }
 export interface Turn {
+  exportStage?: { label: string; step: number };
   id: string;
   prompt: string;
   files: readonly File[];
@@ -519,6 +520,12 @@ export function useConversation({ request, conversationId, restore, resume, cont
     socket.on('run_catchup', catchup);
     socket.on('run_completed', fetchReplay);
     socket.on('run_stopped', fetchReplay);
+    socket.on('video_export_progress', (value: unknown) => {
+      if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.id)) return;
+      const { step, label } = value;
+      if (typeof step !== 'number' || !Number.isInteger(step) || step < 0 || step > 4 || !hasText(label)) return;
+      updateTurn(value.id, turn => ({ ...turn, exportStage: { label, step } }));
+    });
     socket.on('media_generated', (value: unknown) => {
       if (!isRecord(value) || value.conversationId !== conversationId) return;
       const { id, artifactId, mediaType } = value;
