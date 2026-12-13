@@ -18,6 +18,8 @@ export interface HistoryPage {
 interface HistoryTurn {
   error?: string;
   retryable?: boolean;
+  retryId?: string;
+  retryPlan?: boolean;
   id: string;
   question: string;
   answer: string;
