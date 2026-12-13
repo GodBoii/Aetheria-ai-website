@@ -68,7 +68,7 @@ export function CreationWorkMenu({ hasVideo, onSelect, onOpen }: {
       }}><HomeIcon name="case" /></button>
     <div ref={menu} id={id} className={`creation-work-options t-dropdown ${phase === 'open' ? 'is-open' : phase === 'closing' ? 'is-closing' : ''}`}
       hidden={phase === 'closed'} inert={!open} data-origin="bottom-right" role="group" aria-label="Creation work">
-      {hasVideo && <button type="button" onClick={() => choose('video')}><HomeIcon name="film" /> Video</button>}
+      {hasVideo && <button type="button" onClick={() => choose('video')}><HomeIcon name="film" /> Video Canvas</button>}
       <button type="button" onClick={() => choose('skills')}><HomeIcon name="book" /> Skills</button>
     </div>
   </div>;
