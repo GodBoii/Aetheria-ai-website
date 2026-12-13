@@ -418,7 +418,7 @@ export function ConversationWindow({
             <div className="conversation-actions"><button type="button" onClick={run.dismissPlan}>Cancel</button>
               <button type="submit" disabled={run.state !== 'ready'}>Submit plan</button></div>
           </form>}
-          {lastTurn?.error && run.state === 'ready' && run.canRetry && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry message</button>}
+          {lastTurn?.error && run.state === 'ready' && run.canRetry && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry</button>}
         </div>
         </Activity>
       </div>
