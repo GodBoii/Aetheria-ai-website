@@ -492,7 +492,11 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await preview.getByLabel('Frame note').fill('Move the title up');
     await preview.getByRole('button', { name: 'Add to message' }).click();
     assert.equal(await composer.inputValue(), '');
-    await studio.getByTitle('At 0.000 s: Move the title up').waitFor();
+    await studio.getByTitle('At 0.000 s: Move the title up').click();
+    await preview.locator('polyline[points*=","]').waitFor();
+    await preview.getByLabel('Frame note').fill('Move the title up slightly');
+    await preview.getByRole('button', { name: 'Update note' }).click();
+    assert.equal(await studio.locator('.canvas-chip').count(), 1);
     await composer.fill('Keep the font size');
     await composer.press('Enter');
     await studio.locator('.conversation-response').getByText('Fixture', { exact: false }).waitFor();
@@ -500,6 +504,7 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     assert.equal(revision.body.displayMessage, 'Keep the font size');
     const [note] = JSON.parse(revision.body.message.split('):\n').at(-1));
     assert.equal(note.artifactId, creationVideoId);
+    assert.equal(note.comment, 'Move the title up slightly');
     assert.ok(note.strokes[0].length > 1 && note.strokes[0].every(point => point.every(axis => axis >= 0 && axis <= 1)));
     await capture(page, 'creation-desktop-review');
     await composer.fill('Preserve this draft');
