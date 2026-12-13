@@ -198,7 +198,7 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
         }
       }}>
       <header className="creation-viewer-header">
-        <div className="creation-viewer-heading"><span>Video</span><h1 ref={heading} id={title} tabIndex={-1}>Creation Workspace</h1></div>
+        <div className="creation-viewer-heading"><span>Creation Workspace</span><h1 ref={heading} id={title} tabIndex={-1}>Video Canvas</h1></div>
         <div className="creation-viewer-tools">
           <div className="creation-skill-anchor">
             <button ref={trigger} type="button" aria-label="Video skills" aria-expanded={menuOpen} aria-controls={menuId}
