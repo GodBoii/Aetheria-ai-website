@@ -277,7 +277,7 @@ export function ConversationWindow({
 
   function stageNote(note: VideoNote) {
     setVideoNotes(current => [...current, note]);
-    setDraft(current => [current.trimEnd(), videoNoteText(note)].filter(Boolean).join('\n'));
+    setViewerExpanded(false);
   }
 
   function closeDesktop(origin?: WaveOrigin, disableMode = false) {
@@ -372,6 +372,9 @@ export function ConversationWindow({
                 <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === activeTurnId}
                   status={turn.id !== activeTurnId ? undefined : run.state === 'stopping' ? 'Stopping response…'
                     : run.confirming ? 'Confirming delivery…' : undefined} />
+                {turn.id === activeTurnId && turn.exportStage && <div className="canvas-export" role="status">
+                  {turn.exportStage.label}<progress max={4} value={turn.exportStage.step} aria-label="Video export stage" />
+                </div>}
                 {turn.id === activeTurnId && run.truncated && <p role="status">Showing the latest part of the running response.</p>}
                 {turn.answer && <MessageMarkdown text={turn.answer} complete={turn.id !== activeTurnId}
                   media={turn.media} session={{ id, request }} previewedVideos={previewedVideos} onOpenVideo={usePreview ? openVideo : undefined} />}
@@ -382,7 +385,7 @@ export function ConversationWindow({
                       event.currentTarget.focus({ preventScroll: true });
                       openVideo(id);
                     }}>
-                      <HomeIcon name="play" /> View Generated Video
+                      <HomeIcon name="play" /> Video Canvas
                     </button>;
                   })}
                 {turn.media.filter(item => !usePreview || item.kind !== 'video' || !item.artifactId).map(({ title, src, kind }, index) => (
@@ -437,18 +440,28 @@ export function ConversationWindow({
         <ChatComposer request={request} active={composerActive && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
           allowPlan={!creation || desktop} creationDesktop={desktopViewer}
           onFilesChange={mobileCreation ? setDraftFiles : undefined}
-          attachmentAddon={desktop && creationMode && activeSkill && <div className="creation-skill-chip">
+          hasFrameNotes={creationMode && videoNotes.length > 0}
+          attachmentAddon={creationMode && (videoNotes.length > 0 || (desktop && activeSkill)) && <>
+            {videoNotes.map((note, index) => <div className="canvas-chip" key={note.artifactId + ':' + index}>
+              <button type="button" title={videoNoteText(note)} onClick={() => openVideo(note.artifactId)}>
+                <HomeIcon name="film" />Video Canvas · {note.seconds.toFixed(2)}s
+              </button>
+              <button type="button" aria-label="Remove frame note" onClick={() => setVideoNotes(current => current.filter(item => item !== note))}>
+                <HomeIcon name="close" />
+              </button>
+            </div>)}
+            {desktop && activeSkill && <div className="creation-skill-chip">
             <button type="button" onClick={() => openDesktop(undefined, activeSkill)}><HomeIcon name="book" /><span>{activeSkill.name}</span></button>
             <button type="button" disabled={removingSkill} aria-label={`Remove ${activeSkill.name}`} onClick={() => void removeSkill()}><HomeIcon name="close" /></button>
-          </div>}
+          </div>}</>}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async input => {
             setLocalError('');
-            const notes = videoNotes.filter(note => input.prompt.includes(videoNoteText(note)));
-            await run.send(notes.length ? { ...input, videoNotes: notes } : input);
-            setVideoNotes([]);
+            const notes = creationMode ? videoNotes : [];
+            await run.send(notes.length ? { ...input, plan: false, prompt: input.prompt || notes.map(videoNoteText).join('\n'), videoNotes: notes } : input);
+            if (notes.length) setVideoNotes(current => current.filter(note => !notes.includes(note)));
             if (homeDraftSeed) onHomeDraftSent();
           }}
           onStop={stop} onNewChat={creation ? onNewCreation : goHome} onOpenHistory={onOpenHistory}
