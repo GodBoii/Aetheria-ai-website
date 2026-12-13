@@ -521,3 +521,20 @@
   .history-window[data-view="list"][open] { animation: none; }
   .history-back > :first-child, .history-row, .history-search-shapes i, .history-search-bubble { transition: none; }
 }
+
+
+.history-reply-pill.workspace-resume { width: min(320px, 100%); }
+.workspace-resume .history-reply-trigger, #history-resume {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    min-height: 48px; font: inherit; font-size: .94rem; font-weight: 600;
+    border-radius: 99px; cursor: pointer;
+}
+.workspace-resume .history-reply-trigger::after, #history-resume.workspace-resume::after {
+    content: ''; width: 7px; height: 7px; border: solid currentColor;
+    border-width: 2px 2px 0 0; transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .workspace-resume .history-reply-trigger::after, #history-resume::after { transition: translate .2s ease; }
+    .workspace-resume .history-reply-trigger:hover::after, #history-resume:hover::after { translate: 3px; }
+}
+
