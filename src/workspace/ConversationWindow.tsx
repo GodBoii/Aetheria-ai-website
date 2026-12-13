@@ -1,3 +1,4 @@
+import { TurnFailure } from './TurnFailure';
 import { useThreadScroll } from './useThreadScroll';
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiRequest } from '../account-api';
@@ -395,7 +396,12 @@ export function ConversationWindow({
                 ))}
                 {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                 {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
-                {turn.error && <p className="conversation-error" role="alert">{turn.error}</p>}
+                {turn.error && (
+                  <TurnFailure message={turn.error} className="conversation-error">
+                    {turn === lastTurn && run.state === 'ready' && run.canRetry &&
+                      <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry</button>}
+                  </TurnFailure>
+                )}
                 {turn.answer && turn.id !== run.activeTurnId && (
                   <ReplyActions turn={turn} actions={replyActions} />
                 )}
@@ -418,7 +424,6 @@ export function ConversationWindow({
             <div className="conversation-actions"><button type="button" onClick={run.dismissPlan}>Cancel</button>
               <button type="submit" disabled={run.state !== 'ready'}>Submit plan</button></div>
           </form>}
-          {lastTurn?.error && run.state === 'ready' && run.canRetry && <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry</button>}
         </div>
         </Activity>
       </div>
