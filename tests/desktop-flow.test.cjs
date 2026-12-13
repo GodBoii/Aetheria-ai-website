@@ -427,7 +427,7 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     assert.ok((await launch.boundingBox()).y > (await home.getByRole('button', { name: 'Computer Workspace' }).boundingBox()).y);
     await launch.focus();
     await page.keyboard.press('Enter');
-    await studio.getByRole('heading', { name: 'Creation Workspace' }).waitFor();
+    await studio.getByRole('heading', { name: 'Video Canvas' }).waitFor();
     await page.waitForFunction(() => window.creationWaveSeen);
     await page.locator('.creation-wave').waitFor({ state: 'detached' });
     assert.equal(await home.isVisible(), false);
@@ -469,7 +469,7 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await reader.getByRole('button', { name: 'In use' }).waitFor();
     await reader.getByRole('button', { name: '← Back' }).click();
     await preview.getByRole('button', { name: 'Expand viewer' }).click();
-    await studio.getByRole('dialog', { name: 'Creation Workspace' }).waitFor();
+    await studio.getByRole('dialog', { name: 'Video Canvas' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.creation-desktop-viewer').getBoundingClientRect().width > 1400);
     assert.equal(await studio.locator('.conversation-composer-slot').getAttribute('inert'), '');
     await page.keyboard.press('Escape');
@@ -477,7 +477,7 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
 
     await composer.fill('Make a vertical launch trailer');
     await composer.press('Enter');
-    const draw = preview.getByRole('button', { name: 'Pen' });
+    const draw = preview.getByRole('button', { name: 'Draw' });
     await draw.waitFor();
     const sent = calls.find(call => call.event === 'send_message' && call.body.message === 'Make a vertical launch trailer').body;
     assert.equal(sent.agent_mode, 'creation');
@@ -489,13 +489,15 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await page.mouse.move(overlay.x + overlay.width * .6, overlay.y + overlay.height * .65, { steps: 4 });
     await page.mouse.up();
     await preview.locator('polyline[points*=","]').waitFor();
-    await preview.getByLabel('What should change at this moment?').fill('Move the title up');
+    await preview.getByLabel('Frame note').fill('Move the title up');
     await preview.getByRole('button', { name: 'Add to message' }).click();
-    assert.equal(await composer.inputValue(), 'At 0.000 s: Move the title up');
+    assert.equal(await composer.inputValue(), '');
+    await studio.getByTitle('At 0.000 s: Move the title up').waitFor();
+    await composer.fill('Keep the font size');
     await composer.press('Enter');
     await studio.locator('.conversation-response').getByText('Fixture', { exact: false }).waitFor();
     const revision = calls.findLast(call => call.event === 'send_message');
-    assert.equal(revision.body.displayMessage, 'At 0.000 s: Move the title up');
+    assert.equal(revision.body.displayMessage, 'Keep the font size');
     const [note] = JSON.parse(revision.body.message.split('):\n').at(-1));
     assert.equal(note.artifactId, creationVideoId);
     assert.ok(note.strokes[0].length > 1 && note.strokes[0].every(point => point.every(axis => axis >= 0 && axis <= 1)));
@@ -512,8 +514,8 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await reopen.click();
     assert.equal(await composer.inputValue(), 'Preserve this draft');
     await studio.getByRole('button', { name: 'Creation Workspace', exact: true }).click();
-    await conversation.getByRole('button', { name: 'View Generated Video' }).click();
-    await preview.getByRole('button', { name: 'Pen' }).waitFor();
+    await conversation.getByRole('button', { name: 'Video Canvas', exact: true }).click();
+    await preview.getByRole('button', { name: 'Draw' }).waitFor();
     assert.deepEqual(errors, []);
 });
 
@@ -534,7 +536,7 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     const composer = studio.getByRole('textbox', { name: 'Message', exact: true });
     const opener = studio.getByRole('button', { name: 'Work', exact: true });
     const menu = studio.getByRole('group', { name: 'Creation work' });
-    const viewer = page.getByRole('dialog', { name: 'Video', exact: true });
+    const viewer = page.getByRole('dialog', { name: 'Video Canvas', exact: true });
     const sheet = page.locator('.mobile-creation-viewer[data-view="skills"]');
     const preview = viewer.getByRole('region', { name: 'Preview' });
     await composer.fill('Keep this draft');
@@ -548,7 +550,7 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     assert.equal(await viewer.count(), 0);
     await capture(page, 'creation-mobile-composer');
     await opener.tap();
-    assert.equal(await menu.getByRole('button', { name: 'Video', exact: true }).count(), 0);
+    assert.equal(await menu.getByRole('button', { name: 'Video Canvas', exact: true }).count(), 0);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await menu.getByRole('button', { name: 'Skills', exact: true }).tap();
     await sheet.getByRole('button', { name: 'Editing', exact: true }).waitFor();
@@ -587,21 +589,21 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await studio.locator('input[type="file"]').setInputFiles(path.join(__dirname, 'fixtures', 'creation-review.webm'));
     await opener.tap();
-    await menu.getByRole('button', { name: 'Video', exact: true }).tap();
+    await menu.getByRole('button', { name: 'Video Canvas', exact: true }).tap();
     await viewer.getByLabel('creation-review.webm', { exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector('.creation-video-frame video')?.videoWidth === 96);
     assert.equal(await viewer.getByRole('button', { name: 'Draw' }).count(), 0);
     await viewer.getByRole('button', { name: 'Close viewer' }).tap();
     await studio.getByRole('button', { name: 'Remove creation-review.webm' }).tap();
     await opener.tap();
-    assert.equal(await menu.getByRole('button', { name: 'Video', exact: true }).count(), 0);
+    assert.equal(await menu.getByRole('button', { name: 'Video Canvas', exact: true }).count(), 0);
     await page.keyboard.press('Escape');
     await clickComposerAction(studio, 'View chat history');
     await page.getByText('Saved trailer', { exact: true }).click();
     await page.getByRole('button', { name: 'Open in Creation Workspace' }).click();
-    await studio.getByRole('button', { name: 'View Generated Video' }).waitFor();
+    await studio.getByRole('button', { name: 'Video Canvas', exact: true }).waitFor();
     await opener.tap();
-    await menu.getByRole('button', { name: 'Video', exact: true }).tap();
+    await menu.getByRole('button', { name: 'Video Canvas', exact: true }).tap();
     const library = viewer.getByRole('list', { name: 'Videos in this chat' });
     await library.getByRole('button', { name: 'First cut.webm' }).tap();
     await library.getByRole('button', { name: 'Final cut.webm' }).waitFor();
@@ -615,7 +617,8 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     await preview.getByLabel('Frame note').fill('Hold the final title');
     await preview.getByRole('button', { name: 'Add to message' }).tap();
     await viewer.waitFor({ state: 'hidden' });
-    assert.match(await composer.inputValue(), /Hold the final title/);
+    assert.equal(await composer.inputValue(), '');
+    await studio.getByTitle(/Hold the final title/).waitFor();
     assert.equal(calls.some(call => call.event === 'send_message'), false);
     await studio.getByRole('button', { name: 'Send message' }).tap();
     await studio.locator('.conversation-response').getByText('Fixture', { exact: false }).waitFor();
@@ -626,7 +629,7 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     assert.ok(bounds.y + bounds.height <= 568);
     await page.setViewportSize({ width: 900, height: 430 });
     await opener.tap();
-    await menu.getByRole('button', { name: 'Video', exact: true }).tap();
+    await menu.getByRole('button', { name: 'Video Canvas', exact: true }).tap();
     const landscape = await viewer.boundingBox();
     assert.ok(landscape.y >= 0 && landscape.y + landscape.height <= 430);
     await viewer.getByRole('button', { name: 'Close viewer' }).tap();
@@ -1955,8 +1958,8 @@ test('Creation refreshes an expired cut once and keeps its identity across deskt
     assert.equal(await page.locator('form.creation-note').count(), 0);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Work', exact: true }).click();
-    await page.getByRole('group', { name: 'Creation work' }).getByRole('button', { name: 'Video', exact: true }).click();
-    const viewer = page.getByRole('dialog', { name: 'Video', exact: true });
+    await page.getByRole('group', { name: 'Creation work' }).getByRole('button', { name: 'Video Canvas', exact: true }).click();
+    const viewer = page.getByRole('dialog', { name: 'Video Canvas', exact: true });
     await viewer.locator('video[data-artifact-id="' + creationVideoId + '"]').waitFor();
     await viewer.getByRole('button', { name: 'Selected cut.webm' }).click();
     await viewer.getByLabel('Frame note').waitFor();
