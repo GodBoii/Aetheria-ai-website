@@ -249,8 +249,7 @@
 }
 :is(.creation-dialog-body, .creation-review, .artifact-content) :is(.creation-review-form, .creation-note) {
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 12px;
-    padding: clamp(10px, 2vw, 16px); border-radius: 18px; border: 1px solid var(--canvas-line);
-    background: linear-gradient(155deg, var(--canvas-wash), transparent 65%);
+    padding: 0;
 }
 :is(.creation-review-form, .creation-note) input[type=range] {
     appearance: none; display: block; width: 100%; min-width: 0; margin: 0; height: 30px; color: inherit;
@@ -270,23 +269,42 @@
 }
 :is(.creation-review-form, .creation-note) button svg, .canvas-chip svg { width: 16px; height: 16px; }
 :is(.creation-dialog-body, .creation-review, .artifact-content) :is(.creation-note, .creation-review-form) button {
-    min-height: 42px; padding: 8px 12px; border: 1px solid var(--canvas-line); border-radius: 12px;
+    min-height: 44px; padding: 8px 10px; border: 0; border-radius: 8px;
     background: transparent; color: inherit; font: inherit; font-size: 14px; font-weight: 550;
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
-:is(.creation-dialog-body, .creation-review, .artifact-content) :is(.creation-note, .creation-review-form) button:is([type=submit], [aria-pressed=true]) {
+:is(.creation-dialog-body, .creation-review, .artifact-content) :is(.creation-note, .creation-review-form) button[type=submit] {
     justify-self: end; background: var(--canvas-accent); color: var(--canvas-ink);
-    font-weight: 650; outline: none; padding-inline: 16px;
+    font-weight: 650; padding-inline: 16px;
 }
 :is(.creation-note, .creation-review-form) button:disabled { opacity: .5; cursor: default; }
-:is(.creation-note, .creation-review-form) button:enabled:hover { box-shadow: inset 0 0 0 1px #ae8bf0; }
+:is(.creation-note, .creation-review-form) button[type=button]:enabled:hover { background: var(--canvas-wash); }
+:is(.creation-note, .creation-review-form) button[type=button][aria-pressed=true] {
+    background: var(--canvas-wash);
+    box-shadow: inset 0 -2px 0 #a788eb;
+    font-weight: 650;
+}
+:is(.creation-note, .creation-review-form) button[type=submit]:enabled:hover { filter: brightness(1.07); }
 :is(.creation-note, .creation-review-form) label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; }
-:is(.creation-dialog-body, .creation-review, .artifact-content) :is(.creation-note, .creation-review-form) textarea,
+:is(.creation-dialog-body, .creation-review, .artifact-content) :is(.creation-note, .creation-review-form) textarea {
+    width: 100%;
+    min-height: 64px;
+    box-sizing: border-box;
+    padding: 8px 0;
+    border: 0;
+    border-bottom: 1px solid var(--canvas-line);
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+}
 .canvas-chip textarea {
     background: #08091122; color: inherit; border: 1px solid var(--canvas-line); border-radius: 12px;
     font: inherit; font-size: 16px; padding: 12px; min-height: 76px; width: 100%; box-sizing: border-box;
 }
-:is(.creation-note, .creation-review-form, .canvas-chip, .canvas-reference) :is(button, textarea, input):focus-visible {
+:is(.creation-note, .creation-review-form, .canvas-chip) :is(button, textarea, input):focus-visible,
+button.canvas-reference:focus-visible {
     outline: 2px solid #a58beb; outline-offset: 2px;
 }
 :is(.creation-review-form, .creation-note) [role=status]:empty { display: none; }
@@ -310,7 +328,7 @@ button.canvas-reference i, button.creation-video-reference svg {
 .canvas-export { display: grid; gap: 9px; max-width: 32rem; margin-block: 12px; font-size: .92rem; }
 .canvas-export progress { width: 100%; height: 9px; accent-color: #b89aff; }
 @media (prefers-reduced-motion: no-preference) {
-    .canvas-chip, .canvas-export, .creation-review-form, .creation-note { animation: canvas-enter .36s cubic-bezier(.22,1,.36,1); }
+    .canvas-chip, .canvas-export { animation: canvas-enter .36s cubic-bezier(.22,1,.36,1); }
     :is(.creation-note, .creation-review-form, .canvas-chip) button, button.canvas-reference, button.creation-video-reference {
         transition: transform .18s ease, background-color .2s ease, box-shadow .2s ease;
     }
@@ -330,8 +348,8 @@ button.canvas-reference i, button.creation-video-reference svg {
 
 @media (max-height: 620px) {
     .mobile-creation-panel .creation-review { gap: 0; }
-    .mobile-creation-panel .creation-review .creation-note { margin-top: 6px; gap: 5px; padding: 8px; }
-    .mobile-creation-panel .creation-review .creation-note textarea { min-height: 56px; padding: 7px 10px; }
+    .mobile-creation-panel .creation-review .creation-note { margin-top: 6px; gap: 5px; }
+    .mobile-creation-panel .creation-review .creation-note textarea { min-height: 56px; padding-block: 7px; }
 }
 
 
@@ -341,3 +359,17 @@ button.canvas-reference i, button.creation-video-reference svg {
 }
 .creation-desktop-viewer .creation-note .creation-actions [role=status] { margin-inline-end: auto; }
 
+
+.mobile-creation-viewer[data-view=video] > header {
+    border-block-end: 0;
+    background: transparent;
+}
+.mobile-creation-viewer[data-view=video] .creation-viewer-dismiss,
+.mobile-creation-viewer[data-view=video] .creation-video-list button {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.mobile-creation-viewer[data-view=video] .creation-video-list button[aria-pressed=true] {
+    box-shadow: inset 0 -2px 0 var(--creation-accent);
+}
