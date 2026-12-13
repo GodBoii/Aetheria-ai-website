@@ -10,6 +10,7 @@ interface HistoryWindowProps {
   initialSessionId?: string;
   onClose: () => void;
   onUseContext?: (sessions: readonly { id: string; title: string }[]) => void;
+  onOpenCoder?: (id: string) => void;
   onOpenCreation?: (id: string) => void;
   onHistoryChanged?: () => void;
 }
@@ -172,7 +173,7 @@ function EditHistory({ action, request, onClose, onUpdated }: {
   );
 }
 
-export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCreation, onHistoryChanged, initialSessionId }: HistoryWindowProps) {
+export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, initialSessionId }: HistoryWindowProps) {
   const [pageState, setPageState] = useState<PageState>(firstPage);
   const [search, setSearch] = useState('');
   const [searchExpanded, setSearchExpanded] = useState(false);
@@ -306,7 +307,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCre
       }}>
       {reader ? (
         <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
-          onOpenCreation={onOpenCreation}
+          onOpenCoder={onOpenCoder} onOpenCreation={onOpenCreation}
           onBack={() => setReader(null)}
           onRename={(id, title) => setEdit({ kind: 'rename', id, title })}
           onDelete={(id, title) => setEdit({ kind: 'delete', id, title })} />
