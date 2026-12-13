@@ -1,3 +1,4 @@
+import { TurnFailure } from '../workspace/TurnFailure';
 import { memo, useContext, useEffect, useRef, useState } from 'react';
 import { useThreadScroll } from '../workspace/useThreadScroll';
 import ReactMarkdown from 'react-markdown';
@@ -230,14 +231,17 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={activity} theme={theme} request={request} />
                   {answer && <><MessageMarkdown text={answer} session={{ id: sessionId, request }} /><ReplyActions turn={{ prompt: question, answer, files: [] }} actions={replyActions} /></>}
-                  {error && <p className="history-error" role="status">{error}</p>}
-                  {error && retryId && canReply && index === details.turns.length - 1 && !run.turns.length &&
-                    <button type="button" disabled={run.connection !== 'connected' || run.state !== 'ready'}
-                      onClick={() => {
-                        followLatest();
-                        void run.send({ prompt: question, files: [], memory: false, ultra: false, plan: Boolean(retryPlan) },
-                          { retryOf: retryId }).catch(error => setEarlierError(historyError(error, 'Could not retry.')));
-                      }}>Retry</button>}
+                  {error && (
+                    <TurnFailure message={error} className="history-error">
+                      {retryId && canReply && index === details.turns.length - 1 && !run.turns.length &&
+                        <button type="button" disabled={run.connection !== 'connected' || run.state !== 'ready'}
+                          onClick={() => {
+                            followLatest();
+                            void run.send({ prompt: question, files: [], memory: false, ultra: false, plan: Boolean(retryPlan) },
+                              { retryOf: retryId }).catch(error => setEarlierError(historyError(error, 'Could not retry.')));
+                          }}>Retry</button>}
+                    </TurnFailure>
+                  )}
                 </section>
               </article>
             ))}
@@ -262,9 +266,12 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                   ))}
                   {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
                   {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
-                  {turn.error && <p className="history-error" role="alert">{turn.error}</p>}
-                  {turn.error && turn === run.turns.at(-1) && run.state === 'ready' && run.canRetry &&
-                    <button type="button" onClick={() => void run.retry().catch(error => setEarlierError(historyError(error, 'Could not retry.')))}>Retry</button>}
+                  {turn.error && (
+                    <TurnFailure message={turn.error} className="history-error">
+                      {turn === run.turns.at(-1) && run.state === 'ready' && run.canRetry &&
+                        <button type="button" onClick={() => void run.retry().catch(error => setEarlierError(historyError(error, 'Could not retry.')))}>Retry</button>}
+                    </TurnFailure>
+                  )}
                   {turn.answer && !active && <ReplyActions turn={turn} actions={replyActions} />}
                 </section>
               </article>;
