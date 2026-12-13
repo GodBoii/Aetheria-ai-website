@@ -1879,6 +1879,18 @@ for (const width of [1440, 390]) {
         await page.getByRole('button', { name: 'Send message', exact: true }).click();
         await page.getByText('Partial answer.', { exact: true }).waitFor();
         await page.getByText('Something went wrong.').waitFor();
+        const pill = page.locator('.conversation-response .turn-failure');
+        const action = pill.getByRole('button', { name: 'Retry', exact: true });
+        await action.focus();
+        assert.ok(await action.evaluate(button => {
+            const style = getComputedStyle(button);
+            const card = button.parentElement;
+            return parseFloat(style.borderRadius) >= button.offsetHeight / 2
+                && getComputedStyle(card, '::before').maskImage !== 'none'
+                && getComputedStyle(button, '::before').maskImage !== 'none'
+                && card.scrollWidth <= card.clientWidth;
+        }));
+        await pill.screenshot({ path: path.join(screenshots, 'retry-' + width + '.png') });
         await page.getByRole('button', { name: 'Retry', exact: true }).click();
         await page.getByText('Waiting for final', { exact: true }).waitFor();
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
