@@ -12,7 +12,7 @@ export function MobileCreationViewer({ request, conversationId, view, videos, vi
   conversationId: string;
   view: CreationWorkView;
   videos: readonly ReviewVideo[];
-  videoRequest?: { id: string };
+  videoRequest?: { id: string; note?: VideoNote };
   running: boolean;
   onStage: (note: VideoNote) => void;
   onClose: () => void;
