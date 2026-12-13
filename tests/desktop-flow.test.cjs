@@ -1878,8 +1878,8 @@ for (const width of [1440, 390]) {
         await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Test partial delivery');
         await page.getByRole('button', { name: 'Send message', exact: true }).click();
         await page.getByText('Partial answer.', { exact: true }).waitFor();
-        await page.getByText('The provider is busy. Try again shortly.').waitFor();
-        await page.getByRole('button', { name: 'Retry message' }).click();
+        await page.getByText('Something went wrong.').waitFor();
+        await page.getByRole('button', { name: 'Retry', exact: true }).click();
         await page.getByText('Waiting for final', { exact: true }).waitFor();
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
         await page.getByText('Recovered final answer.', { exact: true }).waitFor();
@@ -1891,6 +1891,9 @@ for (const width of [1440, 390]) {
         assert.equal(sent.length, 2);
         assert.equal(writes, 1);
         assert.notEqual(sent[0].id, sent[1].id);
+        assert.equal(sent[1].retryOf, sent[0].id);
+        assert.equal(sent[1].message, undefined);
+        assert.equal(sent[1].files, undefined);
         assert.equal(sent[0].conversationId, sent[1].conversationId);
         assert.ok(sent.every(body => body.supports_send_ack && body.deviceType === 'web'));
         await page.route(backendOrigin + '/api/sessions/saved-chat/history*', route => route.fulfill({ json: { runs: [
@@ -1901,7 +1904,7 @@ for (const width of [1440, 390]) {
         await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
         await clickComposerAction(page, 'View chat history');
         await page.getByRole('button', { name: /^Saved conversation/ }).click();
-        await page.locator('.history-turn').getByText('The provider is busy. Try again shortly.').waitFor();
+        await page.locator('.history-turn').getByText('Something went wrong.').waitFor();
         assert.equal(await page.locator('.history-turn').count(), 2);
         assert.deepEqual(errors, []);
     });
@@ -2072,6 +2075,34 @@ test('local Stop keeps the composer busy until the server confirms cancellation'
     assert.deepEqual(errors, []);
 });
 
+for (const plan of [false, true]) {
+    test(`a reopened failure retries by checkpoint ID for ${plan ? 'a plan' : 'a reply'}`, async t => {
+        const sent = [];
+        const { page, errors } = await fixture(t, { finished: true, onChat({ body, emit, receipt }) {
+            sent.push(body);
+            receipt({});
+            if (plan) emit('plan_response', { conversationId: body.conversationId, requestId: body.requestId,
+                messageId: body.id, success: true, done: true, plan: 'Resumed plan' });
+            else emit('response', { conversationId: body.conversationId, id: body.id, content: 'Resumed answer', streaming: true });
+            return true;
+        } });
+        await page.route(backendOrigin + '/api/sessions/saved-chat/history*', route => route.fulfill({ json: { runs: [
+            { run_id: 'history-row', user_message: 'Original request', content: 'Partial answer.', outcome: 'failed',
+                failure: { code: 'agent_failed', retryable: false, retryId: 'failed-turn', plan } },
+        ] } }));
+        await page.goto(origin);
+        await signIn(page);
+        await clickComposerAction(page, 'View chat history');
+        await page.getByRole('button', { name: /^Saved conversation/ }).click();
+        await page.locator('.history-turn').getByRole('button', { name: 'Retry', exact: true }).click();
+        await page.getByText(plan ? 'Resumed plan' : 'Resumed answer', { exact: true }).waitFor();
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].retryOf, 'failed-turn');
+        assert.equal(sent[0].message, undefined);
+        assert.deepEqual(errors, []);
+    });
+}
+
 test('uncertain delivery retries the same ID and a refused send restores the composer', async t => {
     const attempts = [];
     const { page, errors } = await fixture(t, { finished: true, onChat({ body, receipt }) {
@@ -2090,7 +2121,7 @@ test('uncertain delivery retries the same ID and a refused send restores the com
     const input = page.getByRole('textbox', { name: 'Message', exact: true });
     await input.fill('Confirm this request');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
-    await page.getByRole('button', { name: 'Retry message' }).click();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.getByText('Already delivered', { exact: true }).waitFor();
     assert.deepEqual(attempts[0], attempts[1]);
     assert.equal(await page.locator('.conversation-turn').count(), 1);
@@ -2115,7 +2146,7 @@ test('an interrupted chat shows a plain retry message and reopens the composer',
     await turn.locator('.reasoning-summary').waitFor();
     disconnect.resolve();
 
-    await turn.getByText('Please try again in a moment.', { exact: true }).waitFor();
+    await turn.getByText('Something went wrong.', { exact: true }).waitFor();
     assert.equal(await page.getByText('Internal browser diagnostic').count(), 0);
     await composer.fill('Try another request');
     assert.equal(await page.getByRole('button', { name: 'Send message', exact: true }).isEnabled(), true);
