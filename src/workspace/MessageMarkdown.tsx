@@ -41,10 +41,10 @@ function GeneratedMedia({ artifactId, kind }: { artifactId: string; kind: 'image
   const url = saved?.id === artifactId ? saved.url : undefined;
   if (!url && session && saved?.id !== artifactId) return <p role="status">Opening generated {kind}…</p>;
   if (!url) return <p role="status">Generated {kind} is unavailable.</p>;
+  if (kind === 'video') return <video className="canvas-playback" src={url} controls playsInline preload="metadata" aria-label="Generated video" />;
   return <div className="output-generated-media">
-    <PreviewViewer title={kind === 'image' ? 'Generated Image' : 'Generated Video'} panByDefault={kind === 'image'}>
-      {kind === 'image' ? <OutputImage src={url} alt="Generated Image" />
-        : <video src={url} controls playsInline preload="metadata" aria-label="Generated Video" />}
+    <PreviewViewer title="Generated Image" panByDefault>
+      <OutputImage src={url} alt="Generated Image" />
     </PreviewViewer>
     <a href={url} target="_blank" rel="noreferrer" download={`generated-${kind}`}>Open generated {kind}</a>
   </div>;
@@ -67,7 +67,7 @@ const Block: NonNullable<Components['pre']> = ({ node, children, ...props }) => 
           event.currentTarget.focus({ preventScroll: true });
           onOpenVideo(artifactId);
         }}>
-          <HomeIcon name="play" /> View Generated Video
+          <HomeIcon name="play" /> Video Canvas
         </button> : null;
       }
       if (media.some(item => item.artifactId === artifactId && item.kind === name)) return null;
