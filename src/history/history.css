@@ -538,3 +538,5 @@
     .workspace-resume .history-reply-trigger:hover::after, #history-resume:hover::after { translate: 3px; }
 }
 
+
+.history-reader-body .canvas-playback { display: block; width: 100%; max-height: 62dvh; border-radius: 16px; background: black; margin-block: 14px; }
