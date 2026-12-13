@@ -253,7 +253,7 @@
     background: linear-gradient(155deg, var(--canvas-wash), transparent 65%);
 }
 :is(.creation-review-form, .creation-note) input[type=range] {
-    appearance: none; display: block; width: 100%; min-width: 0; margin: 0; height: 30px;
+    appearance: none; display: block; width: 100%; min-width: 0; margin: 0; height: 30px; color: inherit;
     background: linear-gradient(to right, #b798ff var(--played, 0%), var(--canvas-line) 0) center / 100% 4px no-repeat,
         repeating-linear-gradient(90deg, var(--canvas-line) 0 1px, transparent 1px 5%) center bottom / 100% 6px no-repeat;
     cursor: pointer; accent-color: #b798ff;
@@ -333,4 +333,11 @@ button.canvas-reference i, button.creation-video-reference svg {
     .mobile-creation-panel .creation-review .creation-note { margin-top: 6px; gap: 5px; padding: 8px; }
     .mobile-creation-panel .creation-review .creation-note textarea { min-height: 56px; padding: 7px 10px; }
 }
+
+
+
+.creation-desktop-viewer .creation-note .creation-actions {
+    flex-direction: row; align-items: center; justify-content: flex-end;
+}
+.creation-desktop-viewer .creation-note .creation-actions [role=status] { margin-inline-end: auto; }
 
