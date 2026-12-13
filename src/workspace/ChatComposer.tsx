@@ -28,6 +28,7 @@ interface ChatComposerProps {
   surface?: 'home' | 'conversation';
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   template?: { name: string; remove: () => void };
+  hasFrameNotes?: boolean;
   attachmentAddon?: ReactNode;
   draft: string;
   onDraftChange: (draft: string) => void;
@@ -50,7 +51,7 @@ interface ChatComposerProps {
 }
 
 export function ChatComposer({
-  request, active, surface = 'conversation', inputRef, template, attachmentAddon, draft, onDraftChange, onFilesChange, onSend, onStop,
+  request, active, surface = 'conversation', inputRef, template, attachmentAddon, hasFrameNotes, draft, onDraftChange, onFilesChange, onSend, onStop,
   stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenContent, onNewChat,
   initialPlan = false, allowPlan = true, creationDesktop, initialUltra = false, initialMemory = true, initialFiles, theme = 'dark',
 }: ChatComposerProps) {
@@ -88,7 +89,7 @@ export function ChatComposer({
   const submission = useRef<object | null>(null);
   const dragDepth = useRef(0);
   const latestDraft = useRef(draft);
-  const canSend = Boolean(draft.trim() || files.length || context.length);
+  const canSend = Boolean(draft.trim() || files.length || context.length || hasFrameNotes);
   const mode = ultra ? (plan ? 'plan-ultra' : 'ultra') : plan ? 'plan' : 'standard';
   const voice = useComposerVoice({
     request, active, onError: setError,
