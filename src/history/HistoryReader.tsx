@@ -30,6 +30,7 @@ interface HistoryReaderProps {
   request: ApiRequest;
   theme: 'dark' | 'light';
   onBack: () => void;
+  onOpenCoder?: (id: string) => void;
   onOpenCreation?: (id: string) => void;
   onRename: (sessionId: string, title: string) => void;
   onDelete: (sessionId: string, title: string) => void;
@@ -108,7 +109,7 @@ const Markdown = memo(function Markdown({ children }: { children: string }) {
   );
 });
 
-export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onOpenCreation, onRename, onDelete }: HistoryReaderProps) {
+export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onOpenCoder, onOpenCreation, onRename, onDelete }: HistoryReaderProps) {
   const [transcript, setTranscript] = useState<LoadState<HistoryTranscript>>({ kind: 'loading' });
   const [showContent, setShowContent] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -124,7 +125,8 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
   const workspace = details?.workspace ?? session?.workspace;
   const project = details?.project ?? session?.project;
   const openCreation = workspace === 'creation' ? onOpenCreation : undefined;
-  const canReply = details !== null && workspace !== 'computer' && !openCreation;
+  const resume = workspace === 'coder' ? onOpenCoder : openCreation;
+  const canReply = details !== null && workspace !== 'computer' && !resume;
   const run = useConversation({
     request, conversationId: sessionId, restore: false, coder: workspace === 'coder', creation: workspace === 'creation',
     context: noContext, tools, visible: true, enabled: canReply, catchupActiveOnly: true,
@@ -282,10 +284,15 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
           </div>
         )}
       </div>
-      {details && workspace === 'computer' && <p className="history-desktop-only">Resume in the Aetheria desktop app</p>}
-      {details && openCreation && <div className="history-reply-status">
-        <button type="button" onClick={() => openCreation(sessionId)}>Open in Creation Workspace</button>
-      </div>}
+      {details && workspace === 'computer' && <p className="history-desktop-only">Open in Computer Workspace on the Aetheria desktop app</p>}
+      {details && resume && <footer className="history-reply" inert={showContent}>
+        <div className="history-reply-pill workspace-resume">
+          <span className="history-reply-particles" aria-hidden="true" />
+          <button className="history-reply-trigger" type="button" onClick={() => resume(sessionId)}>
+            Open in {workspace === 'coder' ? 'Coder' : 'Creation'} Workspace
+          </button>
+        </div>
+      </footer>}
       {canReply && <>
         {run.notice && <p className="history-reply-status history-error" role="alert">{run.notice}</p>}
         {!run.notice && run.connection !== 'connected' && <p className="history-reply-status" role="status">
