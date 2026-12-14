@@ -4,7 +4,7 @@ import { startAuthParticles } from '../auth/authParticles'
 import { startCheckout } from './checkout'
 import { deviceDefaults, deviceOptions, getBrowserDeviceSettings, saveBrowserDeviceSettings, unavailableReason } from './deviceSettings'
 import type { DeviceSettings } from './deviceSettings'
-import { defaultPreferences, goals, isRecord, parseSetup, parseSubscription, responseStyles, workspaces } from './model'
+import { billingNotice, canCheckout, defaultPreferences, type PaidPlan, goals, isRecord, parseSetup, parseSubscription, responseStyles, workspaces } from './model'
 import type { OnboardingPreferences, OnboardingRequest, OnboardingSetup, Subscription } from './model'
 import './onboarding.css'
 
@@ -148,12 +148,12 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
   const termsVersion = screen.kind === 'setup' && step === 'terms' ? screen.setup.terms.version : undefined
   const hasParticles = step !== null
   const subscription = planStatus.kind === 'available' ? planStatus.subscription : null
-  const paidAccount = subscription?.type === 'pro' || subscription?.type === 'elite'
+  const paidAccount = subscription && subscription.type !== 'free'
 
-  const loadSubscription = useCallback(async (signal: AbortSignal) => {
+  const loadSubscription = useCallback(async (signal: AbortSignal, refresh = false) => {
     setPlanStatus({ kind: 'loading' })
     try {
-      const result = parseSubscription(await request('/api/subscription/status', { signal }))
+      const result = parseSubscription(await request(refresh ? '/api/subscription/status?refresh=true' : '/api/subscription/status', { signal }))
       if (!signal.aborted) setPlanStatus({ kind: 'available', subscription: result })
     } catch {
       if (!signal.aborted) setPlanStatus({ kind: 'unavailable' })
@@ -260,9 +260,13 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
     }, 'Could not save your agreement. Check your connection and try again.')
   }
 
-  function selectPlan(plan: 'pro' | 'elite') {
+  function selectPlan(plan: PaidPlan) {
     void run(async signal => {
-      const result = await startCheckout({ plan, request, user, signal })
+      const result = await startCheckout({ plan, request, user, signal }).catch(async error => {
+        if (!signal.aborted) await loadSubscription(signal)
+        throw error
+      })
+      if (!result && !signal.aborted) await loadSubscription(signal)
       if (result && !signal.aborted) {
         setPlanStatus({ kind: 'available', subscription: result })
         await finish(signal)
@@ -298,14 +302,19 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
       case 'plan':
         return (
           <div className="setup-plans">
-            {setup.plans.map(plan => (
+            {subscription?.summary.billing_mode === 'test' && <p>Test mode</p>}
+            {subscription && billingNotice(subscription.summary) && <div role="status">
+              {billingNotice(subscription.summary)} <button type="button" className="setup-quiet" disabled={disabled}
+                onClick={() => void run(signal => loadSubscription(signal, true), planError)}>Refresh billing</button>
+            </div>}
+            {(subscription?.plans ?? setup.plans).map(plan => (
               <article className="setup-plan" key={plan.type} data-current={subscription?.type === plan.type || undefined}>
                 <h2>{plan.name}</h2>
-                <p className="setup-price">₹{planPrice.format(plan.price)} / month</p>
+                <p className="setup-price">₹{planPrice.format(plan.price)} / {plan.interval}</p>
                 <p className="setup-allowance">{plan.allowance}</p>
                 {plan.type !== 'free' && !paidAccount && (
-                  <button type="button" className="setup-quiet" disabled={disabled || !subscription}
-                    onClick={() => { if (plan.type !== 'free') selectPlan(plan.type) }}>Choose {plan.name}</button>
+                  <button type="button" className="setup-quiet" disabled={disabled || !plan.available || !subscription || !canCheckout(subscription.summary)}
+                    onClick={() => { if (plan.type !== 'free') selectPlan(plan.type) }}>{!plan.available ? 'Unavailable' : subscription?.summary.subscription_status === 'created' ? `Resume ${plan.name}` : `Choose ${plan.name}`}</button>
                 )}
               </article>
             ))}
