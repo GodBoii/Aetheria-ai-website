@@ -341,7 +341,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
 
   useEffect(() => {
     if (!enabled || readStatus !== 'ready') return;
-    const transport = createChatConnection();
+    const transport = createChatConnection(conversationId);
     wire.current = transport;
     const { socket } = transport;
     const replayController = new AbortController();
@@ -349,8 +349,6 @@ export function useConversation({ request, conversationId, restore, resume, cont
     let interruptedRun: Run | undefined;
     function connect() {
       setConnection('connected');
-      const auth = socket.auth;
-      socket.emit('join_conversation', { conversationId, accessToken: typeof auth === 'object' ? auth.token : undefined });
       refreshChats();
     }
     function disconnect() {
@@ -501,6 +499,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
     socket.on('disconnect', disconnect);
     socket.on('connect_error', () => setConnection('offline'));
     socket.on('response', reply);
+    for (const channel of ['sandbox-command-started', 'sandbox-command-update', 'sandbox-command-finished']) {
+      socket.on(channel, (value: unknown) => {
+        const run = active.current;
+        if (!run || !isRecord(value) || value.conversationId !== conversationId || value.id !== run.id || !value.execution_id) return;
+        const entries = run.activity.append({ ...value, channel });
+        if (entries) queueStream(run.id, entries);
+      });
+    }
     socket.on('agent_step', (value: unknown) => activity('agent_step', value));
     socket.on('reasoning_step', (value: unknown) => activity('reasoning_step', value));
     socket.on('computer_tool_result_preview', (value: unknown) => activity('computer_tool_result_preview', value));
