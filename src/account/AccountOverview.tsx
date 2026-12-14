@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { startCheckout } from '../onboarding/checkout';
-import { isRecord, parsePlans } from '../onboarding/model';
+import { Invoices } from './Invoices';
+import { billingNotice, isRecord, parsePlans, parseSubscription, type PaidPlan } from '../onboarding/model';
 import { HomeIcon } from '../home/HomeIcon';
 
 import { PlansDialog } from './PlansDialog';
@@ -103,6 +104,7 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [invoiceId, setInvoiceId] = useState<string | null>(null);
   const managePlans = useRef<HTMLButtonElement>(null);
   const checkout = useRef<AbortController>(null);
 
@@ -123,7 +125,36 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
   }, [request, revision]);
   useEffect(() => () => checkout.current?.abort(), []);
 
-  async function choosePlan(plan: 'pro' | 'elite') {
+  async function manageBilling(action: 'cancel' | 'cleanup' | 'refresh') {
+    if (checkout.current || !subscriptionId) return;
+    if (action === 'cancel' && !window.confirm('Stop automatic renewal? Your plan stays available until the paid period ends.')) return;
+    if (action === 'cleanup' && !window.confirm('Discard this unpaid checkout so you can choose another plan?')) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    checkout.current = controller;
+    setBusy(true);
+    setMessage('');
+    setInvoiceId(null);
+    try {
+      if (action !== 'refresh') {
+        const result = await request('/api/subscription/' + action, {
+          method: 'POST', body: { subscription_id: subscriptionId, cancel_at_cycle_end: action === 'cancel' }, signal,
+        });
+        if (action === 'cleanup' && isRecord(result) && result.cleaned === false) {
+          setMessage('Checkout was not discarded. Check the updated billing status.');
+        }
+      }
+      const result = parseSubscription(await request('/api/subscription/status?refresh=true', { signal }));
+      if (!signal.aborted) setStats({ kind: 'ready', data: result.summary });
+    } catch (error) {
+      if (!signal.aborted) setMessage(payloadError(error, 'Refresh billing to check your subscription.'));
+    } finally {
+      checkout.current = null;
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+
+  async function choosePlan(plan: PaidPlan) {
     if (checkout.current) return;
     const controller = new AbortController();
     checkout.current = controller;
@@ -136,7 +167,6 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
       if (subscription) {
         setShowPlans(false);
         setMessage('Subscription updated.');
-        refresh();
       }
     } catch (error) {
       if (!controller.signal.aborted) setMessage(payloadError(error, 'Could not complete checkout.'));
@@ -145,6 +175,7 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
       if (!controller.signal.aborted) {
         setBusy(false);
         onPaymentActive(false);
+        refresh();
       }
     }
   }
@@ -162,6 +193,8 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
   const summary = stats.kind === 'ready' ? stats.data : null;
   const lifetime = summary && isRecord(summary.lifetime_usage) ? summary.lifetime_usage : null;
   const plans = Array.isArray(summary?.plans) ? parsePlans(summary.plans) : [];
+  const subscriptionId = typeof summary?.razorpay_subscription_id === 'string' ? summary.razorpay_subscription_id : null;
+  const paidUntil = typeof summary?.billing_period_end === 'string' ? new Date(summary.billing_period_end) : null;
   const renewal = typeof summary?.current_period_end === 'string' ? new Date(summary.current_period_end) : null;
 
   return (
@@ -185,7 +218,7 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
           <button type="button" className="account-icon" aria-label="Toggle graph view" aria-pressed={graph} onClick={() => setGraph(!graph)}>
             <HomeIcon name="chart" />
           </button>
-          <button type="button" className="account-button" onClick={refresh}>Refresh</button>
+          <button type="button" className="account-button" disabled={busy} onClick={refresh}>Refresh</button>
         </div>
         {graph ? <UsageChart request={request} revision={revision} /> : (
           <div className="account-usage-totals">
@@ -203,7 +236,7 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
       <div className="account-settings-card account-subscription">
         <div className="account-card-header">
           <div><h4>Subscription</h4><p>{summary ? [summary.plan_name, summary.limit_label].filter(Boolean).join(' · ') : 'Subscription details'}</p></div>
-          <button type="button" className="account-button" ref={managePlans} disabled={!plans.length} onClick={() => { setMessage(''); setShowPlans(true); }}>Manage Plans</button>
+          <button type="button" className="account-button" ref={managePlans} disabled={busy || !plans.length} onClick={() => { setMessage(''); setShowPlans(true); }}>Manage Plans</button>
         </div>
         {summary && (
           <div className="account-plan-summary">
@@ -212,7 +245,11 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
             <dl className="account-stats">
               <div><dt>Limit</dt><dd>{displayValue(summary.limit_label)}</dd></div>
               <div><dt>Remaining</dt><dd>{typeof summary.remaining_tokens === 'number' ? counts.format(summary.remaining_tokens) + ' tokens' : '—'}</dd></div>
-              <div><dt>Reset / renewal</dt><dd>{renewal && Number.isFinite(renewal.getTime()) ? renewal.toLocaleString() : '—'}</dd></div>
+              <div><dt>Usage resets</dt><dd>{renewal && Number.isFinite(renewal.getTime()) ? renewal.toLocaleString() : '—'}</dd></div>
+              {paidUntil && Number.isFinite(paidUntil.getTime()) && <div>
+                <dt>{summary.subscription_status === 'active' && !summary.cancel_at_cycle_end ? 'Renews' : 'Paid through'}</dt>
+                <dd>{paidUntil.toLocaleDateString()}</dd>
+              </div>}
             </dl>
             <progress aria-label="Plan usage" max={100} value={Math.min(100, tokenCount(summary.usage_percent))} />
             {isRecord(summary.usage) && typeof summary.limit_tokens === 'number' && <small className="account-usage-caption">
@@ -220,6 +257,19 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
             </small>}
           </div>
         )}
+        {summary && subscriptionId && <div className="account-billing">
+          <p role="status">{summary.billing_mode === 'test' && 'Test mode · '}{billingNotice(summary) || displayValue(summary.status_label)}</p>
+          <div className="account-stats">
+            <button className="account-button" disabled={busy} onClick={() => void manageBilling('refresh')}>Refresh billing</button>
+            <button className="account-button" disabled={busy} aria-expanded={invoiceId === subscriptionId}
+              onClick={() => setInvoiceId(invoiceId === subscriptionId ? null : subscriptionId)}>Invoices</button>
+            {summary.subscription_status === 'created' && <button className="account-button" disabled={busy}
+              onClick={() => void manageBilling('cleanup')}>Discard checkout</button>}
+            {summary.subscription_status === 'active' && !summary.cancel_at_cycle_end && <button className="account-button" disabled={busy}
+              onClick={() => void manageBilling('cancel')}>Stop renewal</button>}
+          </div>
+          {invoiceId === subscriptionId && <Invoices request={request} />}
+        </div>}
       </div>
     </section>
   );
