@@ -173,7 +173,8 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, onOpe
     name: string;
   }>();
   const [sourceChoice, setSourceChoice] = useState<SourceChoice>(initialProject && !conversationId ? 'deployment' : 'workspace');
-  const [selectedFile, setSelectedFile] = useState<string>();
+  const [selection, setSelectedFile] = useState<{ path: string; removed: boolean; version: number }>();
+  const selectedFile = selection?.path;
   const [dirty, setDirty] = useState(false);
   const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState<string>();
@@ -460,7 +461,11 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, onOpe
                 }}>{choice === 'workspace' ? 'Workspace' : 'Deployment'}</button>)}
             </div>}
             {source ? <FileTree source={source} request={request} selected={selectedFile} revision={revision}
-              onPick={path => { if (mayLeaveFile()) setSelectedFile(path); }} /> : <div className="coder-empty">
+              onFileChanged={removed => setSelectedFile(last => last && last.path === selectedFile
+                ? { ...last, removed, version: last.version + 1 } : last)}
+              onPick={path => {
+                if (path !== selectedFile && mayLeaveFile()) setSelectedFile({ path, removed: false, version: 0 });
+              }} /> : <div className="coder-empty">
               <CoderIcon name="folder" /><p>{mode === 'local' ? 'Select a local folder to start.' : 'Send a Coder chat message or open a deployed project to start.'}</p>
               <button className="coder-button" type="button" onClick={mode === 'local' ? () => fileInput.current?.click() : () => choosePane('deployments')}>
                 {mode === 'local' ? 'Open folder…' : 'Open deployed project…'}
@@ -489,7 +494,8 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, onOpe
           <button type="button" className="coder-icon-button" aria-label="Close file preview" title="Close file preview"
             onClick={() => { if (mayLeaveFile()) setSelectedFile(undefined); }}><CoderIcon name="close" /></button>
         </header>
-        <FilePreview key={`${source.kind}:${selectedFile}`} source={source} path={selectedFile} request={request}
+        <FilePreview key={`${workspaceId}:${source.kind}:${selectedFile}`} source={source} path={selectedFile} request={request}
+          change={selection}
           onDirty={setDirty} onUseFile={file => openChat(file)} onDesign={openDesign} />
       </section>}
     </div>
