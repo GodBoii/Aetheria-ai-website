@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { errorText, object, optionalText, sizeText, useServiceData } from '../account/services/service-data';
-import { loadFileRows, makeTree, readFile, type FileContent, type Source, type TreeNode } from './coder-model';
+import { loadFileRows, makeTree, readFile, syncCloud, type CloudCursor, type FileContent, type FileRow, type Source, type TreeNode } from './coder-model';
+import { watchWorkspace } from '../workspace/transport';
 
 const glyphs = {
   file: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6',
@@ -55,22 +56,94 @@ function TreeItems({ nodes, activePath, onPick }: {
   </ul>;
 }
 
-export function FileTree({ source, request, selected, onPick, revision }: {
+interface TreeProps {
   source: Source;
   request: ApiRequest;
   selected?: string;
   onPick: (path: string) => void;
   revision: number;
-}) {
+  onFileChanged: (removed: boolean) => void;
+}
+
+function CloudTree({ conversationId, request, selected, onPick, revision, onFileChanged }: Omit<TreeProps, 'source'> & { conversationId: string }) {
+  const [tree, setTree] = useState<Map<string, TreeNode>>();
+  const [error, setError] = useState<string>();
+  const [offline, setOffline] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const cursor = useRef<CloudCursor>(undefined);
+  const rows = useRef(new Map<string, FileRow>());
+  const notify = useEffectEvent((next: Awaited<ReturnType<typeof syncCloud>>) => {
+    if (selected && (!next.delta || next.removed.includes(selected) || next.files.some(row => row.path === selected))) {
+      onFileChanged(!rows.current.has(selected));
+    }
+  });
+  const sync = useRef<() => void>(undefined);
+  useEffect(() => {
+    let timer: number | undefined;
+    const stop = watchWorkspace(conversationId, () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => sync.current?.(), 160);
+    }, setOffline);
+    return () => { window.clearTimeout(timer); stop(); };
+  }, [conversationId, retry]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let running = false;
+    let queued = false;
+    async function refresh() {
+      if (running) { queued = true; return; }
+      running = true;
+      try {
+        const next = await syncCloud(conversationId, request, signal, cursor.current);
+        if (signal.aborted) return;
+        const index = rows.current;
+        let rebuild = !next.delta;
+        if (!next.delta) index.clear();
+        for (const path of next.removed) if (index.delete(path)) rebuild = true;
+        for (const row of next.files) {
+          if (index.get(row.path)?.directory !== row.directory) rebuild = true;
+          index.set(row.path, row);
+        }
+        if (rebuild) setTree(makeTree(index.values()));
+        if (cursor.current) notify(next);
+        cursor.current = { sandbox: next.sandbox, cursor: next.cursor };
+        setError(undefined);
+      } catch (cause) {
+        if (!signal.aborted) setError(errorText(cause));
+      } finally {
+        running = false;
+        if (queued && !signal.aborted) { queued = false; void refresh(); }
+      }
+    }
+    sync.current = refresh;
+    void refresh();
+    return () => { controller.abort(); sync.current = undefined; };
+  }, [conversationId, request, revision, retry]);
+
+  return <>
+    {error && <CoderError message={error} retry={() => setRetry(value => value + 1)} />}
+    {offline && !error && <p className="coder-status" role="status">Live updates offline. Use Refresh files to check for changes.</p>}
+    {!tree && !error && <p className="coder-empty" role="status">Loading files…</p>}
+    {tree && (tree.size ? <TreeItems nodes={tree} activePath={selected} onPick={onPick} />
+      : <p className="coder-empty">No files yet. Ask the coder agent to inspect, create, or edit something first.</p>)}
+  </>;
+}
+
+export function FileTree({ source, ...props }: TreeProps) {
+  if (source.kind === 'cloud') return <CloudTree key={source.conversationId} conversationId={source.conversationId} {...props} />;
+  return <StaticTree source={source} {...props} />;
+}
+
+function StaticTree({ source, request, selected, onPick, revision }: TreeProps) {
   const targetedSource = useMemo(() => ({ source, revision }), [source, revision]);
   const load = useCallback((signal: AbortSignal) => loadFileRows(targetedSource.source, request, signal), [request, targetedSource]);
   const { state, refresh } = useServiceData(load);
   const tree = useMemo(() => state.kind === 'ready' ? makeTree(state.value) : new Map<string, TreeNode>(), [state]);
   if (state.kind === 'loading') return <p className="coder-empty" role="status">Loading files…</p>;
   if (state.kind === 'error') return <CoderError message={state.message} retry={refresh} />;
-  if (!tree.size) return <p className="coder-empty">{source.kind === 'cloud'
-    ? 'No files yet. Ask the coder agent to inspect, create, or edit something first.'
-    : 'No files found.'}</p>;
+  if (!tree.size) return <p className="coder-empty">No files found.</p>;
   return <TreeItems nodes={tree} activePath={selected} onPick={onPick} />;
 }
 
@@ -84,11 +157,12 @@ interface EditorProps {
   onDesign: (file: { path: string; content: string }) => void;
 }
 
-function Editor({ source, path, file, request, onDirty, onUseFile, onDesign }: EditorProps) {
+function Editor({ source, path, file, request, onDirty, onUseFile, onDesign, editing, setEditing }: EditorProps & {
+  editing: boolean; setEditing: (value: boolean) => void;
+}) {
   const [savedText, setSavedText] = useState(file.content);
   const [content, setContent] = useState(file.content);
   const [revision, setRevision] = useState(file.revision);
-  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const saveRequest = useRef<AbortController | null>(null);
@@ -160,10 +234,24 @@ function Editor({ source, path, file, request, onDirty, onUseFile, onDesign }: E
   </>;
 }
 
-export function FilePreview({ source, path, request, onDirty, onUseFile, onDesign }: Omit<EditorProps, 'file'>) {
+export function FilePreview({ change, ...props }: Omit<EditorProps, 'file'> & { change?: { version: number; removed: boolean } }) {
+  const [locked, setLocked] = useState<number>();
+  const version = change?.version ?? 0;
+  if (locked === undefined && change?.removed) return <p className="coder-empty" role="status">This file was removed from the cloud workspace.</p>;
+  return <>
+    {locked !== undefined && version !== locked && <p className="coder-status" role="status">
+      {change?.removed ? 'File removed in Cloud.' : 'Cloud files refreshed.'} Your edits are preserved. Saving checks for conflicts.
+    </p>}
+    <PreviewContent key={locked ?? version} {...props} editing={locked !== undefined}
+      setEditing={value => setLocked(value ? version : undefined)} />
+  </>;
+}
+
+function PreviewContent(props: Omit<EditorProps, 'file'> & { editing: boolean; setEditing: (value: boolean) => void }) {
+  const { source, path, request } = props;
   const load = useCallback((signal: AbortSignal) => readFile(source, path, request, signal), [path, request, source]);
   const { state, refresh } = useServiceData(load);
   if (state.kind === 'loading') return <p className="coder-empty" role="status">Loading {path}…</p>;
   if (state.kind === 'error') return <CoderError message={state.message} retry={refresh} />;
-  return <Editor source={source} path={path} file={state.value} request={request} onDirty={onDirty} onUseFile={onUseFile} onDesign={onDesign} />;
+  return <Editor {...props} file={state.value} />;
 }
