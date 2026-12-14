@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { useMotionPaused } from '../useMotionPaused';
 import type { ApiRequest } from '../account-api';
@@ -42,6 +42,22 @@ function ToolDetails({ label, name, preview, request }: { label: ReactNode; name
   </details>;
 }
 
+function Terminal({ entry, active }: { entry: Extract<ActivityEntry, { kind: 'terminal' }>; active: boolean }) {
+  const output = useRef<HTMLPreElement>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    const element = output.current;
+    if (element && follow.current) element.scrollTop = element.scrollHeight;
+  }, [entry.text]);
+  return <div className="reasoning-thought">
+    <div className="reasoning-thought-header">Terminal · {entry.exit === undefined ? (active ? 'Running' : 'Started') : `Exit ${entry.exit}`}</div>
+    <pre className="reasoning-text" ref={output} tabIndex={0} role="region" aria-label="Terminal output"
+      onScroll={({ currentTarget: node }) => { follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 8; }}>
+      {`$ ${entry.command}\n${entry.text}`}
+    </pre>
+  </div>;
+}
+
 export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, theme, request, active = false, status }: Props) {
   const motionPaused = useMotionPaused(active);
   const display = entries.flatMap((entry, index) => {
@@ -71,6 +87,7 @@ export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, 
       <div className="reasoning-entries">
         {display.map(({ entry, index }) => {
           // Entries keep their original slot as a stream appends text or updates a tool.
+          if (entry.kind === 'terminal') return <Terminal key={index} entry={entry} active={active} />;
           if (entry.kind === 'tool') {
             const status = entry.status === 'running' && !active ? 'Started' : entry.status;
             const label = <><ToolIcon search={entry.preview?.kind === 'search'} />
