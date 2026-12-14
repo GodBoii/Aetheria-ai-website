@@ -45,7 +45,7 @@
 .billing-header p { margin: 10px 0 0; }
 .billing-close { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); cursor: pointer; }
 .billing-close svg { width: 16px; }
-.billing-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.billing-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }
 .billing-card {
   --accent: var(--teal);
   min-width: 0; min-height: 542px; padding: 18px 20px 20px;
@@ -74,9 +74,9 @@
 .billing-limit small { color: var(--muted); }
 .billing-limit strong { display: block; margin-top: 4px; font-size: 13px; }
 .billing-card button { margin-top: 14px; width: 100%; padding: 12px; min-height: 46px; border-radius: 10px; border: 1px solid var(--line); background: var(--ink); color: var(--panel); font-weight: 750; cursor: pointer; }
-.billing-metal { margin-top: 14px; }
+.billing-metal { margin-top: 14px; background-color: var(--gold); border-radius: 10px; }
 .billing-card:has(.billing-metal) { overflow: clip; }
-.billing-metal button { margin-top: 0; }
+.billing-metal button { margin-top: 0; color: #171109; background-color: #ebc27c; }
 .billing-card button:disabled { background: var(--card); color: var(--muted); opacity: 1; cursor: default; }
 .billing-window footer { display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
 .billing-window footer svg { flex: none; width: 16px; color: var(--teal); }
@@ -94,6 +94,9 @@
 @media (min-width: 901px) and (max-height: 820px) {
   .billing-card { min-height: 500px; }
   .billing-header h2 { font-size: 34px; }
+}
+@media (min-width: 901px) and (max-width: 1200px) {
+  .billing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
   .billing-window { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px; border-radius: 14px; }
