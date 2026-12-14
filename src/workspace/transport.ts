@@ -46,7 +46,41 @@ export async function prepareMessageFiles(files: readonly File[], request: ApiRe
   return { attachments, inline };
 }
 
-export function createChatConnection() {
+const chats = new Map<string, ReturnType<typeof io>>();
+
+export function watchWorkspace(conversationId: string, refresh: () => void, onOffline: (offline: boolean) => void) {
+  const shared = chats.get(conversationId);
+  const connection = shared ? { socket: shared } : createChatConnection(conversationId);
+  const { socket } = connection;
+  let disposed = false;
+  let connected = socket.connected;
+  function update(value: unknown) {
+    if (isRecord(value) && value.conversationId === conversationId && value.filesChanged === true) refresh();
+  }
+  function connect() {
+    onOffline(false);
+    if (connected) refresh();
+    connected = true;
+  }
+  function offline() {
+    if (!disposed) onOffline(true);
+  }
+  socket.on('sandbox-command-update', update);
+  socket.on('connect', connect);
+  socket.on('connect_error', offline);
+  socket.on('disconnect', offline);
+  if ('start' in connection) void connection.start().catch(offline);
+  return () => {
+    disposed = true;
+    socket.off('sandbox-command-update', update);
+    socket.off('connect', connect);
+    socket.off('connect_error', offline);
+    socket.off('disconnect', offline);
+    if ('dispose' in connection) connection.dispose();
+  };
+}
+
+export function createChatConnection(conversationId: string) {
   let disposed = false;
   let owner: string | undefined;
   const socket = io(backendUrl, {
@@ -56,6 +90,11 @@ export function createChatConnection() {
     reconnectionDelay: 1000,
     reconnectionDelayMax: 10_000,
     timeout: 20_000,
+  });
+  chats.set(conversationId, socket);
+  socket.on('connect', () => {
+    const auth = socket.auth;
+    socket.emit('join_conversation', { conversationId, accessToken: typeof auth === 'object' ? auth.token : undefined });
   });
   const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
     if (disposed) return;
@@ -107,6 +146,7 @@ export function createChatConnection() {
   return {
     socket, start, send,
     dispose() {
+      if (chats.get(conversationId) === socket) chats.delete(conversationId);
       disposed = true;
       subscription.unsubscribe();
       socket.removeAllListeners();
