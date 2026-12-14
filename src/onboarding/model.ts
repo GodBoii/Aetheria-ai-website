@@ -21,7 +21,8 @@ export const responseStyles = [
 type Goal = typeof goals[number]['value']
 type Workspace = typeof workspaces[number]['value']
 type ResponseStyle = typeof responseStyles[number]['value']
-type PlanType = 'free' | 'pro' | 'elite'
+export type PaidPlan = 'pro' | 'elite' | 'max'
+type PlanType = 'free' | PaidPlan
 
 export interface OnboardingPreferences {
   goals: Goal[]
@@ -39,6 +40,8 @@ export interface Plan {
   type: PlanType
   name: string
   price: number
+  interval: 'month' | 'year'
+  available: boolean
   allowance: string
 }
 
@@ -50,6 +53,8 @@ export interface OnboardingSetup {
 }
 
 export interface Subscription {
+  summary: Record<string, unknown>
+  plans: Plan[]
   type: PlanType
   name: string
 }
@@ -78,7 +83,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isPlanType(value: unknown): value is PlanType {
-  return value === 'free' || value === 'pro' || value === 'elite'
+  return value === 'free' || value === 'pro' || value === 'elite' || value === 'max'
 }
 
 export function parsePlans(rows: unknown[]): Plan[] {
@@ -86,8 +91,10 @@ export function parsePlans(rows: unknown[]): Plan[] {
   for (const plan of rows) {
     if (isRecord(plan) && isPlanType(plan.type) && typeof plan.name === 'string'
         && typeof plan.price_inr === 'number' && Number.isFinite(plan.price_inr)
+        && plan.price_inr >= 0 && (plan.billing_interval === 'year' || plan.billing_interval === 'month')
         && typeof plan.token_limit_label === 'string') {
-      plans.push({ type: plan.type, name: plan.name, price: plan.price_inr, allowance: plan.token_limit_label })
+      plans.push({ type: plan.type, name: plan.name, price: plan.price_inr,
+        interval: plan.billing_interval, available: plan.available === true, allowance: plan.token_limit_label })
     }
   }
   return plans
@@ -121,5 +128,26 @@ export function parseSubscription(value: unknown): Subscription {
   if (!isRecord(summary) || !isPlanType(summary.plan_type) || typeof summary.plan_name !== 'string') {
     throw new Error('Could not read your current plan. Try again.')
   }
-  return { type: summary.plan_type, name: summary.plan_name }
+  return { type: summary.plan_type, name: summary.plan_name, summary,
+    plans: Array.isArray(summary.plans) ? parsePlans(summary.plans) : [] }
+}
+
+export function canCheckout(summary: Record<string, unknown>) {
+  return summary.plan_type === 'free' && (summary.can_create_subscription === true ||
+    (summary.subscription_status === 'created' && Boolean(summary.razorpay_subscription_id)))
+}
+
+export function billingNotice(summary: Record<string, unknown>) {
+  switch (summary.subscription_status) {
+    case 'created': return 'Resume checkout by selecting the same plan. To switch plans, discard the unpaid checkout in Account.'
+    case 'authenticated': return 'Mandate approved. Waiting for the first payment.'
+    case 'pending': return 'Payment failed. Razorpay may retry. Check your email and refresh billing.'
+    case 'halted': return 'Retries stopped. Update your payment details using the Razorpay recovery email, then refresh billing.'
+    case 'paused': return 'Subscription paused. Check your Razorpay notifications.'
+    case 'active':
+      if (summary.plan_type === 'free') return 'Waiting for payment confirmation. Refresh billing to check again.'
+      return summary.cancel_at_cycle_end ? 'Renewal is off. You can choose another plan after expiry.'
+        : 'To change plans, stop renewal and choose a new plan after this paid period ends.'
+    default: return ''
+  }
 }
