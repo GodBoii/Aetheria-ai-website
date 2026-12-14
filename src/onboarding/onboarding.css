@@ -371,7 +371,7 @@
 .setup-plan {
     display: grid;
     align-items: center;
-    grid-template-columns: minmax(0, 1fr) minmax(100px, .9fr) minmax(0, 1.3fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(100px, .9fr) minmax(0, 1.3fr) 112px;
     gap: 10px;
     min-width: 0;
     min-height: 62px;
