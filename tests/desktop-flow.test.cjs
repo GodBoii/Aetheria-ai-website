@@ -243,9 +243,10 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         finished,
         plans: [
             { type: 'free', name: 'Core', price_inr: 0, token_limit_label: '50,000 tokens/day' },
-            { type: 'pro', name: 'Pro', price_inr: 499, token_limit_label: '250,000 tokens/day' },
-            { type: 'elite', name: 'Elite', price_inr: 999, token_limit_label: '500,000 tokens/day' },
-        ],
+            { type: 'pro', name: 'Pro', price_inr: 820, token_limit_label: '5,000,000 tokens/month' },
+            { type: 'elite', name: 'Elite', price_inr: 8820, token_limit_label: '50,000,000 tokens/month' },
+            { type: 'max', name: 'Max', price_inr: 60000, token_limit_label: '100,000,000 tokens/month' },
+        ].map(plan => ({ ...plan, available: true, billing_interval: plan.type === 'max' ? 'year' : 'month' })),
     };
     page.on('pageerror', error => errors.push(error.message));
     await context.route(`${supabaseOrigin}/**`, async route => {
@@ -379,7 +380,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             '<h1 id="heading">Project preview</h1><script>parent.__previewExecuted = true</script>', is_binary: false } });
         return route.fulfill({ json: { ok: true } });
     });
-    return { page, calls, errors };
+    return { page, calls, errors, plans: setup.plans };
 }
 
 async function signIn(page) {
@@ -701,6 +702,8 @@ test('first sign-in shows web settings and persists the account setup', async t 
     await agree.click();
 
     await page.getByRole('heading', { name: 'Choose your plan' }).waitFor();
+    await page.getByRole('button', { name: 'Choose Max' }).waitFor();
+    await page.getByText('₹60,000 / year').waitFor();
     await page.getByRole('button', { name: 'Continue with Core' }).waitFor();
     await capture(page, 'onboarding-plan-desktop');
     await page.getByRole('button', { name: 'Continue with Core' }).click();
@@ -2999,6 +3002,116 @@ test('conversation and response PDF exports print rich content through the React
     assert.deepEqual(errors, []);
 });
 
+test('Razorpay resumes a dismissed Max checkout and reconciles before showing paid access', async t => {
+    const { page, plans, errors } = await fixture(t, { finished: true });
+    const summary = { plans, plan_type: 'free', plan_name: 'Core', can_create_subscription: true };
+    const actions = [];
+    await page.route('**/api/subscription/**', route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        const action = url.pathname.split('/').pop();
+        assert.equal(req.headers().authorization, 'Bearer ' + token);
+        if (action !== 'status' || url.search) actions.push(action);
+        if (action === 'create') {
+            assert.deepEqual(req.postDataJSON(), { plan_type: 'max' });
+            Object.assign(summary, { subscription_status: 'created', razorpay_subscription_id: 'sub_1', can_create_subscription: false });
+            return route.fulfill({ json: { checkout_required: true, plan_type: 'max', plan_name: 'Max', key_id: 'fixture', subscription_id: 'sub_1' } });
+        }
+        if (action === 'verify') {
+            assert.equal(req.postDataJSON().razorpay_subscription_id, 'sub_1');
+            return route.fulfill({ status: 400, json: { error: 'Unconfirmed callback' } });
+        }
+        if (action === 'status' && url.search === '?refresh=true') {
+            Object.assign(summary, { plan_type: 'max', plan_name: 'Max', subscription_status: 'active',
+                billing_period_end: '2027-12-01T00:00:00Z', current_period_end: '2027-01-01T00:00:00Z' });
+        }
+        if (action === 'invoices') {
+            const invoice = { currency: 'INR', amount: 6000000, created_at: 1796000000, status: 'paid' };
+            return route.fulfill({ json: { invoices: [
+                { ...invoice, id: 'one', short_url: 'https://rzp.io/i/example' },
+                { ...invoice, id: 'two', short_url: 'https://razorpay.com.example.org/i' },
+            ] } });
+        }
+        if (action === 'cancel') {
+            assert.deepEqual(req.postDataJSON(), { subscription_id: 'sub_1', cancel_at_cycle_end: true });
+            summary.cancel_at_cycle_end = true;
+        }
+        return route.fulfill({ json: { ok: true, summary } });
+    });
+    await page.addInitScript(() => {
+        let dismissed = false;
+        window.Razorpay = class {
+            constructor(options) { this.options = options; }
+            on() {}
+            open() {
+                if (this.options.description !== 'Max annual subscription') throw new Error('Unexpected billing interval');
+                if (!dismissed) {
+                    dismissed = true;
+                    this.options.modal.ondismiss();
+                } else this.options.handler({ razorpay_subscription_id: 'sub_1', razorpay_payment_id: 'pay_1', razorpay_signature: 'fixture' });
+            }
+        };
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Profile').click();
+    await button('Manage Plans').click();
+    await button('Upgrade to Max').click();
+    await button('Continue with Max').click();
+    await page.getByText('Subscription updated.').waitFor();
+    assert.deepEqual(actions, ['create', 'create', 'verify', 'status']);
+    await button('Invoices').click();
+    await page.getByRole('link', { name: 'View invoice' }).waitFor();
+    assert.equal(await page.getByRole('list', { name: 'Invoices' }).getByRole('link').count(), 1);
+    page.once('dialog', dialog => dialog.dismiss());
+    await button('Stop renewal').click();
+    assert.ok(!actions.includes('cancel'));
+    page.once('dialog', dialog => dialog.accept());
+    await button('Stop renewal').click();
+    await page.getByText('Paid through', { exact: true }).waitFor();
+    assert.equal(await button('Stop renewal').count(), 0);
+    assert.deepEqual(errors, []);
+});
+
+test('Razorpay keeps uncollected mandates on Core and requires confirmation to discard unpaid attempts', async t => {
+    const { page, plans, errors } = await fixture(t, { finished: true, width: 390 });
+    const summary = { plans, plan_type: 'free', plan_name: 'Core', can_create_subscription: false,
+        subscription_status: 'created', razorpay_subscription_id: 'sub_pending' };
+    let discarded = false;
+    await page.route('**/api/subscription/**', route => {
+        const req = route.request();
+        if (req.url().endsWith('/cleanup')) {
+            assert.equal(req.postDataJSON().subscription_id, 'sub_pending');
+            discarded = true;
+            Object.assign(summary, { subscription_status: 'cancelled', can_create_subscription: true });
+            return route.fulfill({ json: { ok: true, cleaned: true } });
+        }
+        return route.fulfill({ json: { ok: true, summary } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Workspace sidebar').click();
+    await button('Profile').click();
+    page.once('dialog', dialog => dialog.dismiss());
+    await button('Discard checkout').click();
+    assert.equal(discarded, false);
+    page.once('dialog', dialog => dialog.accept());
+    await button('Discard checkout').click();
+    await button('Discard checkout').waitFor({ state: 'detached' });
+    assert.equal(discarded, true);
+    Object.assign(summary, { subscription_status: 'authenticated', can_create_subscription: false, razorpay_subscription_id: 'sub_next' });
+    await button('Refresh billing').click();
+    await page.getByText(/Mandate approved/).waitFor();
+    await capture(page, 'billing-pending-mobile');
+    await button('Manage Plans').click();
+    const dialog = page.getByRole('dialog', { name: 'Choose the workspace that fits your output.' });
+    assert.ok(await dialog.getByRole('article', { name: 'Core' }).getByRole('button', { name: 'Current plan' }).isDisabled());
+    assert.equal(await dialog.locator('article button:enabled').count(), 0);
+    assert.deepEqual(errors, []);
+});
+
 test('Manage Plans compares server prices and keeps Account in place on desktop and mobile', async t => {
     for (const width of [1536, 390]) {
         const { page, errors } = await fixture(t, { width, height: 864, finished: true });
@@ -3010,8 +3123,9 @@ test('Manage Plans compares server prices and keeps Account in place on desktop 
         await trigger.click();
         const plans = page.getByRole('dialog', { name: 'Choose the workspace that fits your output.' });
         await plans.waitFor();
-        assert.equal(await plans.getByRole('article').count(), 3);
-        assert.match(await plans.getByRole('article', { name: 'Pro', exact: true }).innerText(), /₹499/);
+        assert.equal(await plans.getByRole('article').count(), 4);
+        assert.match(await plans.getByRole('article', { name: 'Pro', exact: true }).innerText(), /₹820/);
+        assert.match(await plans.getByRole('article', { name: 'Max', exact: true }).innerText(), /₹60,000\s*\/year/);
         assert.ok(await plans.getByRole('button', { name: 'Current plan' }).isDisabled());
         assert.equal(await plans.evaluate(el => el.scrollWidth <= el.clientWidth), true);
         assert.equal(await plans.evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
