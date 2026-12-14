@@ -2,6 +2,7 @@ import { isRecord } from '../onboarding/model';
 import { parseToolOutput, readToolPreview, type ToolPreview } from './tool-preview';
 
 export type ActivityEntry =
+  | { kind: 'terminal'; owner: string; scope: string; execution: string; command: string; text: string; exit?: number }
   | { kind: 'reasoning' | 'log'; owner: string; scope: string; text: string }
   | { kind: 'tool'; owner: string; scope: string; invocation: string; name: string; status: 'running' | 'completed' | 'failed'; preview?: ToolPreview };
 
@@ -10,6 +11,24 @@ function activityText(value: unknown): string {
 }
 
 function appendActivity(entries: ActivityEntry[], event: Record<string, unknown>, channel: string, owner: string, scope: string, reasoning: string): ActivityEntry[] {
+  if (channel.startsWith('sandbox-command-')) {
+    const execution = activityText(event.execution_id);
+    if (!execution) return entries;
+    const index = entries.findIndex(entry => entry.kind === 'terminal' && entry.execution === execution && entry.scope === scope);
+    const previous = entries[index];
+    if (channel === 'sandbox-command-started') {
+      if (previous) return entries;
+      return [...entries, { kind: 'terminal', owner, scope, execution, command: activityText(event.command).slice(0, 2048), text: '' }];
+    }
+    if (previous?.kind !== 'terminal' || previous.exit !== undefined) return entries;
+    const exit = channel === 'sandbox-command-finished' && typeof event.exit_code === 'number' ? event.exit_code : undefined;
+    const text = exit === undefined ? activityText(event.tail)
+      : [activityText(event.stdout).slice(-8192), activityText(event.stderr).slice(-8192)].filter(Boolean).join('\n');
+    if (!text && exit === undefined) return entries;
+    const updated = entries.slice();
+    updated[index] = { ...previous, text: text.slice(-8192) || previous.text, exit };
+    return updated;
+  }
   const type = activityText(event.step_type) || activityText(event.type) || activityText(event.event) || channel;
   const tool = isRecord(event.tool) ? event.tool : undefined;
   const name = activityText(event.name) || activityText(tool?.tool_name) || activityText(event.tool_name);
