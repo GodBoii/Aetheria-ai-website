@@ -92,14 +92,37 @@ export function deploymentQuery(project: Project) {
   return query;
 }
 
+export interface CloudCursor {
+  sandbox?: string;
+  cursor?: string;
+}
+
+export async function syncCloud(conversationId: string, request: ApiRequest, signal: AbortSignal,
+  previous?: CloudCursor): Promise<CloudCursor & { files: FileRow[]; removed: string[]; delta: boolean }> {
+  const cursor = previous?.sandbox ? previous.cursor : undefined;
+  const data = object(await request('/api/project/workspace/tree', {
+    method: 'POST', signal, body: { conversation_id: conversationId, path: rootPath, cursor },
+  }));
+  const sandbox = optionalText(data?.sandbox_id);
+  const next = { sandbox, cursor: optionalText(data?.cursor), files: rowsFromResponse(data, true) };
+  if (data?.delta !== true) return { ...next, delta: false, removed: [] };
+  if (!cursor) throw new Error('The server did not return a full workspace listing.');
+  if (sandbox !== previous?.sandbox || (data.removed !== undefined && !Array.isArray(data.removed))) {
+    return syncCloud(conversationId, request, signal);
+  }
+  const removed = (data.removed ?? []).flatMap((value: unknown) => {
+    const path = typeof value === 'string' && cleanPath(value, true);
+    return path ? [path] : [];
+  });
+  return { ...next, delta: true, removed };
+}
+
 export async function loadFileRows(source: Source, request: ApiRequest, signal: AbortSignal): Promise<FileRow[]> {
   if (source.kind === 'local') return Array.from(source.files.files, ([path, file]) => ({ path, directory: false, bytes: file.size }));
   if (source.kind === 'deployment') {
     return rowsFromResponse(await request(`/api/deploy/files?${deploymentQuery(source.project)}`, { signal }), false);
   }
-  return rowsFromResponse(await request('/api/project/workspace/tree', {
-    method: 'POST', signal, body: { conversation_id: source.conversationId, path: rootPath },
-  }), true);
+  return (await syncCloud(source.conversationId, request, signal)).files;
 }
 
 export async function readFile(source: Source, path: string, request: ApiRequest, signal: AbortSignal): Promise<FileContent> {
@@ -142,7 +165,7 @@ export async function readFile(source: Source, path: string, request: ApiRequest
   };
 }
 
-export function makeTree(rows: readonly FileRow[]) {
+export function makeTree(rows: Iterable<FileRow>) {
   const root = new Map<string, TreeNode>();
   for (const row of rows) {
     const parts = row.path.split('/');
