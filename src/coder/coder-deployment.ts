@@ -101,10 +101,16 @@ export async function prepareSite(source: EditableSource, request: ApiRequest, s
     throw new Error('A site can contain up to 1,000 files and 20 MB.');
   }
   const files: SiteFile[] = [];
+  // The hosting alias and the original entry must use the same snapshot.
+  let entryContent: Promise<string> | undefined;
+  function readSource(path: string) {
+    if (path === plan.entry) return entryContent ??= fullFile(path, source, request, signal);
+    return fullFile(path, source, request, signal);
+  }
   let encodedLength = 0;
   for (let start = 0; start < plan.files.length; start += 5) {
     const batch = await Promise.all(plan.files.slice(start, start + 5).map(async ({ sourcePath, ...file }) => ({
-      ...file, content_base64: await fullFile(sourcePath, source, request, signal),
+      ...file, content_base64: await readSource(sourcePath),
     })));
     encodedLength += batch.reduce((sum, file) => sum + file.content_base64.length, 0);
     if (encodedLength > 26_666_668) throw new Error('A site can contain up to 20 MB.');
