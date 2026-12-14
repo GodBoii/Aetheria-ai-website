@@ -65,7 +65,7 @@ after(async () => {
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
     performance = 'standard', deviceScaleFactor = 1,
     reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, reasoningReconnect, serviceWorkers = 'block',
-    savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat } = {}) {
+    savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat, onJoin } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch, deviceScaleFactor });
     t.after(() => context.close());
     if (performance) await context.addCookies([{ name: 'aetheria_performance', value: performance, url: origin }]);
@@ -99,6 +99,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             const body = typeof data === 'string' ? JSON.parse(data) : data;
             if (!body) return;
             calls.push({ type: 'socket', event, body });
+            if (event === 'join_conversation') onJoin?.({ body, emit });
             if (event === 'send_message' && onChat && await onChat({ body, emit, receipt: fields => {
                 socket.send('43' + acknowledgement + JSON.stringify([{ conversationId: body.conversationId,
                     messageId: body.id, accepted: true, ...fields }]));
@@ -2517,6 +2518,101 @@ test('Tasks creates a scheduled task and returns to home', async t => {
     assert.deepEqual(errors, []);
 });
 
+test('Coder merges cloud deltas without overwriting an open editor', async t => {
+    const joined = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, onJoin: joined.resolve });
+    const cursors = [];
+    const reads = [];
+    const snapshots = [
+        { files: [{ path: 'a.txt' }, { path: 'old.txt' }, { path: 'keep.txt' }] },
+        { delta: true, removed: ['old.txt'], files: [{ path: 'a.txt' }, { path: 'new.txt' }] },
+        { delta: true, removed: [], files: [{ path: 'a.txt' }] },
+        { delta: true, removed: [], files: [], sandbox_id: 'replacement' },
+        { sandbox_id: 'replacement', files: [{ path: 'other.txt' }] },
+    ];
+    await page.route(`${backendOrigin}/api/**`, route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith('/github/clone')) return route.fulfill({ json: { folder: 'demo' } });
+        if (path.endsWith('/workspace/tree')) {
+            cursors.push(route.request().postDataJSON().cursor);
+            return route.fulfill({ json: { sandbox_id: 'first', cursor: String(cursors.length), ...snapshots.shift() } });
+        }
+        if (path.endsWith('/workspace/file-content')) {
+            reads.push(route.request().postDataJSON().path);
+            return route.fulfill({ json: { editable: true, content_revision: String(reads.length), content: 'Version ' + reads.length } });
+        }
+        if (path.endsWith('/workspace/save-file')) {
+            assert.equal(route.request().postDataJSON().expected_revision, '2');
+            return route.fulfill({ status: 409, json: { error: 'Remote conflict' } });
+        }
+        return route.fallback();
+    });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Coder Workspace', exact: true }).click();
+    const coder = page.getByRole('dialog', { name: 'Coder Workspace' });
+    const button = name => coder.getByRole('button', { name, exact: true });
+    await button('GitHub').click();
+    await coder.getByRole('textbox', { name: 'GitHub URL' }).fill('https://github.com/example/demo');
+    await button('Clone').click();
+    await button('a.txt').click();
+    await coder.getByText('Version 1').waitFor();
+    const { body, emit } = await joined.promise;
+    const change = () => emit('sandbox-command-update', { conversationId: body.conversationId, filesChanged: true });
+    change();
+    change();
+    await coder.getByText('Version 2').waitFor();
+    await button('new.txt').waitFor();
+    await button('keep.txt').waitFor();
+    assert.equal(await button('old.txt').count(), 0);
+    await button('Edit file').click();
+    const editor = coder.getByLabel('Edit a.txt');
+    await editor.fill('draft');
+    change();
+    await coder.getByText(/Your edits are preserved/).waitFor();
+    await button('Save').click();
+    await coder.getByText(/Remote conflict/).waitFor();
+    await capture(page, 'coder-cloud-conflict');
+    assert.equal(await editor.inputValue(), 'draft');
+    change();
+    await button('other.txt').waitFor();
+    assert.equal(await editor.inputValue(), 'draft');
+    page.once('dialog', dialog => dialog.accept());
+    await button('Close editor').click();
+    await coder.getByText('This file was removed from the cloud workspace.').waitFor();
+    assert.deepEqual(cursors, [undefined, '1', '2', '3', undefined]);
+    assert.deepEqual(reads, ['a.txt', 'a.txt']);
+    assert.deepEqual(errors, []);
+});
+
+test('Coder streams bounded terminal text for the active command only', async t => {
+    const sent = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { width: 390, finished: true, onChat: packet => {
+        packet.receipt({});
+        sent.resolve(packet);
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Run checks');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const { body, emit } = await sent.promise;
+    const command = { conversationId: body.conversationId, id: body.id, execution_id: 'job', command: 'npm test' };
+    emit('sandbox-command-started', command);
+    emit('sandbox-command-update', { ...command, tail: 'x'.repeat(10000) + '<b>progress</b>' });
+    await page.locator('.reasoning-summary').click();
+    const output = page.getByRole('region', { name: 'Terminal output' });
+    await output.filter({ hasText: '<b>progress</b>' }).waitFor();
+    assert.ok((await output.textContent()).length < 8300);
+    await capture(page, 'coder-live-terminal');
+    emit('sandbox-command-update', { ...command, conversationId: 'other', tail: 'wrong' });
+    emit('sandbox-command-finished', { ...command, exit_code: 0, stdout: 'passed' });
+    emit('sandbox-command-update', { ...command, tail: 'late' });
+    await page.getByText('Terminal · Exit 0').waitFor();
+    assert.equal(await output.textContent(), '$ npm test\npassed');
+    assert.deepEqual(errors, []);
+});
+
 test('Coder design preview selects an element and keeps project binding in the React chat', async t => {
     const { page, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
@@ -2614,6 +2710,7 @@ test('Coder workspace reviews and publishes static sites on phone, laptop, and d
             assert.equal(await review.getByLabel('Subdomain').inputValue(), 'release-demo');
             assert.equal(await review.evaluate(dialog => dialog.scrollWidth > dialog.clientWidth), false);
             await capture(page, `coder-deployment-${width}`);
+            assert.equal(requests.filter(request => request.path === 'site/index.htm').length, 1);
             await page.keyboard.press('Escape');
             await review.waitFor({ state: 'hidden' });
             assert.equal(await launch.evaluate(button => button === document.activeElement), true);
