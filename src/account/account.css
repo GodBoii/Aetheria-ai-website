@@ -215,6 +215,11 @@
 .account-subscription .account-card-header { align-items: start; }
 .account-subscription .account-card-header p { font-size: 13px; margin-bottom: 0; }
 .account-subscription .account-button { flex: none; font-weight: 650; }
+.account-billing { margin-top: 16px; font-size: 14px; line-height: 1.5; }
+.account-billing .account-stats { gap: 8px; }
+.account-billing ul { padding: 0; list-style: none; }
+.account-billing li { padding-block: 8px; border-top: 1px solid var(--account-border); }
+.account-billing a { color: var(--account-text); text-decoration: underline; }
 .account-plan-summary {
   display: grid;
   grid-template-columns: 1fr auto;
