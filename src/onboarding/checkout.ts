@@ -1,5 +1,5 @@
 import { isRecord, parseSubscription } from './model'
-import type { OnboardingRequest, Subscription } from './model'
+import type { OnboardingRequest, PaidPlan, Subscription } from './model'
 
 interface RazorpayOptions {
   key: string
@@ -8,7 +8,6 @@ interface RazorpayOptions {
   name: string
   description: string
   prefill: { name?: string; email?: string }
-  method: { upi: boolean; card: boolean; netbanking: boolean; wallet: boolean; emi: boolean; paylater: boolean }
   theme: { color: string }
   handler: (payment: unknown) => void
   modal: { ondismiss: () => void }
@@ -65,7 +64,7 @@ function checkoutPayment(value: unknown) {
 }
 
 export async function startCheckout({ plan, request, signal, user }: {
-  plan: 'pro' | 'elite'
+  plan: PaidPlan
   request: OnboardingRequest
   signal: AbortSignal
   user?: { name?: string; email?: string }
@@ -74,12 +73,38 @@ export async function startCheckout({ plan, request, signal, user }: {
   signal.throwIfAborted()
   const payload = await request('/api/subscription/create', { method: 'POST', body: { plan_type: plan }, signal })
   signal.throwIfAborted()
-  if (isRecord(payload) && payload.checkout_required === false) return parseSubscription(payload)
-  if (!isRecord(payload) || typeof payload.key_id !== 'string'
+  if (!isRecord(payload) || payload.plan_type !== plan || payload.checkout_required !== true
+      || typeof payload.key_id !== 'string' || !payload.key_id || !payload.subscription_id
       || typeof payload.subscription_id !== 'string' || typeof payload.plan_name !== 'string') {
     throw new Error('Could not start checkout. Try again.')
   }
   const { key_id: key, subscription_id: subscriptionId, plan_name: planName } = payload
+
+  async function confirmPayment(payment: unknown) {
+    const callback = checkoutPayment(payment)
+    if (callback.razorpay_subscription_id !== subscriptionId) {
+      throw new Error('Checkout returned a different subscription. Refresh billing to check payment.')
+    }
+    // Webhooks can hold the billing lock or arrive after the checkout callback.
+    for (const delay of [null, 0, 1500, 3000, 5000]) {
+      if (delay) await new Promise(resolve => window.setTimeout(resolve, delay))
+      signal.throwIfAborted()
+      let subscription: Subscription
+      try {
+        const response = delay === null
+          ? await request('/api/subscription/verify', { method: 'POST', body: callback, signal })
+          : await request('/api/subscription/status?refresh=true', { signal })
+        subscription = parseSubscription(response)
+      } catch {
+        signal.throwIfAborted()
+        continue
+      }
+      if (subscription.summary.razorpay_subscription_id !== subscriptionId) continue
+      if (subscription.type === plan) return subscription
+      if (subscription.summary.subscription_status === 'authenticated') break
+    }
+    throw new Error('Payment is awaiting confirmation. Refresh billing before trying again.')
+  }
 
   const result = await new Promise<{ subscription: Subscription | null; error?: string }>((resolve, reject) => {
     let verifying = false
@@ -96,8 +121,7 @@ export async function startCheckout({ plan, request, signal, user }: {
       if (verifying) return
       verifying = true
       try {
-        const result = await request('/api/subscription/verify', { method: 'POST', body: checkoutPayment(payment), signal })
-        close(parseSubscription(result))
+        close(await confirmPayment(payment))
       } catch (error) {
         signal.removeEventListener('abort', abort)
         reject(error)
@@ -108,9 +132,8 @@ export async function startCheckout({ plan, request, signal, user }: {
       subscription_id: subscriptionId,
       recurring: 1,
       name: 'Aetheria AI',
-      description: `${planName} monthly subscription`,
+      description: `${planName} ${plan === 'max' ? 'annual' : 'monthly'} subscription`,
       prefill: { name: user?.name ?? '', email: user?.email ?? '' },
-      method: { upi: true, card: true, netbanking: true, wallet: false, emi: false, paylater: false },
       theme: { color: '#BD18C9' },
       handler: payment => void verify(payment),
       modal: { ondismiss: () => { if (!verifying) close(null, paymentError) } },
@@ -129,10 +152,6 @@ export async function startCheckout({ plan, request, signal, user }: {
     }
   })
 
-  if (!result.subscription) {
-    // A dismissed checkout leaves a pending subscription that needs to be released for the next attempt.
-    await request('/api/subscription/cleanup', { method: 'POST', body: { subscription_id: subscriptionId }, signal })
-    if (result.error) throw new Error(result.error)
-  }
+  if (result.error) throw new Error(result.error)
   return result.subscription
 }
