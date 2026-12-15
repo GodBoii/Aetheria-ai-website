@@ -25,6 +25,12 @@ export async function loadDesign(source: Source, request: ApiRequest, signal: Ab
   if (entry.truncated || entry.binary) throw new Error('The website entry is too large or is not HTML.');
   const model = designDocument(entry.content);
   const files = new Map(plan.files.map(file => [file.path, file]));
+  const reads = new Map<string, ReturnType<typeof readFile>>();
+  function read(path: string) {
+    const task = reads.get(path) ?? readFile(source, path, request, signal);
+    reads.set(path, task);
+    return task;
+  }
   const urls = new Map<string, string>();
   const pending = new Map<string, Promise<string>>();
   const missing = new Set<string>();
@@ -70,7 +76,7 @@ export async function loadDesign(source: Source, request: ApiRequest, signal: Ab
     const file = files.get(path);
     if (!file || file.content_type === 'text/html') { missing.add(path); return 'data:,'; }
     if (pending.size >= 160) throw new Error('Design supports up to 160 linked files.');
-    const result = await readFile(source, file.sourcePath, request, signal);
+    const result = await read(file.sourcePath);
     bytes += result.base64?.length ?? result.content.length;
     if (bytes > 32_000_000) throw new Error('The linked files exceed the Design preview size limit.');
     if (result.truncated && !result.base64) throw new Error('Incomplete asset: ' + path);
@@ -94,6 +100,20 @@ export async function loadDesign(source: Source, request: ApiRequest, signal: Ab
     return task;
   }
   const attr = (node: Tree.Element, name: string) => node.attrs.find(a => a.name === name);
+  // Start independent network reads together while keeping module graph traversal ordered for cycles.
+  const linked = new Set<string>();
+  for (const node of model.resources) {
+    if (node.tagName === 'link' && !/stylesheet|icon|preload/.test(attr(node, 'rel')?.value ?? '')) continue;
+    const ref = attr(node, node.tagName === 'link' ? 'href' : 'src')?.value;
+    const key = ref && resolve(ref);
+    const file = key && files.get(key);
+    if (file && file.content_type !== 'text/html') linked.add(file.sourcePath);
+  }
+  if (linked.size > 160) throw new Error('Design supports up to 160 linked files.');
+  const queue = linked.values();
+  await Promise.all(Array.from({ length: Math.min(5, linked.size) }, async () => {
+    for (const path of queue) await read(path);
+  }));
   for (const node of model.resources) {
     const tag = node.tagName;
     const child = node.childNodes[0];
