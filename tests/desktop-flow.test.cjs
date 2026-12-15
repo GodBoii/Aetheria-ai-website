@@ -2613,13 +2613,60 @@ test('Coder streams bounded terminal text for the active command only', async t 
     assert.deepEqual(errors, []);
 });
 
+test('Design retries failed preloads and isolates cached deployment versions', async t => {
+    const { page, errors } = await fixture(t, { finished: true, width: 1024, height: 768,
+        reducedMotion: 'no-preference', serviceWorkers: 'allow' });
+    const reads = [];
+    await page.route(`${backendOrigin}/api/deploy/**`, route => {
+        const url = new URL(route.request().url());
+        if (url.pathname.endsWith('/projects')) return route.fulfill({ json: { projects: [
+            { site_id: 'one', deployments: ['First', 'Second'].map(id => ({ deployment_id: id, project_name: id })) },
+        ] } });
+        if (!url.pathname.endsWith('/file-content')) return route.fallback();
+        const version = url.searchParams.get('deployment_id');
+        reads.push(version);
+        if (reads.length === 1) return route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } });
+        return route.fulfill({ json: { content: `<h1>${version}</h1>` } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Coder Workspace').click();
+    const failed = page.waitForResponse(response => response.status() === 503);
+    for (const version of ['First', 'Second', 'First']) {
+        if (reads.length) await page.getByLabel('Project actions').click();
+        await button('Open deployed project…').click();
+        await button(version).click();
+        await failed;
+        await button('Design').click();
+        const frame = page.frameLocator('iframe[title="Sandboxed project preview"]');
+        await frame.getByRole('heading', { name: version }).waitFor();
+        assert.equal(await page.locator('.design-dock').evaluate(node => getComputedStyle(node).animationName), 'design-enter');
+        await page.getByRole('dialog', { name: 'Design preview' }).getByRole('button', { name: 'Close', exact: true }).click();
+    }
+    assert.deepEqual(reads, ['First', 'First', 'Second']);
+    assert.deepEqual(errors, []);
+});
+
 test('Design opens a deployed multi-file project directly and edits script-generated content', async t => {
     const { page, errors } = await fixture(t, { finished: true, width: 1280, height: 800, serviceWorkers: 'allow' });
     const files = {
-        'index.html': '<!doctype html><link rel="stylesheet" href="css/theme.css"><main></main><a href="info/">About us</a><script type="module" src="app/main.js"></script>',
+        'index.html': `<!doctype html><link rel="stylesheet" href="css/theme.css">
+          <header><strong>Forma®</strong><a href="info/">About us</a></header>
+          <main><section><small>STUDIO SERIES &nbsp; / &nbsp; 01</small><h1>Form in<br>motion.</h1></section>
+          <div class="art" aria-label="Orange geometric print"></div></main>
+          <script type="module" src="app/main.js"></script>`,
         'info/index.html': '<link rel="stylesheet" href="../css/theme.css"><main><button>Contact us</button></main>',
-        'css/theme.css': 'main {background: #151724 url(../dots.svg); padding: 40px} button {font: 24px sans-serif; color:white; background:#5740a0; padding:12px 24px; border-radius:12px}',
-        'dots.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle r="1" fill="silver"/></svg>',
+        'css/theme.css': `body {margin:0;background:#f8f5ed;color:#202220;font:16px Arial}
+          header {display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #20222030;padding:3vw 5vw}
+          strong {font-size:clamp(18px,3vw,44px);letter-spacing:-.07em} a {color:inherit}
+          main {background: url(../dots.svg); padding: 5vw; position:relative;overflow:hidden}
+          h1 {font-size:10vw;line-height:.9;margin:.3em 0 .5em;letter-spacing:-.09em}
+          small {font:bold 1.4vw monospace} img {position:absolute;width:1px;height:1px}
+          .art {position:absolute;right:5vw;top:5vw;width:40vw;aspect-ratio:1;border-radius:50%;background:repeating-radial-gradient(ellipse at 88% 75%, #e34c24 0 2.4vw, #f8f5ed 2.45vw 2.9vw)}
+          button {font:24px Arial;color:white;background:#202220;border:0;padding:12px 24px;border-radius:30px}
+          @media(max-width:600px){button{font-size:14px;padding:8px 15px}} `,
+        'dots.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle r=".5" fill="silver"/></svg>',
         'app/main.js': `import {label} from './label.js';
             const icon = new Image();
             icon.src = './dots.svg';
@@ -2632,8 +2679,15 @@ test('Design opens a deployed multi-file project directly and edits script-gener
         'app/label.js': "export const {label} = await (await fetch('./content.json')).json();",
         'content.json': '{"label":"Get started"}',
     };
-    await page.route(`${backendOrigin}/api/deploy/**`, route => {
+    const reads = [];
+    const warmed = Promise.withResolvers();
+    await page.route(`${backendOrigin}/api/deploy/**`, async route => {
         const url = new URL(route.request().url());
+        if (/\/(files|file-content)$/.test(url.pathname)) {
+            reads.push(url.searchParams.get('path') ?? 'tree');
+            await new Promise(resolve => setTimeout(resolve, 100));
+            if (new Set(reads).size === Object.keys(files).length + 1) warmed.resolve();
+        }
         if (url.pathname.endsWith('/files')) return route.fulfill({ json: { files: Object.keys(files).map(path => ({ path })) } });
         if (url.pathname.endsWith('/file-content')) return route.fulfill({ json: { content: files[url.searchParams.get('path')] } });
         return route.fallback();
@@ -2648,11 +2702,28 @@ test('Design opens a deployed multi-file project directly and edits script-gener
     assert.equal(await button('Local').count(), 0);
     assert.equal(await page.locator('input[webkitdirectory]').count(), 0);
     await capture(page, 'design-launch');
+    const timeout = setTimeout(() => warmed.reject(new Error('Deployment did not preload')), 5000);
+    try { await warmed.promise; } finally { clearTimeout(timeout); }
+    const start = performance.now();
+    const beforeDesign = reads.length;
     await button('Design').click();
     const frame = page.frameLocator('iframe[title="Sandboxed project preview"]');
     const target = frame.locator('#action');
     await target.waitFor();
     await frame.locator('img[src^="data:image/svg"]').waitFor();
+    t.diagnostic(`Design opened in ${Math.round(performance.now() - start)} ms with ${reads.length - beforeDesign} additional reads`);
+    assert.equal(reads.length, beforeDesign);
+    assert.deepEqual(reads.toSorted(), ['tree', ...Object.keys(files)].toSorted());
+    assert.equal(await page.locator('.design-dock').evaluate(node => getComputedStyle(node).animationName), 'none');
+    await capture(page, 'design-layers');
+    await page.getByLabel('Find a layer').fill('button');
+    await page.locator('.design-outline button').click();
+    await button('Back to layers').click();
+    await button('Phone · 390').click();
+    await page.waitForFunction(() => document.querySelector('.design-stage iframe').style.width === '390px');
+    await button('Fit canvas').click();
+    await button('Hide inspector').click();
+    await button('Show inspector').click();
     assert.equal(await target.textContent(), 'Get started');
     assert.equal(await target.evaluate(node => getComputedStyle(node).fontSize), '24px');
     assert.match(await frame.locator('main').evaluate(node => getComputedStyle(node).backgroundImage), /data:image\/svg/);
@@ -2664,12 +2735,20 @@ test('Design opens a deployed multi-file project directly and edits script-gener
     assert.equal(await frame.locator('button').evaluate(node => getComputedStyle(node).fontSize), '24px');
     await page.getByLabel('Website page').selectOption('index.html');
     await button('Interact').waitFor();
+    assert.equal(reads.length, beforeDesign);
     await target.click();
     await page.getByLabel('Text content').fill('Book a demo');
+    await frame.getByText('Book a demo').waitFor();
+    await page.getByLabel('Text color hex').fill('FFCC88');
+    await page.getByLabel('Text color hex').press('Enter');
+    await frame.locator('#action[style*="color"]').waitFor();
+    assert.equal(await target.evaluate(node => getComputedStyle(node).color), 'rgb(255, 204, 136)');
+    await button('Undo').click();
     await frame.getByText('Book a demo').waitFor();
     await capture(page, 'design-project');
     await page.setViewportSize({ width: 390, height: 740 });
     await capture(page, 'design-deployment-phone');
+    assert.ok(await page.locator('.design-dock').evaluate(node => node.clientHeight < 60));
     await page.setViewportSize({ width: 1280, height: 800 });
     const downloading = page.waitForEvent('download');
     await button('Download HTML').click();
