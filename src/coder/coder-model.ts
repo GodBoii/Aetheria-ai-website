@@ -9,13 +9,6 @@ export type CoderChatAction = {
   file?: { path: string; content: string };
   conversationId?: string;
 };
-export type CoderAdvancedAction = {
-  kind: 'design';
-  path: string;
-  content: string;
-  project?: Project;
-  conversationId?: string;
-};
 
 export const rootPath = '/home/sandboxuser/workspace';
 export type Source =
@@ -39,6 +32,7 @@ export interface TreeNode {
 
 export interface FileContent {
   content: string;
+  base64?: string;
   binary: boolean;
   truncated: boolean;
   revision?: string;
@@ -158,6 +152,7 @@ export async function readFile(source: Source, path: string, request: ApiRequest
   }
   return {
     content: typeof result.content === 'string' ? result.content : '',
+    base64: typeof result.content_base64 === 'string' ? result.content_base64 : undefined,
     binary: result.is_binary === true,
     truncated: result.truncated === true,
     revision: result.editable === true ? optionalText(result.content_revision) : undefined,
