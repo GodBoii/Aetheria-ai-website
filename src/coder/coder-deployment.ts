@@ -26,18 +26,19 @@ export interface SitePlan {
 export type SiteFile = { path: string; content_type: string; content_base64: string };
 type DraftUpload = { deploymentId: string; version: unknown; prefix: unknown };
 
-export function planStaticSite(rows: readonly FileRow[]): SitePlan {
+export function planStaticSite(rows: readonly FileRow[], purpose: 'deploy' | 'design' = 'deploy'): SitePlan {
   const paths = [...new Set(rows.filter(row => !row.directory && !row.path.split('/').some(part => excludedPart.test(part) && part !== 'package.json'))
     .map(row => row.path))];
   const sourcePaths = paths.filter(path => !ignoredForDetection.test(path));
-  if (sourcePaths.some(path => sourceProject.test(path))) {
+  if (purpose === 'deploy' && sourcePaths.some(path => sourceProject.test(path))) {
     throw new Error('This project needs a build or server. Select its exported static site folder to deploy it.');
   }
-  const entries = sourcePaths.filter(path => /\.html?$/i.test(path)).sort((a, b) =>
+  const candidates = purpose === 'design' ? paths.filter(path => !/(^|\/)(tests?|examples?|docs?)\//i.test(path)) : sourcePaths;
+  const entries = candidates.filter(path => /\.html?$/i.test(path)).sort((a, b) =>
     Number(!/(^|\/)index\.html?$/i.test(a)) - Number(!/(^|\/)index\.html?$/i.test(b))
     || a.split('/').length - b.split('/').length || a.localeCompare(b));
   const entry = entries[0];
-  if (!entry) throw new Error('Add an HTML entry file to preview and deploy this workspace.');
+  if (!entry) throw new Error('Add an HTML entry file to open this workspace as a website.');
   const folder = entry.slice(0, entry.lastIndexOf('/') + 1);
   const files = paths.flatMap(sourcePath => {
     if (!sourcePath.startsWith(folder) || sourcePath.split('/').some(part => excludedPart.test(part))) return [];
@@ -54,11 +55,6 @@ export function planStaticSite(rows: readonly FileRow[]): SitePlan {
 
 async function fullFile(path: string, source: Source, request: ApiRequest, signal: AbortSignal) {
   signal.throwIfAborted();
-  if (source.kind === 'local') {
-    const file = source.files.files.get(path);
-    if (!file) throw new Error(`Could not read ${path}.`);
-    return base64(new Uint8Array(await file.arrayBuffer()));
-  }
   let response;
   if (source.kind === 'cloud') {
     response = await request('/api/project/workspace/file-content', { method: 'POST', signal, body: { conversation_id: source.conversationId, path } });
