@@ -21,26 +21,27 @@ const groups: [string, Field[]][] = [
   ]],
 ];
 
+export const properties = groups.flatMap(([, fields]) => fields.map(([, key]) => key));
+
 function hex(value: string) {
   const rgb = value.match(/^rgba?\((\d+), (\d+), (\d+)/);
   return rgb ? '#' + rgb.slice(1).map(part => Number(part).toString(16).padStart(2, '0')).join('') : '#000000';
 }
 
 interface Props {
-  element: HTMLElement;
+  styles: Record<string, string>;
   text?: string;
   onText: (value: string) => void;
   onStyle: (key: string, value: string) => void;
 }
 
-export function DesignInspector({ element, text, onText, onStyle }: Props) {
-  const computed = element.ownerDocument.defaultView?.getComputedStyle(element);
+export function DesignInspector({ styles, text, onText, onStyle }: Props) {
   return <>
     {text !== undefined && <label>Text content<textarea rows={2} value={text} onChange={e => onText(e.target.value)} /></label>}
     {groups.map(([name, fields], i) => <details key={name} open={i < 2}>
       <summary>{name}</summary>
       <div className="design-fields">{fields.map(([label, key, kind]) => {
-        const value = computed?.getPropertyValue(key) ?? '';
+        const value = styles[key] ?? '';
         const change = (next: string) => onStyle(key, next);
         if (Array.isArray(kind)) return <label key={key}>{label}
           <select value={value} onChange={e => change(e.target.value)}>
