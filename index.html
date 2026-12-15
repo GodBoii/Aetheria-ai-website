@@ -14,6 +14,15 @@
     <meta property="og:description" content="Open Aetheria AI in your browser. Sign in to chat with Aetheria, work with files, and manage tasks in your workspace." />
     <meta property="og:image" content="https://www.aetheriaai.website/assets/icon.png" />
     <meta property="og:site_name" content="Aetheria AI" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Aetheria AI",
+        "alternateName": "Aetheria",
+        "url": "https://www.aetheriaai.website/"
+      }
+    </script>
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/png" href="/assets/icon.png" vite-ignore />
     <link rel="apple-touch-icon" href="/assets/icon.png" vite-ignore />
@@ -22,7 +31,11 @@
   </head>
   <body>
     <div id="root"></div>
-    <noscript>Enable JavaScript to open Aetheria AI.</noscript>
+    <noscript>
+      <h1>Aetheria AI Online</h1>
+      <p>Enable JavaScript to sign in, chat, work with files and manage tasks in your browser.</p>
+      <a href="https://aetheriaai.online/download">Download Aetheria AI for Windows, Linux or Android</a>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
