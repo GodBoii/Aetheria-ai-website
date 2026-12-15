@@ -2613,56 +2613,112 @@ test('Coder streams bounded terminal text for the active command only', async t 
     assert.deepEqual(errors, []);
 });
 
-test('Coder design exports a local copy and returns to the original folder', async t => {
-    const { page, errors } = await fixture(t, { finished: true, width: 1024, height: 768 });
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'aetheria-design-'));
-    const file = path.join(folder, 'index.html');
-    const original = '<article><h2 style="color: red">A <em>local</em> page</h2></article>';
-    fs.writeFileSync(file, original);
-    t.after(() => { fs.unlinkSync(file); fs.rmdirSync(folder); });
+test('Design opens a deployed multi-file project directly and edits script-generated content', async t => {
+    const { page, errors } = await fixture(t, { finished: true, width: 1280, height: 800, serviceWorkers: 'allow' });
+    const files = {
+        'index.html': '<!doctype html><link rel="stylesheet" href="css/theme.css"><main></main><a href="info/">About us</a><script type="module" src="app/main.js"></script>',
+        'info/index.html': '<link rel="stylesheet" href="../css/theme.css"><main><button>Contact us</button></main>',
+        'css/theme.css': 'main {background: #151724 url(../dots.svg); padding: 40px} button {font: 24px sans-serif; color:white; background:#5740a0; padding:12px 24px; border-radius:12px}',
+        'dots.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle r="1" fill="silver"/></svg>',
+        'app/main.js': `import {label} from './label.js';
+            const icon = new Image();
+            icon.src = './dots.svg';
+            document.querySelector('main').append(icon);
+            const button = document.createElement('button');
+            button.id = 'action';
+            button.textContent = label;
+            button.onclick = () => button.textContent = 'Clicked';
+            document.querySelector('main').append(button);`,
+        'app/label.js': "export const {label} = await (await fetch('./content.json')).json();",
+        'content.json': '{"label":"Get started"}',
+    };
+    await page.route(`${backendOrigin}/api/deploy/**`, route => {
+        const url = new URL(route.request().url());
+        if (url.pathname.endsWith('/files')) return route.fulfill({ json: { files: Object.keys(files).map(path => ({ path })) } });
+        if (url.pathname.endsWith('/file-content')) return route.fulfill({ json: { content: files[url.searchParams.get('path')] } });
+        return route.fallback();
+    });
     await page.goto(origin);
     await signIn(page);
     const button = name => page.getByRole('button', { name, exact: true });
     await button('Coder Workspace').click();
-    await page.locator('.coder-window input[webkitdirectory]').setInputFiles(folder);
-    await button('index.html').click();
-    await button('Preview and edit design').click();
+    await button('Open deployed project…').click();
+    await button('Demo project').click();
+    await button('Design').waitFor();
+    assert.equal(await button('Local').count(), 0);
+    assert.equal(await page.locator('input[webkitdirectory]').count(), 0);
+    await capture(page, 'design-launch');
+    await button('Design').click();
     const frame = page.frameLocator('iframe[title="Sandboxed project preview"]');
-    await frame.locator('em').click();
-    await page.getByLabel('Text content').fill('new');
-    await button('Parent').click();
-    assert.equal(await page.getByLabel('Text content').count(), 0);
-    await page.getByLabel('Font size (px)').fill('26');
-    await page.getByLabel('Preview width').selectOption('390');
-    await button('Zoom out').click();
-    assert.equal(await frame.locator('body').evaluate(body => body.ownerDocument.defaultView.innerWidth), 390);
-    await capture(page, 'design-local');
+    const target = frame.locator('#action');
+    await target.waitFor();
+    await frame.locator('img[src^="data:image/svg"]').waitFor();
+    assert.equal(await target.textContent(), 'Get started');
+    assert.equal(await target.evaluate(node => getComputedStyle(node).fontSize), '24px');
+    assert.match(await frame.locator('main').evaluate(node => getComputedStyle(node).backgroundImage), /data:image\/svg/);
+    await button('Interact').click();
+    await target.click();
+    assert.equal(await target.textContent(), 'Clicked');
+    await frame.getByText('About us').click();
+    await frame.getByText('Contact us').waitFor();
+    assert.equal(await frame.locator('button').evaluate(node => getComputedStyle(node).fontSize), '24px');
+    await page.getByLabel('Website page').selectOption('index.html');
+    await button('Interact').waitFor();
+    await target.click();
+    await page.getByLabel('Text content').fill('Book a demo');
+    await frame.getByText('Book a demo').waitFor();
+    await capture(page, 'design-project');
+    await page.setViewportSize({ width: 390, height: 740 });
+    await capture(page, 'design-deployment-phone');
+    await page.setViewportSize({ width: 1280, height: 800 });
     const downloading = page.waitForEvent('download');
     await button('Download HTML').click();
-    const copy = await downloading;
-    assert.equal(copy.suggestedFilename(), 'index.html');
-    assert.equal(fs.readFileSync(await copy.path(), 'utf8'), original.replace('local', 'new').replace('color: red', 'color: red; font-size: 26px;'));
-    await page.getByRole('dialog', { name: 'Design preview' }).getByRole('button', { name: 'Close', exact: true }).click();
-    await button('Preview and edit design').waitFor();
-    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    const download = await downloading;
+    files['index.html'] = fs.readFileSync(await download.path(), 'utf8');
+    assert.match(files['index.html'], /src="app\/main.js"/);
+    assert.doesNotMatch(files['index.html'], /design.invalid|data-editor-/);
+    const previous = await page.locator('iframe[title="Sandboxed project preview"]').elementHandle();
+    await button('Reload').click();
+    await previous.waitForElementState('hidden');
+    await frame.getByText('Book a demo').waitFor();
+    let copied;
+    await page.route(`${backendOrigin}/api/**`, route => {
+        const url = new URL(route.request().url());
+        if (url.pathname.endsWith('/import-local')) {
+            copied = route.request().postDataJSON().entries;
+            return route.fulfill({ json: { ok: true, file_count: copied.length } });
+        }
+        if (url.pathname.endsWith('/workspace/tree')) return route.fulfill({ json: {
+            sandbox_id: 'copy', cursor: '1', files: Object.keys(files).map(path => ({ path })),
+        } });
+        if (url.pathname.endsWith('/workspace/file-content')) return route.fulfill({ json: {
+            content: files[route.request().postDataJSON().path], editable: true, content_revision: 'copied',
+        } });
+        return route.fallback();
+    });
+    await button('Save cloud copy').click();
+    await button('Save').waitFor();
+    await frame.getByText('Book a demo').waitFor();
+    assert.deepEqual(Object.fromEntries(copied.map(file => [file.path, Buffer.from(file.content_base64, 'base64').toString()])), files);
     assert.deepEqual(errors, []);
 });
 
 test('Coder design edits cloud HTML in place and retains drafts after a conflict', async t => {
-    const { page, errors } = await fixture(t, { finished: true });
+    const { page, errors } = await fixture(t, { finished: true, serviceWorkers: 'allow' });
     const html = `<!DOCTYPE html>
 <html><head><link rel="stylesheet" href="./site.css"></head>
 <body><!-- keep --><main><h1 id='title'>Original</h1><img src="icon.svg"></main>
-<script>parent.__previewExecuted = true;</script></body></html>`;
+<script src="script.js"></script></body></html>`;
     const writes = [];
     await page.route(`${backendOrigin}/api/**`, route => {
         const url = new URL(route.request().url()).pathname;
         if (url.endsWith('/github/clone')) return route.fulfill({ json: { folder: 'demo' } });
         if (url.endsWith('/workspace/tree')) return route.fulfill({ json: {
-            sandbox_id: 'first', cursor: '1', files: ['index.html', 'site.css', 'icon.svg'].map(path => ({ path })),
+            sandbox_id: 'first', cursor: '1', files: ['index.html', 'site.css', 'icon.svg', 'script.js'].map(path => ({ path })),
         } });
         if (url.endsWith('/workspace/file-content')) {
             const { path } = route.request().postDataJSON();
+            if (path === 'script.js') return route.fulfill({ json: { content: 'try { parent.__previewExecuted = true } catch { document.body.dataset.isolated = "true" }' } });
             if (path === 'site.css') return route.fulfill({ json: { content: 'h1 { font-size: 35px }' } });
             if (path === 'icon.svg') return route.fulfill({ json: { content: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>' } });
             return route.fulfill({ json: { editable: true, content_revision: 'r1', content: html } });
@@ -2681,10 +2737,10 @@ test('Coder design edits cloud HTML in place and retains drafts after a conflict
     await button('GitHub').click();
     await page.getByRole('textbox', { name: 'GitHub URL' }).fill('https://github.com/example/demo');
     await button('Clone').click();
-    await button('index.html').click();
-    await button('Preview and edit design').click();
+    await button('Design').click();
     const frame = page.frameLocator('iframe[title="Sandboxed project preview"]');
     const title = frame.locator('h1');
+    await frame.locator('body[data-isolated="true"]').waitFor();
     await frame.locator('img[src^="data:image"]').waitFor();
     await title.click();
     assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), '35px');
@@ -2710,21 +2766,19 @@ test('Coder design edits cloud HTML in place and retains drafts after a conflict
     await capture(page, 'design-phone');
     page.once('dialog', dialog => dialog.accept());
     await page.keyboard.press('Escape');
-    await button('Preview and edit design').waitFor();
+    await button('Design').waitFor();
     assert.deepEqual(errors, []);
 });
 
 test('Coder design preview selects an element and keeps project binding in the React chat', async t => {
-    const { page, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
+    const { page, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference', serviceWorkers: 'allow' });
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('button', { name: 'Coder Workspace', exact: true }).click();
     const coder = page.getByRole('dialog', { name: 'Coder Workspace' });
     assert.equal(await coder.evaluate(element => getComputedStyle(element).animationName), 'coder-panel-enter');
-    await page.getByRole('button', { name: 'Open deployed project…' }).click();
+    await page.getByRole('button', { name: 'Design', exact: true }).click();
     await page.getByRole('button', { name: 'Demo project' }).click();
-    await page.getByRole('button', { name: 'index.html', exact: true }).click();
-    await page.getByRole('button', { name: 'Preview and edit design' }).click();
     const preview = page.frameLocator('iframe[title="Sandboxed project preview"]');
     const cspErrors = [];
     page.on('console', message => { if (message.type() === 'error') cspErrors.push(message.text()); });
@@ -2860,25 +2914,6 @@ test('Coder workspace reviews and publishes static sites on phone, laptop, and d
             if (phone) {
                 await update.getByRole('button', { name: 'Close deployment' }).click();
                 await update.waitFor({ state: 'hidden' });
-                const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'aetheria-deploy-'));
-                t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-                fs.writeFileSync(path.join(folder, 'index.html'), '<h1>Local preview</h1>');
-                fs.writeFileSync(path.join(folder, 'main.tsx'), 'export const App = () => null;');
-                await coder.locator('input[webkitdirectory]').setInputFiles(folder);
-                await launch.click();
-                await review.getByRole('alert').getByText('This project needs a build or server.', { exact: false }).waitFor();
-                assert.equal(await review.getByRole('button', { name: 'Publish site' }).count(), 0);
-                await review.getByRole('button', { name: 'Close deployment' }).click();
-                await review.waitFor({ state: 'hidden' });
-                fs.unlinkSync(path.join(folder, 'main.tsx'));
-                await coder.locator('input[webkitdirectory]').setInputFiles(folder);
-                const reads = requests.filter(request => request.action === 'read').length;
-                await coder.getByRole('button', { name: 'Update release-demo' }).click();
-                await update.frameLocator('iframe').getByRole('heading', { name: 'Local preview' }).waitFor();
-                await update.getByRole('button', { name: 'Publish update' }).click();
-                await update.getByText('Version 1 is live.').waitFor();
-                assert.equal(requests.filter(request => request.action === 'read').length, reads);
-                assert.deepEqual(liveFiles.map(file => file.path), ['index.html']);
             }
             assert.deepEqual(errors, []);
         });
