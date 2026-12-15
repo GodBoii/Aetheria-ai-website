@@ -4,11 +4,11 @@ import { errorText, httpsUrl, list, object, optionalText, useServiceData } from 
 import { CoderError, CoderIcon, FilePreview, FileTree } from './CoderFiles';
 import { CoderDeployment } from './CoderDeployment';
 import { conversationWorkspace, deployedUrl, localTransfer, makeLocalFolder, parseClone, parseProject,
-  type CoderAdvancedAction, type CoderChatAction, type LocalFolder, type Project, type Source } from './coder-model';
+  type CoderChatAction, type LocalFolder, type Project, type Source } from './coder-model';
 import { useSurfaceWave, type WaveOrigin } from '../workspace/useSurfaceWave';
 import './coder.css';
 
-export type { CoderAdvancedAction, CoderChatAction } from './coder-model';
+export type { CoderChatAction } from './coder-model';
 
 interface Props {
   request: ApiRequest;
@@ -16,7 +16,6 @@ interface Props {
   theme: 'light' | 'dark';
   onClose: () => void;
   onOpenChat: (action: CoderChatAction) => void;
-  onOpenAdvanced: (action: CoderAdvancedAction) => void;
   initialProject?: Project;
   conversationId?: string;
   openingWave?: WaveOrigin;
@@ -150,7 +149,7 @@ function SourceControl({ request, conversationId, onClone, pending }: {
   </div>;
 }
 
-export function CoderWindow({ request, userId, theme, onClose, onOpenChat, onOpenAdvanced, initialProject, conversationId, openingWave }: Props) {
+export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initialProject, conversationId, openingWave }: Props) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -242,11 +241,6 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, onOpe
   function openChat(file?: { path: string; content: string }, prompt?: string) {
     if (!mayLeaveFile()) return;
     onOpenChat({ project, file, prompt, conversationId: workspaceId });
-  }
-
-  function openDesign(file: { path: string; content: string }) {
-    if (!mayLeaveFile()) return;
-    onOpenAdvanced({ kind: 'design', ...file, project, conversationId: cloudReady ? workspaceId : undefined });
   }
 
   async function perform(label: string, run: (signal: AbortSignal) => Promise<string>) {
@@ -496,7 +490,10 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, onOpe
         </header>
         <FilePreview key={`${workspaceId}:${source.kind}:${selectedFile}`} source={source} path={selectedFile} request={request}
           change={selection}
-          onDirty={setDirty} onUseFile={file => openChat(file)} onDesign={openDesign} />
+          onDirty={setDirty} onUseFile={file => openChat(file)}
+          onDesignComment={(prompt, file) => onOpenChat(source.kind === 'local'
+            ? { file, prompt }
+            : { project, prompt, conversationId: cloudReady ? workspaceId : undefined })} />
       </section>}
     </div>
     {deployment && <CoderDeployment {...deployment} request={request} onClose={() => setDeployment(undefined)} onPublished={published} />}
