@@ -9,6 +9,7 @@ import './design-preview.css';
 interface Props {
   source: Source;
   request: ApiRequest;
+  invalidate?: () => void;
   onClose: () => void;
   onCopied: (id: string) => void;
   onSubmit: (prompt: string) => void;
@@ -19,8 +20,9 @@ export default function ProjectDesign(props: Props) {
   const [page, setPage] = useState<string>();
   const load = useCallback((signal: AbortSignal) => loadDesign(source, request, signal, page), [source, request, page]);
   const { state, refresh } = useServiceData(load);
-  if (state.kind === 'ready') return <Canvas key={state.value.token} {...props} site={state.value} refresh={refresh} navigate={setPage} />;
-  return <Loading error={state.kind === 'error' ? state.message : undefined} retry={refresh} close={onClose} />;
+  function reload() { props.invalidate?.(); refresh(); }
+  if (state.kind === 'ready') return <Canvas key={state.value.token} {...props} site={state.value} refresh={reload} navigate={setPage} />;
+  return <Loading error={state.kind === 'error' ? state.message : undefined} retry={reload} close={onClose} />;
 }
 
 function Loading({ error, retry, close }: { error?: string; retry: () => void; close: () => void }) {
