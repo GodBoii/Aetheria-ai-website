@@ -8,7 +8,7 @@ import { signOut } from './auth/session';
 import type { ApiRequest } from './account-api';
 import { getBrowserDeviceSettings, saveBrowserDeviceSettings, type DeviceSettings } from './onboarding/deviceSettings';
 import type { DeploymentProject } from './account/services/AccountServices';
-import type { CoderAdvancedAction, CoderChatAction } from './coder/coder-model';
+import type { CoderChatAction } from './coder/coder-model';
 import type { SelectedChat, TurnRequest } from './workspace/useConversation';
 import type { RunningChat } from './workspace/running-chat-data';
 import type { ToolSettings as ToolValues } from './workspace/tool-config';
@@ -22,7 +22,6 @@ const AccountWindow = lazy(() => import('./account/AccountWindow').then(module =
 const HistoryWindow = lazy(() => import('./history/HistoryWindow').then(module => ({ default: module.HistoryWindow })));
 const TasksWindow = lazy(() => import('./tasks/TasksWindow').then(module => ({ default: module.TasksWindow })));
 const CoderWindow = lazy(() => import('./coder/CoderWindow').then(module => ({ default: module.CoderWindow })));
-const DesignPreview = lazy(() => import('./workspace/DesignPreview').then(module => ({ default: module.DesignPreview })));
 import { ToolPreferences } from './workspace/ToolSettings';
 
 interface Props {
@@ -35,8 +34,7 @@ interface Props {
 
 type Theme = 'light' | 'dark';
 type Overlay = { kind: 'account'; origin?: WaveOrigin } | { kind: 'history' } | { kind: 'tasks' }
-  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string; origin?: WaveOrigin }
-  | { kind: 'design'; source: CoderAdvancedAction };
+  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string; origin?: WaveOrigin };
 type Conversation = {
   key: string;
   id: string;
@@ -311,12 +309,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
             <TasksWindow theme={theme} userId={user.id} onClose={closeOverlay} />
           ) : overlay.kind === 'coder' ? (
             <CoderWindow request={request} userId={user.id} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
-              conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding}
-              onOpenAdvanced={source => setOverlay({ kind: 'design', source })} />
-          ) : overlay.kind === 'design' ? (
-            <DesignPreview source={overlay.source} theme={theme}
-              onClose={() => setOverlay({ kind: 'coder', conversationId: overlay.source.conversationId, project: overlay.source.project })}
-              onSubmit={prompt => startCoding({ project: overlay.source.project, conversationId: overlay.source.conversationId, prompt })} />
+              conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding} />
           ) : (
             <HistoryWindow request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
               onUseContext={sessions => {
