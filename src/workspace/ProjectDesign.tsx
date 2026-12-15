@@ -1,0 +1,72 @@
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { ApiRequest } from '../account-api';
+import { errorText, useServiceData } from '../account/services/service-data';
+import { saveCloudFile, type Source } from '../coder/coder-model';
+import { copyDeployment, loadDesign, type DesignSite } from './design-site';
+import DesignPreview from './DesignPreview';
+import './design-preview.css';
+
+interface Props {
+  source: Source;
+  request: ApiRequest;
+  onClose: () => void;
+  onCopied: (id: string) => void;
+  onSubmit: (prompt: string) => void;
+}
+
+export default function ProjectDesign(props: Props) {
+  const { source, request, onClose } = props;
+  const [page, setPage] = useState<string>();
+  const load = useCallback((signal: AbortSignal) => loadDesign(source, request, signal, page), [source, request, page]);
+  const { state, refresh } = useServiceData(load);
+  if (state.kind === 'ready') return <Canvas key={state.value.token} {...props} site={state.value} refresh={refresh} navigate={setPage} />;
+  return <Loading error={state.kind === 'error' ? state.message : undefined} retry={refresh} close={onClose} />;
+}
+
+function Loading({ error, retry, close }: { error?: string; retry: () => void; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => { ref.current?.showModal(); }, []);
+  return <dialog ref={ref} className="react-design design-loading" aria-label="Opening Design"
+    onCancel={event => { event.stopPropagation(); close(); }}>
+    <strong>Design</strong>
+    <p role={error ? 'alert' : 'status'}>{error ?? 'Loading website and assets…'}</p>
+    {error && <button onClick={retry}>Try again</button>}<button onClick={close}>Close</button>
+  </dialog>;
+}
+
+function Canvas({ source, request, site, refresh, navigate, onClose, onSubmit, onCopied }: Props & {
+  site: DesignSite; refresh: () => void; navigate: (path: string) => void;
+}) {
+  const revision = useRef(site.revision);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
+  const controller = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => controller.current?.abort(), []);
+  async function save(html: string) {
+    if (controller.current) return;
+    const task = new AbortController();
+    controller.current = task;
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      if (source.kind === 'deployment') {
+        const id = await copyDeployment(site, source, html, request, task.signal);
+        if (!task.signal.aborted) onCopied(id);
+        return true;
+      }
+      if (!revision.current) return;
+      const result = await saveCloudFile(request, source.conversationId, site.path, html, revision.current, task.signal);
+      revision.current = result.revision;
+      setNotice({ message: result.warning ?? 'File saved.' });
+      return true;
+    } catch (error) {
+      if (!task.signal.aborted) setNotice({ message: errorText(error), error: true });
+    } finally {
+      controller.current = null;
+      setBusy(false);
+    }
+  }
+  return <DesignPreview site={site} refresh={refresh} navigate={navigate} onClose={onClose} onSubmit={onSubmit}
+    copy={source.kind === 'deployment'} onSave={source.kind === 'deployment' || revision.current ? save : undefined}
+    busy={busy} notice={notice} />;
+}
