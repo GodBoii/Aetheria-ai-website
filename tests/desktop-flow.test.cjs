@@ -2613,6 +2613,107 @@ test('Coder streams bounded terminal text for the active command only', async t 
     assert.deepEqual(errors, []);
 });
 
+test('Coder design exports a local copy and returns to the original folder', async t => {
+    const { page, errors } = await fixture(t, { finished: true, width: 1024, height: 768 });
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'aetheria-design-'));
+    const file = path.join(folder, 'index.html');
+    const original = '<article><h2 style="color: red">A <em>local</em> page</h2></article>';
+    fs.writeFileSync(file, original);
+    t.after(() => { fs.unlinkSync(file); fs.rmdirSync(folder); });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Coder Workspace').click();
+    await page.locator('.coder-window input[webkitdirectory]').setInputFiles(folder);
+    await button('index.html').click();
+    await button('Preview and edit design').click();
+    const frame = page.frameLocator('iframe[title="Sandboxed project preview"]');
+    await frame.locator('em').click();
+    await page.getByLabel('Text content').fill('new');
+    await button('Parent').click();
+    assert.equal(await page.getByLabel('Text content').count(), 0);
+    await page.getByLabel('Font size (px)').fill('26');
+    await page.getByLabel('Preview width').selectOption('390');
+    await button('Zoom out').click();
+    assert.equal(await frame.locator('body').evaluate(body => body.ownerDocument.defaultView.innerWidth), 390);
+    await capture(page, 'design-local');
+    const downloading = page.waitForEvent('download');
+    await button('Download HTML').click();
+    const copy = await downloading;
+    assert.equal(copy.suggestedFilename(), 'index.html');
+    assert.equal(fs.readFileSync(await copy.path(), 'utf8'), original.replace('local', 'new').replace('color: red', 'color: red; font-size: 26px;'));
+    await page.getByRole('dialog', { name: 'Design preview' }).getByRole('button', { name: 'Close', exact: true }).click();
+    await button('Preview and edit design').waitFor();
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    assert.deepEqual(errors, []);
+});
+
+test('Coder design edits cloud HTML in place and retains drafts after a conflict', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    const html = `<!DOCTYPE html>
+<html><head><link rel="stylesheet" href="./site.css"></head>
+<body><!-- keep --><main><h1 id='title'>Original</h1><img src="icon.svg"></main>
+<script>parent.__previewExecuted = true;</script></body></html>`;
+    const writes = [];
+    await page.route(`${backendOrigin}/api/**`, route => {
+        const url = new URL(route.request().url()).pathname;
+        if (url.endsWith('/github/clone')) return route.fulfill({ json: { folder: 'demo' } });
+        if (url.endsWith('/workspace/tree')) return route.fulfill({ json: {
+            sandbox_id: 'first', cursor: '1', files: ['index.html', 'site.css', 'icon.svg'].map(path => ({ path })),
+        } });
+        if (url.endsWith('/workspace/file-content')) {
+            const { path } = route.request().postDataJSON();
+            if (path === 'site.css') return route.fulfill({ json: { content: 'h1 { font-size: 35px }' } });
+            if (path === 'icon.svg') return route.fulfill({ json: { content: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>' } });
+            return route.fulfill({ json: { editable: true, content_revision: 'r1', content: html } });
+        }
+        if (url.endsWith('/workspace/save-file')) {
+            writes.push(route.request().postDataJSON());
+            return writes.length === 1 ? route.fulfill({ json: { success: true, content_revision: 'r2' } })
+                : route.fulfill({ status: 409, json: { error: 'Remote conflict' } });
+        }
+        return route.fallback();
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Coder Workspace').click();
+    await button('GitHub').click();
+    await page.getByRole('textbox', { name: 'GitHub URL' }).fill('https://github.com/example/demo');
+    await button('Clone').click();
+    await button('index.html').click();
+    await button('Preview and edit design').click();
+    const frame = page.frameLocator('iframe[title="Sandboxed project preview"]');
+    const title = frame.locator('h1');
+    await frame.locator('img[src^="data:image"]').waitFor();
+    await title.click();
+    assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), '35px');
+    assert.equal(await page.evaluate(() => window.__previewExecuted), undefined);
+    await page.getByLabel('Text content').fill('Tea & <fruit>');
+    await page.getByLabel('Font size (px)').fill('48');
+    await button('Undo').click();
+    assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), '35px');
+    await button('Redo').click();
+    assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), '48px');
+    await capture(page, 'design-cloud');
+    await button('Save').click();
+    await page.getByText('File saved.', { exact: true }).waitFor();
+    assert.equal(writes[0].expected_revision, 'r1');
+    assert.equal(writes[0].path, 'index.html');
+    assert.equal(writes[0].content, html.replace('<h1 ', '<h1 style="font-size: 48px;" ').replace('Original', 'Tea &amp; &lt;fruit>'));
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.getByLabel('Text content').fill('Still editing');
+    await button('Save').click();
+    await page.getByText(/Remote conflict/).waitFor();
+    assert.equal(writes[1].expected_revision, 'r2');
+    assert.equal(await title.textContent(), 'Still editing');
+    await capture(page, 'design-phone');
+    page.once('dialog', dialog => dialog.accept());
+    await page.keyboard.press('Escape');
+    await button('Preview and edit design').waitFor();
+    assert.deepEqual(errors, []);
+});
+
 test('Coder design preview selects an element and keeps project binding in the React chat', async t => {
     const { page, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
@@ -2632,13 +2733,18 @@ test('Coder design preview selects an element and keeps project binding in the R
         throw new Error(cspErrors.join('\n') || error.message);
     });
     assert.equal(await page.evaluate(() => window.__previewExecuted), undefined);
+    await page.getByRole('button', { name: 'Comments', exact: true }).click();
     await page.getByLabel('Describe changes').fill('Use a smaller heading');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    await page.getByLabel('Describe changes').fill('Add more whitespace');
     await page.getByRole('button', { name: 'Send to Coder' }).click();
     await page.getByText('Fixture answer.', { exact: true }).waitFor();
     const sent = calls.find(call => call.event === 'send_message').body;
     assert.equal(sent.agent_mode, 'coder');
     assert.equal(sent.workspace_context.site_id, 'site-fixture');
     assert.match(sent.message, /#heading/);
+    assert.match(sent.message, /Use a smaller heading/);
+    assert.match(sent.message, /Add more whitespace/);
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
 });
 
