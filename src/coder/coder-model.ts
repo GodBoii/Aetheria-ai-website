@@ -13,8 +13,7 @@ export type CoderChatAction = {
 export const rootPath = '/home/sandboxuser/workspace';
 export type Source =
   | { kind: 'cloud'; conversationId: string }
-  | { kind: 'deployment'; project: Project }
-  | { kind: 'local'; files: LocalFolder };
+  | { kind: 'deployment'; project: Project };
 
 export interface FileRow {
   path: string;
@@ -39,11 +38,6 @@ export interface FileContent {
   bytes?: number;
 }
 
-export interface LocalFolder {
-  name: string;
-  files: Map<string, File>;
-}
-
 function cleanPath(input: string, allowRootPrefix = false) {
   const path = (allowRootPrefix && input.startsWith(rootPath + '/') ? input.slice(rootPath.length + 1) : input)
     .replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
@@ -51,19 +45,6 @@ function cleanPath(input: string, allowRootPrefix = false) {
   const parts = path.split('/');
   if (parts.length > 64 || parts.some(part => !part || part === '.' || part === '..' || /[\u0000-\u001f\u007f]/.test(part))) return undefined;
   return path;
-}
-
-export function makeLocalFolder(files: readonly File[]): LocalFolder | undefined {
-  const folder = files[0]?.webkitRelativePath.split('/')[0];
-  if (!folder) return undefined;
-  const rows = new Map<string, File>();
-  for (const file of files) {
-    const path = file.webkitRelativePath;
-    if (!path.startsWith(folder + '/')) continue;
-    const relative = cleanPath(path.slice(folder.length + 1));
-    if (relative) rows.set(relative, file);
-  }
-  return { name: folder, files: rows };
 }
 
 function rowsFromResponse(data: unknown, cloud: boolean): FileRow[] {
@@ -112,7 +93,6 @@ export async function syncCloud(conversationId: string, request: ApiRequest, sig
 }
 
 export async function loadFileRows(source: Source, request: ApiRequest, signal: AbortSignal): Promise<FileRow[]> {
-  if (source.kind === 'local') return Array.from(source.files.files, ([path, file]) => ({ path, directory: false, bytes: file.size }));
   if (source.kind === 'deployment') {
     return rowsFromResponse(await request(`/api/deploy/files?${deploymentQuery(source.project)}`, { signal }), false);
   }
@@ -120,26 +100,11 @@ export async function loadFileRows(source: Source, request: ApiRequest, signal: 
 }
 
 export async function readFile(source: Source, path: string, request: ApiRequest, signal: AbortSignal): Promise<FileContent> {
-  if (source.kind === 'local') {
-    const file = source.files.files.get(path);
-    if (!file) throw new Error('This file is no longer in the selected folder.');
-    const head = await file.slice(0, 300_000).arrayBuffer();
-    let content = '';
-    let binary = new Uint8Array(head).includes(0);
-    if (!binary) {
-      try {
-        content = new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: file.size > head.byteLength });
-      } catch {
-        binary = true;
-      }
-    }
-    return { content, binary, truncated: file.size > head.byteLength, bytes: file.size };
-  }
-
   let payload: unknown;
   if (source.kind === 'deployment') {
     const query = deploymentQuery(source.project);
     query.set('path', path);
+    query.set('include_base64', '1');
     payload = await request(`/api/deploy/file-content?${query}`, { signal });
   } else {
     payload = await request('/api/project/workspace/file-content', {
@@ -220,19 +185,12 @@ export function base64(bytes: Uint8Array) {
   return btoa(parts.join(''));
 }
 
-const excludedDirectories = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', '.cache', '.next', '.nuxt']);
 
-export async function localTransfer(folder: LocalFolder, signal: AbortSignal) {
-  const files = Array.from(folder.files.entries()).filter(([path]) =>
-    !path.split('/').some(part => excludedDirectories.has(part) || part.startsWith('.aetheria-checkpoint-')));
-  if (!files.length) throw new Error('This folder has no files to transfer.');
-  if (files.length > 4000 || files.reduce((sum, [, file]) => sum + file.size, 0) > 40_000_000) {
-    throw new Error('Cloud transfers support up to 4,000 files and 40 MB.');
-  }
-  const entries: { path: string; kind: 'file'; content_base64: string }[] = [];
-  for (const [path, file] of files) {
-    signal.throwIfAborted();
-    entries.push({ path, kind: 'file', content_base64: base64(new Uint8Array(await file.arrayBuffer())) });
-  }
-  return entries;
+export async function saveCloudFile(request: ApiRequest, conversationId: string, path: string, content: string, revision: string, signal: AbortSignal) {
+  const result = object(await request('/api/project/workspace/save-file', { method: 'POST', signal, body: {
+    conversation_id: conversationId, path, content, expected_revision: revision,
+  } }));
+  const next = optionalText(result?.content_revision);
+  if (result?.success !== true || !next) throw new Error('The server did not confirm the file was saved.');
+  return { revision: next, warning: optionalText(result.checkpoint_error) };
 }
