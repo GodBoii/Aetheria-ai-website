@@ -1,4 +1,7 @@
+import { DesignIcon } from './DesignTools';
+
 type Field = [label: string, property: string, kind: 'color' | 'px' | 'opacity' | string[]];
+const icons = ['palette', 'type', 'box', 'border'] as const;
 const groups: [string, Field[]][] = [
   ['Appearance', [
     ['Text color', 'color', 'color'], ['Background', 'background-color', 'color'],
@@ -39,7 +42,7 @@ export function DesignInspector({ styles, text, onText, onStyle }: Props) {
   return <>
     {text !== undefined && <label>Text content<textarea rows={2} value={text} onChange={e => onText(e.target.value)} /></label>}
     {groups.map(([name, fields], i) => <details key={name} open={i < 2}>
-      <summary>{name}</summary>
+      <summary><DesignIcon name={icons[i]} />{name}<DesignIcon name="chevron" /></summary>
       <div className="design-fields">{fields.map(([label, key, kind]) => {
         const value = styles[key] ?? '';
         const change = (next: string) => onStyle(key, next);
@@ -49,12 +52,27 @@ export function DesignInspector({ styles, text, onText, onStyle }: Props) {
             {kind.map(option => <option key={option}>{option}</option>)}
           </select>
         </label>;
-        if (kind === 'color') return <label key={key}>{label}
-          <input type="color" value={hex(value)} onChange={e => change(e.target.value)} />
-        </label>;
+        if (kind === 'color') return <div className="design-paint" key={key}>{label}
+          <div>
+            <input type="color" aria-label={label} value={hex(value)} onChange={e => change(e.target.value)} />
+            <input key={value} aria-label={label + ' hex'} defaultValue={value === 'rgba(0, 0, 0, 0)' ? 'None' : hex(value).toUpperCase()}
+              maxLength={7} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+              onBlur={e => {
+                const color = e.target.value.trim();
+                if (color === e.target.defaultValue) return;
+                if (/^#?[\da-f]{6}$/i.test(color)) change('#' + color.replace('#', ''));
+                else if (color.toLowerCase() === 'none') change('transparent');
+                else e.target.value = e.target.defaultValue;
+              }} />
+          </div>
+        </div>;
         const px = kind === 'px';
         return <label key={key}>{label}{px && ' (px)'}
           <input type="number" min={['margin','letter-spacing'].includes(key) ? undefined : 0}
+            onBlur={event => {
+              const input = event.currentTarget;
+              if (!input.validity.valid || !input.value) input.value = input.defaultValue;
+            }}
             max={px ? undefined : 1} step={px ? 1 : 0.05} placeholder={value}
             defaultValue={/^-?[.\d]+(px)?$/.test(value) ? parseFloat(value) : ''}
             onChange={e => {
