@@ -1,42 +1,31 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ApiRequest } from '../account-api';
-import type { Source } from '../coder/coder-model';
-import { designDocument, loadAssets, type Changes } from './design-document';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { DesignSite } from './design-site';
+import type { Change, Changes } from './design-document';
 import { DesignInspector } from './DesignInspector';
-import './design-preview.css';
 
+interface Item { id: number; parent?: number; label: string; tag: string; text?: string }
 interface Props {
-  source: Source;
-  path: string;
-  html: string;
-  request: ApiRequest;
+  copy: boolean;
+  site: DesignSite;
+  refresh: () => void;
+  navigate: (path: string) => void;
   onClose: () => void;
-  onSubmit: (text: string, content: string) => void;
+  onSubmit: (text: string) => void;
   onSave?: (html: string) => Promise<boolean | undefined>;
   busy: boolean;
   notice?: { message: string; error?: boolean };
 }
-
-function selector(element: Element) {
-  const parts = [];
-  for (let node: Element | null = element; node && node.localName !== 'body'; node = node.parentElement) {
-    if (node.id) { parts.unshift('#' + CSS.escape(node.id)); break; }
-    const name = node.localName;
-    const siblings = Array.from(node.parentElement?.children ?? []).filter(child => child.localName === name);
-    parts.unshift(name + (siblings.length > 1 ? ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')' : ''));
-  }
-  return parts.join(' > ').slice(0, 500);
-}
-
-function label(node: Element) {
-  return (node.getAttribute('aria-label') || node.textContent || node.localName).trim().replace(/\s+/g, ' ').slice(0, 70);
-}
-
-export default function DesignPreview({ source, path, html, request, onClose, onSubmit, onSave, busy, notice }: Props) {
+export default function DesignPreview({ site, copy, refresh, navigate, onClose, onSubmit, onSave, busy, notice }: Props) {
+  const { model, path } = site;
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const model = useMemo(() => designDocument(html), [html]);
-  const [elements, setElements] = useState(new Map<number, HTMLElement>());
+  const port = useRef<MessagePort | null>(null);
+  const selectors = useRef(new Map<number, string>());
+  const [styles, setStyles] = useState<Record<string, string>>({});
+  const [elements, setElements] = useState(new Map<number, Item>());
+  const [play, setPlay] = useState(false);
+  const [warning, setWarning] = useState('');
+  const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [history, setHistory] = useState<Changes[]>([new Map()]);
   const [position, setPosition] = useState(0);
@@ -44,7 +33,6 @@ export default function DesignPreview({ source, path, html, request, onClose, on
   const [version, setVersion] = useState(0);
   const [width, setWidth] = useState(0);
   const [zoom, setZoom] = useState(100);
-  const [missing, setMissing] = useState<number>();
   const [message, setMessage] = useState('');
   const [commenting, setCommenting] = useState(false);
   const [notes, setNotes] = useState<{ key: string; text: string; ids: number[] }[]>([]);
@@ -53,12 +41,44 @@ export default function DesignPreview({ source, path, html, request, onClose, on
   const dirty = changes !== saved;
   const id = selected.at(-1);
   const active = id === undefined ? undefined : elements.get(id);
-  const parent = active?.parentElement?.closest('[' + model.marker + ']');
+  const parent = active?.parent;
   const targets = selected.flatMap(key => elements.get(key) ?? []);
   const options = useMemo(() => Array.from(elements, ([key, node]) =>
-    <option key={key} value={key}>{node.localName} · {node.id || label(node)}</option>), [elements, changes]);
+    <option key={key} value={key}>{node.tag} · {changes.get(key)?.text ?? node.label}</option>), [elements, changes]);
 
-  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const follow = useEffectEvent((target: string) => {
+    const page = site.pages.find(file => file.path === target || file.path === target + 'index.html');
+    if (!page) setWarning('This link has no matching page in the project.');
+    else if (page.sourcePath !== path && discard()) navigate(page.sourcePath);
+  });
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+    function connect(event: MessageEvent) {
+      if (event.source !== frame.current?.contentWindow || event.origin !== 'null' || port.current ||
+        event.data?.type !== 'design-ready' || event.data.token !== site.token || !event.ports[0]) return;
+      const channel = event.ports[0];
+      port.current = channel;
+      channel.onmessage = ({ data }) => {
+        if (data.type === 'navigate') follow(data.path);
+        if (data.type === 'tree') {
+          setReady(true);
+          setElements(new Map(data.list.map((node: Item) => [node.id, node])));
+        }
+        if (data.type === 'targets') selectors.current = new Map(data.targets);
+        if (data.type === 'selection') {
+          setSelected(data.selected);
+          setStyles(data.styles);
+        }
+        if (data.type === 'script-error') setWarning('A project script failed. Some content may be missing.');
+      };
+    }
+    window.addEventListener('message', connect);
+    return () => {
+      window.removeEventListener('message', connect);
+      port.current?.close();
+      port.current = null;
+    };
+  }, [site]);
   useEffect(() => {
     if (!dirty && !message.trim() && !notes.length) return;
     function warn(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = true; }
@@ -66,65 +86,17 @@ export default function DesignPreview({ source, path, html, request, onClose, on
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, message, notes]);
 
-  const [doc, setDoc] = useState<Document>();
-  useEffect(() => {
-    if (!doc) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const query = '[' + model.marker + ']';
-    const items = new Map<number, HTMLElement>();
-    doc.querySelectorAll<HTMLElement>(query).forEach(node => items.set(Number(node.getAttribute(model.marker)), node));
-    setElements(items);
-    const style = doc.createElement('style');
-    style.textContent = '*{animation:none!important;transition:none!important} ' + query +
-      ':hover:not(:has(:hover)){outline:2px solid #8064ee!important;cursor:crosshair!important}' +
-      '[data-design-active]{outline:2px solid #0b9e84!important;outline-offset:2px!important}';
-    doc.head.append(style);
-    doc.addEventListener('click', event => {
-      event.preventDefault();
-      const target = event.target;
-      if (!target || !('closest' in target) || typeof target.closest !== 'function') return;
-      const node = target.closest(query);
-      if (!node) return;
-      const key = Number(node.getAttribute(model.marker));
-      setSelected(previous => {
-        if (!event.shiftKey) return [key];
-        return previous.includes(key) ? previous.filter(value => value !== key) : [...previous, key].slice(-20);
-      });
-    }, { capture: true, signal });
-    doc.addEventListener('auxclick', e => e.preventDefault(), { signal });
-    doc.addEventListener('submit', e => e.preventDefault(), { signal });
-    void loadAssets(doc, model.asset, source, path, request, signal).then(count => {
-      if (!signal.aborted) { setMissing(count); setVersion(v => v + 1); }
-    });
-    return () => { controller.abort(); style.remove(); };
-  }, [doc, model, path, request, source]);
-
-  useLayoutEffect(() => {
-    for (const key of selected) elements.get(key)?.toggleAttribute('data-design-active', true);
-    return () => { for (const key of selected) elements.get(key)?.removeAttribute('data-design-active'); };
-  }, [elements, selected]);
-
-  function choose(key: number) {
-    setSelected([key]);
-    elements.get(key)?.scrollIntoView({ block: 'center' });
+  function choose(...keys: number[]) {
+    port.current?.postMessage({ select: keys });
   }
   function apply(next: Changes) {
-    for (const key of new Set([...changes.keys(), ...next.keys()])) {
-      if (changes.get(key) === next.get(key)) continue;
-      const node = elements.get(key);
-      if (!node) continue;
-      const original = model.nodes[key].attrs.find(attr => attr.name === 'style')?.value;
-      const style = next.get(key)?.style ?? original;
-      if (style === undefined) node.removeAttribute('style');
-      else node.setAttribute('style', style);
-      const text = next.get(key)?.text ?? model.textNode(key)?.value;
-      if (text !== undefined) node.textContent = text;
-    }
+    port.current?.postMessage({ edits: next });
   }
-  function edit(patch: { style?: string; text?: string }) {
-    if (id === undefined || busy) return;
-    const next = new Map(changes).set(id, { ...changes.get(id), ...patch });
+  function edit(patch: Change) {
+    if (id === undefined || busy || !active) return;
+    const previous = changes.get(id);
+    const dynamicText = previous?.dynamicText ?? (id < 0 || active.text !== model.textNode(id)?.value);
+    const next = new Map(changes).set(id, { selector: selectors.current.get(id), dynamicText, ...previous, ...patch });
     apply(next);
     const steps = [...history.slice(0, position + 1), next].slice(-101);
     setHistory(steps);
@@ -142,7 +114,7 @@ export default function DesignPreview({ source, path, html, request, onClose, on
       : 'Close and discard unsaved edits and comments?'));
   }
   function comment() {
-    const list = targets.map(node => '- ' + selector(node) + ' (' + label(node) + ')').join('\n');
+    const list = targets.map(node => '- ' + selectors.current.get(node.id) + ' (' + node.label + ')').join('\n');
     return (list ? 'Selected elements:\n' + list + '\n\n' : 'Page: ') + message.trim();
   }
   async function save(download: boolean) {
@@ -155,22 +127,33 @@ export default function DesignPreview({ source, path, html, request, onClose, on
         link.download = path.split('/').at(-1) || 'index.html';
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-        if (!onSave) setSaved(changes);
-      } else if (output === model.output(saved) || await onSave?.(output)) setSaved(changes);
+        if (!onSave || copy) setSaved(changes);
+      } else if ((!copy && output === model.output(saved)) || await onSave?.(output)) setSaved(changes);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to export HTML.'); }
   }
   const scale = zoom / 100;
   return <dialog className="react-design" ref={dialog} aria-label="Design preview"
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (discard()) onClose(); }}>
     <header>
-      <strong title={path}>{path}{dirty && ' •'}</strong>
+      <strong title={path}><b>Design</b> {site.pages.length > 1
+        ? <select aria-label="Website page" value={path} onChange={event => { if (discard()) navigate(event.target.value); }}>
+          {site.pages.map(page => <option key={page.path} value={page.sourcePath}>{page.path}</option>)}
+        </select> : path}{dirty && ' •'}</strong>
+      <button disabled={busy} onClick={() => { if (discard()) refresh(); }}>Reload</button>
       <button disabled={!position || busy} onClick={() => step(position - 1)}>Undo</button>
       <button disabled={position === history.length - 1 || busy} onClick={() => step(position + 1)}>Redo</button>
-      <button disabled={busy} onClick={() => void save(true)}>Download HTML</button>
-      {onSave && <button className="design-save" disabled={!dirty || busy} onClick={() => void save(false)}>{busy ? 'Saving…' : 'Save'}</button>}
+      <button aria-label="Download HTML" title="Download HTML" disabled={busy} onClick={() => void save(true)}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
+      </button>
+      {onSave && <button className="design-save" disabled={(!dirty && !copy) || busy} onClick={() => void save(false)}>
+        {busy ? 'Saving…' : copy ? 'Save cloud copy' : 'Save'}</button>}
       <button disabled={busy} onClick={() => { if (discard()) onClose(); }}>Close</button>
     </header>
     <div className="design-tools">
+      <button aria-pressed={play} disabled={!ready} onClick={() => {
+        port.current?.postMessage({ mode: play ? 'edit' : 'play' });
+        setPlay(!play);
+      }}>{play ? 'Resume editing' : 'Interact'}</button>
       <select aria-label="Preview width" value={width} onChange={e => setWidth(Number(e.target.value))}>
         <option value="0">Fit</option><option value="390">Phone · 390</option>
         <option value="768">Tablet · 768</option><option value="1440">Desktop · 1440</option>
@@ -178,14 +161,17 @@ export default function DesignPreview({ source, path, html, request, onClose, on
       <button aria-label="Zoom out" disabled={zoom <= 25} onClick={() => setZoom(zoom - 25)}>−</button>
       <button aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</button>
       <button aria-label="Zoom in" disabled={zoom >= 200} onClick={() => setZoom(zoom + 25)}>+</button>
-      {missing === undefined ? <span>Loading…</span> : missing > 0 && <span>{missing} assets unavailable</span>}
     </div>
     <div className="design-stage">
-      <iframe title="Sandboxed project preview" ref={frame} sandbox="allow-same-origin" referrerPolicy="no-referrer"
+      <iframe title="Sandboxed project preview" ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer"
         style={{ width: width || 100 / scale + '%', height: 100 / scale + '%', zoom: scale }}
-        srcDoc={model.preview} onLoad={() => setDoc(frame.current?.contentDocument ?? undefined)} />
+        srcDoc={site.preview} />
     </div>
     <aside>
+      <div className="design-summary"><span>{ready ? (copy ? 'Deployment' : 'Cloud workspace') : 'Rendering…'}</span>
+        {site.count} {site.count === 1 ? 'file' : 'files'}</div>
+      {site.missing.length > 0 && <p role="alert">Missing files · {site.missing.slice(0, 3).join(', ')}</p>}
+      {warning && <p role="alert">{warning}</p>}
       <div className="design-tabs">
         <button aria-pressed={!commenting} onClick={() => setCommenting(false)}>Edit</button>
         <button aria-pressed={commenting} onClick={() => setCommenting(true)}>Comments{notes.length ? ' (' + notes.length + ')' : ''}</button>
@@ -196,38 +182,42 @@ export default function DesignPreview({ source, path, html, request, onClose, on
           <option value="" disabled>Select an element</option>
           {options}
         </select>
-        <button disabled={!parent} onClick={() => choose(Number(parent?.getAttribute(model.marker)))}>Parent</button>
+        <button disabled={parent === undefined} onClick={() => parent !== undefined && choose(parent)}>Parent</button>
       </div>
-      <p aria-live="polite">{targets.length ? targets.length + ' selected · ' + targets.map(label).join(', ')
-        : missing !== undefined && !elements.size ? 'No editable HTML found. This preview does not run scripts.'
-        : 'Click an element to edit it. Shift-click to select several for a comment.'}</p>
-      {!commenting && active && id !== undefined && <fieldset disabled={busy}>
-        <DesignInspector key={id + ':' + version + ':' + width + ':' + zoom} element={active} text={changes.get(id)?.text ?? model.textNode(id)?.value}
+      <p aria-live="polite">{play ? 'Try the website. Resume editing to select elements.'
+        : targets.length ? targets.length + ' selected · ' + targets.map(node => changes.get(node.id)?.text ?? node.label).join(', ')
+        : ready && !elements.size ? 'Waiting for the page to render…'
+        : 'Select an element on the canvas to edit it.'}</p>
+      {!play && !active && !commenting && <div className="design-outline">
+        <h3>Page layers</h3>
+        {Array.from(elements.values()).slice(0, 100).map(item => <button key={item.id} onClick={() => choose(item.id)}>
+          <code>{item.tag}</code><span>{item.label}</span>
+        </button>)}
+      </div>}
+      {!play && !commenting && active && id !== undefined && <fieldset disabled={busy}>
+        <DesignInspector key={id + ':' + version + ':' + width + ':' + zoom} styles={styles} text={changes.get(id)?.text ?? active.text}
           onText={text => edit({ text })} onStyle={(key, value) => {
-            active.style.setProperty(key, value, active.style.getPropertyPriority(key));
-            edit({ style: active.style.cssText });
+            edit({ styles: { ...changes.get(id)?.styles, [key]: value } });
           }} />
       </fieldset>}
       {commenting && <form onSubmit={event => {
         event.preventDefault();
-        if ((!message.trim() && !notes.length) || (source.kind !== 'local' && !discard(true))) return;
+        if ((!message.trim() && !notes.length) || !discard(true)) return;
         const all = notes.map(note => note.text);
         if (message.trim()) all.push(comment());
-        onSubmit('Update ' + path + '.\n\n' + all.join('\n\n'), model.output(changes));
+        onSubmit('Update ' + path + '.\n\n' + all.join('\n\n'));
       }}>
-        {targets.length > 0 && <button type="button" onClick={() => setSelected([])}>Clear selection</button>}
+        {targets.length > 0 && <button type="button" onClick={() => choose()}>Clear selection</button>}
         <label>Describe changes<textarea rows={2} maxLength={4000} value={message} onChange={e => setMessage(e.target.value)} /></label>
         <button type="button" disabled={!message.trim()} onClick={() => {
           setNotes([...notes, { key: crypto.randomUUID(), text: comment(), ids: selected }]);
           setMessage('');
-          setSelected([]);
+          choose();
         }}>Add comment</button>
-        {source.kind === 'local' && <p>Sending attaches a copy of {path} with your edits.</p>}
         <button className="design-save" disabled={busy || (!message.trim() && !notes.length)}>Send to Coder</button>
         {notes.map((note, index) => <div className="design-note" key={note.key}>
           <button type="button" onClick={() => {
-            setSelected(note.ids);
-            if (note.ids.length) elements.get(note.ids[0])?.scrollIntoView({ block: 'center' });
+            choose(...note.ids);
           }}>{note.text}</button>
           <button type="button" aria-label={'Remove comment ' + (index + 1)}
             onClick={() => setNotes(notes.filter(item => item !== note))}>×</button>
