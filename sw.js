@@ -1,7 +1,7 @@
 const CACHE_VERSION = 'aetheria-react';
 const SHELL_CACHE = CACHE_VERSION + '-shell';
 const REACT_ASSETS = [];
-const STATIC_ASSETS = ['/', '/index.html', '/manifest.json', '/assets/icon.png', '/assets/splash-512.png', ...REACT_ASSETS];
+const STATIC_ASSETS = ['/', '/manifest.json', '/assets/icon.png', '/assets/splash-512.png', ...REACT_ASSETS];
 const staticPaths = new Set(STATIC_ASSETS);
 
 self.addEventListener('install', event => {
@@ -48,7 +48,7 @@ async function navigation(request) {
         return await fetch(request, { cache: 'reload' });
     } catch {
         const cache = await caches.open(SHELL_CACHE);
-        return await cache.match('/index.html') ?? Response.error();
+        return await cache.match('/') ?? Response.error();
     }
 }
 
