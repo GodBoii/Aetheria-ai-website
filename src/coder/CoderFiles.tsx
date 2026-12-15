@@ -1,10 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
-import { errorText, object, optionalText, sizeText, useServiceData } from '../account/services/service-data';
-import { loadFileRows, makeTree, readFile, syncCloud, type CloudCursor, type FileContent, type FileRow, type Source, type TreeNode } from './coder-model';
+import { errorText, sizeText, useServiceData } from '../account/services/service-data';
+import { loadFileRows, makeTree, readFile, saveCloudFile, syncCloud, type CloudCursor, type FileContent, type FileRow, type Source, type TreeNode } from './coder-model';
 import { watchWorkspace } from '../workspace/transport';
-
-const DesignPreview = lazy(() => import('../workspace/DesignPreview'));
 
 const glyphs = {
   file: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6',
@@ -16,7 +14,7 @@ const glyphs = {
   exit: 'M9 4H4v16h5M9 12h12m-5-5 5 5-5 5',
   code: 'm8 6-6 6 6 6m8-12 6 6-6 6',
   cloud: 'M6 18h12a4 4 0 0 0 .84-7.9A6.4 6.4 0 0 0 6 9.6 4.2 4.2 0 0 0 6 18Z',
-  laptop: 'M5 5h14v11H5zm-2 11h18v3H3z',
+  design: 'm4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M4 16l4 4',
   refresh: 'M20 7v5h-5M4 17v-5h5M6 8a7 7 0 0 1 12-1l2 3M4 14l2 3a7 7 0 0 0 12-1',
   source: 'M6 5v12m0-12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm11-11a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 0c0 4-4 5-11 5',
   preview: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
@@ -156,13 +154,11 @@ interface EditorProps {
   request: ApiRequest;
   onDirty: (dirty: boolean) => void;
   onUseFile: (file: { path: string; content: string }) => void;
-  onDesignComment: (prompt: string, file: { path: string; content: string }) => void;
 }
 
-function Editor({ source, path, file, request, onDirty, onUseFile, onDesignComment, editing, setEditing }: EditorProps & {
+function Editor({ source, path, file, request, onDirty, onUseFile, editing, setEditing }: EditorProps & {
   editing: boolean; setEditing: (value: boolean) => void;
 }) {
-  const [design, setDesign] = useState<string>();
   const [savedText, setSavedText] = useState(file.content);
   const [content, setContent] = useState(file.content);
   const [revision, setRevision] = useState(file.revision);
@@ -180,16 +176,12 @@ function Editor({ source, path, file, request, onDirty, onUseFile, onDesignComme
     setBusy(true);
     setNotice(undefined);
     try {
-      const result = object(await request('/api/project/workspace/save-file', { method: 'POST', signal: controller.signal, body: {
-        conversation_id: source.conversationId, path, content: next, expected_revision: revision,
-      } }));
+      const result = await saveCloudFile(request, source.conversationId, path, next, revision, controller.signal);
       if (controller.signal.aborted) return;
-      const nextRevision = optionalText(result?.content_revision);
-      if (result?.success !== true || !nextRevision) throw new Error('The server did not confirm the file was saved.');
-      setRevision(nextRevision);
+      setRevision(result.revision);
       setSavedText(next);
       setContent(next);
-      setNotice({ message: optionalText(result.checkpoint_error) ?? 'File saved.' });
+      setNotice({ message: result.warning ?? 'File saved.' });
       onDirty(false);
       return true;
     } catch (error) {
@@ -201,8 +193,7 @@ function Editor({ source, path, file, request, onDirty, onUseFile, onDesignComme
   }
 
   function download() {
-    const local = source.kind === 'local' ? source.files.files.get(path) : undefined;
-    const blob = local ?? new Blob([savedText], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([savedText], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -211,12 +202,6 @@ function Editor({ source, path, file, request, onDirty, onUseFile, onDesignComme
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
 
-  if (design !== undefined) return <Suspense fallback={<p role="status">Opening design…</p>}>
-    <DesignPreview source={source} path={path} html={design} request={request}
-      onSubmit={(prompt, content) => onDesignComment(prompt, { path, content })}
-      onSave={canEdit ? save : undefined} busy={busy} notice={notice}
-      onClose={() => { setDesign(undefined); setEditing(false); }} />
-  </Suspense>;
 
   return <>
     <div className="coder-preview-controls">
@@ -227,15 +212,11 @@ function Editor({ source, path, file, request, onDirty, onUseFile, onDesignComme
           setContent(savedText); setEditing(false); onDirty(false);
         }}>Close editor</button>
       </> : <button type="button" className="coder-button" onClick={() => setEditing(true)}>Edit file</button>)}
-      {(!file.binary || source.kind === 'local') && (!file.truncated || source.kind === 'local') && <button type="button" className="coder-button" onClick={download}>
+      {!file.binary && !file.truncated && <button type="button" className="coder-button" onClick={download}>
         <CoderIcon name="download" />Download
       </button>}
       {!file.binary && !file.truncated && <button type="button" className="coder-button" onClick={() => onUseFile({ path, content: savedText })}>
         <CoderIcon name="chat" />Use in chat
-      </button>}
-      {!file.binary && !file.truncated && /\.html?$/i.test(path) && <button type="button" className="coder-button" disabled={editing || busy}
-        onClick={() => { setNotice(undefined); setEditing(true); setDesign(savedText); }}>
-        <CoderIcon name="preview" />Preview and edit design
       </button>}
     </div>
     {file.truncated && <p className="coder-status">This preview was truncated.</p>}
