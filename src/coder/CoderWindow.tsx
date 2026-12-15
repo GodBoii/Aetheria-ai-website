@@ -3,6 +3,7 @@ import type { ApiRequest } from '../account-api';
 import { errorText, httpsUrl, list, object, optionalText, useServiceData } from '../account/services/service-data';
 import { CoderError, CoderIcon, FilePreview, FileTree } from './CoderFiles';
 import { CoderDeployment } from './CoderDeployment';
+import { deploymentCache, warmDeployment } from './deployment-cache';
 import { conversationWorkspace, deployedUrl, parseClone, parseProject,
   type CoderChatAction, type Project, type Source } from './coder-model';
 import { useSurfaceWave, type WaveOrigin } from '../workspace/useSurfaceWave';
@@ -22,7 +23,8 @@ interface Props {
 }
 
 type Pane = 'files' | 'github' | 'recent' | 'deployments' | 'design-projects';
-const Design = lazy(() => import('../workspace/ProjectDesign'));
+const loadEditor = () => import('../workspace/ProjectDesign');
+const Design = lazy(loadEditor);
 type SourceChoice = 'workspace' | 'deployment';
 
 function publishedProjectKey(userId: string, workspaceId: string) {
@@ -190,6 +192,17 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
     if (sourceChoice === 'deployment' && project) return { kind: 'deployment', project };
     if (cloudReady) return { kind: 'cloud', conversationId: workspaceId };
   }, [cloudReady, project, sourceChoice, workspaceId]);
+  const cache = useMemo(() => source?.kind === 'deployment' ? deploymentCache(request, source.project) : undefined,
+    [request, source]);
+  const fileRequest = cache?.request ?? request;
+  useEffect(() => {
+    if (source?.kind !== 'deployment') return;
+    const controller = new AbortController();
+    // Speculative loads are retried by the visible tree and editor on demand.
+    void loadEditor().catch(() => undefined);
+    void warmDeployment(source, fileRequest, controller.signal).catch(() => undefined);
+    return () => controller.abort();
+  }, [source, fileRequest, revision]);
   const href = deployedUrl(project);
   const title = project?.project_name ?? workspaceName ?? (cloudReady ? 'Cloud workspace' : undefined);
 
@@ -346,7 +359,7 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
       <aside className="coder-sidebar" aria-label="Coder files sidebar">
         <div className="coder-super-header">
           <button type="button" className="coder-icon-button" aria-label="Refresh files" title="Refresh files"
-            onClick={() => setRevision(value => value + 1)} disabled={Boolean(pending)}><CoderIcon name="refresh" /></button>
+            onClick={() => { cache?.clear(); setRevision(value => value + 1); }} disabled={Boolean(pending)}><CoderIcon name="refresh" /></button>
           <div className="coder-modes" role="group" aria-label="Workspace mode">
             <button type="button" className="coder-mode" aria-pressed={pane === 'files'} onClick={() => pane !== 'files' && choosePane('files')} disabled={Boolean(pending)}><CoderIcon name="cloud" />Cloud</button>
             <button type="button" className="coder-mode coder-design-launch" disabled={Boolean(pending)}
@@ -407,7 +420,7 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
                   setSourceChoice(choice); setSelectedFile(undefined);
                 }}>{choice === 'workspace' ? 'Workspace' : 'Deployment'}</button>)}
             </div>}
-            {source ? <FileTree source={source} request={request} selected={selectedFile} revision={revision}
+            {source ? <FileTree source={source} request={fileRequest} selected={selectedFile} revision={revision}
               onFileChanged={removed => setSelectedFile(last => last && last.path === selectedFile
                 ? { ...last, removed, version: last.version + 1 } : last)}
               onPick={path => {
@@ -438,13 +451,14 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
           <button type="button" className="coder-icon-button" aria-label="Close file preview" title="Close file preview"
             onClick={() => { if (mayLeaveFile()) setSelectedFile(undefined); }}><CoderIcon name="close" /></button>
         </header>
-        <FilePreview key={`${workspaceId}:${source.kind}:${selectedFile}`} source={source} path={selectedFile} request={request}
+        <FilePreview key={`${workspaceId}:${source.kind}:${selectedFile}`} source={source} path={selectedFile} request={fileRequest}
           change={selection}
           onDirty={setDirty} onUseFile={file => openChat(file)} />
       </section>}
     </div>
     {design && source && <Suspense fallback={<p role="status">Opening Design…</p>}>
-      <Design source={source} request={request} onClose={() => { setDesign(false); setRevision(v => v + 1); }}
+      <Design source={source} request={fileRequest} invalidate={cache?.clear}
+        onClose={() => { setDesign(false); if (!cache) setRevision(v => v + 1); }}
         onCopied={id => {
           setWorkspaceId(id);
           setCloudReady(true);
