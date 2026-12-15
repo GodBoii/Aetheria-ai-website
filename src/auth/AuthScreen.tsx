@@ -178,7 +178,7 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
     <main className="aetheria-auth-screen" id="auth-gate" ref={screen} data-mode={mode} aria-labelledby="auth-dynamic-title">
       <div className="auth-split-layout" id="auth-split-layout" ref={layout}>
         <canvas className="auth-constellation" ref={canvas} aria-hidden="true" />
-        <div className="auth-brand">aetheria</div>
+        <div className="auth-brand">Aetheria AI</div>
         <div className="auth-artwork" ref={artwork} aria-hidden="true">
           <svg className="auth-star-fallback" viewBox="-1.08 -1.08 2.16 2.16">
             <circle r=".60" fill="none" stroke="currentColor" strokeWidth=".008" />
