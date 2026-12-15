@@ -315,7 +315,13 @@
 .coder-site-report ul { margin: 6px 0 0; padding-inline-start: 16px; }
 .coder-site-report li + li { margin-block-start: 4px; }
 .coder-deployment-footer { grid-column: 1 / -1; align-items: center; flex-wrap: wrap; border-block-start: 1px solid var(--coder-border); }
-.coder-local-copy { margin-block-start: 12px; }
+.coder-window .coder-design-launch {
+  background: var(--coder-accent);
+  color: var(--coder-surface);
+  font-weight: 600;
+  padding-inline: 11px;
+}
+.coder-window .coder-design-launch:hover { filter: brightness(1.12); }
 .coder-subhead { display: flex; align-items: center; justify-content: space-between; margin-block-end: 6px; }
 .coder-source-control h3, .coder-pane-title { font-weight: 620; font-size: 15px; }
 .coder-form { display: grid; gap: 9px; border: 1px solid var(--coder-border); padding: 12px; border-radius: 8px; margin-block: 12px; }
