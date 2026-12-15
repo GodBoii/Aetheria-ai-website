@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest } from '../account-api';
 import { errorText, httpsUrl, list, object, optionalText, useServiceData } from '../account/services/service-data';
 import { CoderError, CoderIcon, FilePreview, FileTree } from './CoderFiles';
 import { CoderDeployment } from './CoderDeployment';
-import { conversationWorkspace, deployedUrl, localTransfer, makeLocalFolder, parseClone, parseProject,
-  type CoderChatAction, type LocalFolder, type Project, type Source } from './coder-model';
+import { conversationWorkspace, deployedUrl, parseClone, parseProject,
+  type CoderChatAction, type Project, type Source } from './coder-model';
 import { useSurfaceWave, type WaveOrigin } from '../workspace/useSurfaceWave';
 import './coder.css';
 
@@ -21,8 +21,8 @@ interface Props {
   openingWave?: WaveOrigin;
 }
 
-type Pane = 'files' | 'github' | 'recent' | 'deployments';
-type Mode = 'cloud' | 'local';
+type Pane = 'files' | 'github' | 'recent' | 'deployments' | 'design-projects';
+const Design = lazy(() => import('../workspace/ProjectDesign'));
 type SourceChoice = 'workspace' | 'deployment';
 
 function publishedProjectKey(userId: string, workspaceId: string) {
@@ -152,19 +152,15 @@ function SourceControl({ request, conversationId, onClone, pending }: {
 export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initialProject, conversationId, openingWave }: Props) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [design, setDesign] = useState(false);
   const menu = useRef<HTMLDetailsElement>(null);
   const operation = useRef<AbortController | null>(null);
   const [workspaceId, setWorkspaceId] = useState(() => conversationId ?? crypto.randomUUID());
   const [project, setProject] = useState(() => rememberedProject(userId, conversationId, initialProject));
   const [workspaceName, setWorkspaceName] = useState<string>();
-  const [mode, setMode] = useState<Mode>('cloud');
   const [pane, setPane] = useState<Pane>('files');
   const [cloudReady, setCloudReady] = useState(Boolean(conversationId));
-  const [folder, setFolder] = useState<LocalFolder>();
-  const [localProject, setLocalProject] = useState<Project>();
   const cloudDraftId = useMemo(() => crypto.randomUUID(), [workspaceId]);
-  const localDraftId = useMemo(() => crypto.randomUUID(), [folder]);
   const [deployment, setDeployment] = useState<{
     source: Exclude<Source, { kind: 'deployment' }>;
     newSiteId: string;
@@ -191,13 +187,11 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
   useSurfaceWave(dialog, 'coder', openingWave);
 
   const source = useMemo<Source | undefined>(() => {
-    if (mode === 'local') return folder && { kind: 'local', files: folder };
     if (sourceChoice === 'deployment' && project) return { kind: 'deployment', project };
     if (cloudReady) return { kind: 'cloud', conversationId: workspaceId };
-  }, [cloudReady, folder, mode, project, sourceChoice, workspaceId]);
-  const publishingProject = mode === 'local' ? localProject : project;
-  const href = deployedUrl(publishingProject);
-  const title = mode === 'local' ? folder?.name : project?.project_name ?? workspaceName ?? (cloudReady ? 'Cloud workspace' : undefined);
+  }, [cloudReady, project, sourceChoice, workspaceId]);
+  const href = deployedUrl(project);
+  const title = project?.project_name ?? workspaceName ?? (cloudReady ? 'Cloud workspace' : undefined);
 
   function mayLeaveFile() {
     if (dirty && !window.confirm('Discard unsaved changes to this file?')) return false;
@@ -210,16 +204,6 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
     if (mayLeaveFile()) onClose();
   }
 
-  function selectMode(next: Mode) {
-    if (mode === next && pane === 'files') return;
-    if (!mayLeaveFile()) return;
-    setMode(next);
-    setPane('files');
-    setSelectedFile(undefined);
-    setNotice(undefined);
-    if (next === 'local' && !folder) fileInput.current?.click();
-  }
-
   function choosePane(next: Pane) {
     if (!mayLeaveFile()) return;
     if (menu.current) menu.current.open = false;
@@ -229,8 +213,8 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
   }
 
   function pickProject(next: Project) {
+    setDesign(pane === 'design-projects');
     setProject(next);
-    setMode('cloud');
     setWorkspaceId(crypto.randomUUID());
     setCloudReady(false);
     setSourceChoice('deployment');
@@ -285,7 +269,6 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
     void perform('Reopening cloud workspace…', async signal => {
       const result = object(await request(`${conversationWorkspace(row.conversationId)}/open`, { method: 'POST', signal, timeoutMs: 90_000 }));
       if (result?.runtime_available !== true && result?.restored !== true) throw new Error('This workspace has no available files to restore.');
-      setMode('cloud');
       setProject(rememberedProject(userId, row.conversationId, row.project));
       setWorkspaceName(row.name);
       setWorkspaceId(row.conversationId);
@@ -305,7 +288,6 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
       const body = parseClone(repoUrl, branch);
       const result = object(await request(`${conversationWorkspace(workspaceId)}/github/clone`, { method: 'POST', body, signal, timeoutMs: 90_000 }));
       if (!result || typeof result.folder !== 'string') throw new Error('The cloud workspace did not confirm the clone.');
-      setMode('cloud');
       setWorkspaceName(result.folder);
       setCloudReady(true);
       setSourceChoice('workspace');
@@ -313,27 +295,6 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
       setPane('files');
       setRevision(number => number + 1);
       return optionalText(result.warning) ?? `Cloned ${result.folder}${typeof result.branch === 'string' ? ` · ${result.branch}` : ''}.`;
-    });
-  }
-
-  function copyToCloud() {
-    if (!folder || !window.confirm(`Copy files from "${folder.name}" to a new cloud workspace? Files under .git, node_modules, and other cache folders stay local.`)) return;
-    void perform('Copying working files to Cloud…', async signal => {
-      const next = crypto.randomUUID();
-      const entries = await localTransfer(folder, signal);
-      const result = object(await request(`${conversationWorkspace(next)}/import-local`, {
-        method: 'POST', signal, timeoutMs: 120_000, body: { context: { workspace_mode: 'cloud', project_name: folder.name }, entries },
-      }));
-      if (!result?.binding) throw new Error('The server did not confirm the cloud transfer.');
-      setWorkspaceId(next);
-      setProject(undefined);
-      setWorkspaceName(folder.name);
-      setMode('cloud');
-      setCloudReady(true);
-      setSourceChoice('workspace');
-      setSelectedFile(undefined);
-      const count = typeof result.file_count === 'number' ? result.file_count : entries.length;
-      return `Cloud workspace ready (${count} ${count === 1 ? 'file' : 'files'} copied).`;
     });
   }
 
@@ -347,20 +308,16 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
     });
   }
 
-  function reviewDeployment(target = publishingProject) {
+  function reviewDeployment() {
     if (!source || source.kind === 'deployment' || !mayLeaveFile()) return;
     setSelectedFile(undefined);
     setDeployment({
-      source, project: target, name: title ?? 'Coder Workspace Site',
-      newSiteId: source.kind === 'local' ? localDraftId : cloudDraftId,
+      source, project, name: title ?? 'Coder Workspace Site',
+      newSiteId: cloudDraftId,
     });
   }
 
   function published(live: Project) {
-    if (deployment?.source.kind === 'local') {
-      setLocalProject(live);
-      if (project?.site_id !== live.site_id) return;
-    }
     setProject(live);
     try {
       localStorage.setItem(publishedProjectKey(userId, workspaceId), JSON.stringify(live));
@@ -376,10 +333,7 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
     setProject(undefined);
     setWorkspaceName(undefined);
     setCloudReady(false);
-    setFolder(undefined);
-    setLocalProject(undefined);
     setSelectedFile(undefined);
-    setMode('cloud');
     setSourceChoice('workspace');
     setPane('files');
     setNotice(undefined);
@@ -394,8 +348,16 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
           <button type="button" className="coder-icon-button" aria-label="Refresh files" title="Refresh files"
             onClick={() => setRevision(value => value + 1)} disabled={Boolean(pending)}><CoderIcon name="refresh" /></button>
           <div className="coder-modes" role="group" aria-label="Workspace mode">
-            <button type="button" className="coder-mode" aria-pressed={mode === 'cloud' && pane === 'files'} onClick={() => selectMode('cloud')} disabled={Boolean(pending)}><CoderIcon name="cloud" />Cloud</button>
-            <button type="button" className="coder-mode" aria-pressed={mode === 'local' && pane === 'files'} onClick={() => selectMode('local')} disabled={Boolean(pending)}><CoderIcon name="laptop" />Local</button>
+            <button type="button" className="coder-mode" aria-pressed={pane === 'files'} onClick={() => pane !== 'files' && choosePane('files')} disabled={Boolean(pending)}><CoderIcon name="cloud" />Cloud</button>
+            <button type="button" className="coder-mode coder-design-launch" disabled={Boolean(pending)}
+              title={source ? 'Design this website' : 'Open a website to design'}
+              onClick={() => {
+                if (!source && !project) { choosePane('design-projects'); return; }
+                if (!mayLeaveFile()) return;
+                if (!source) setSourceChoice('deployment');
+                setSelectedFile(undefined);
+                setDesign(true);
+              }}><CoderIcon name="design" />Design</button>
             <button type="button" className="coder-mode" aria-pressed={pane === 'github'} onClick={() => choosePane(pane === 'github' ? 'files' : 'github')} disabled={Boolean(pending)}><CoderIcon name="source" />GitHub</button>
           </div>
         </div>
@@ -407,7 +369,6 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
               <details className="coder-menu" ref={menu}>
                 <summary className="coder-icon-button" aria-label="Project actions" title="Open or switch project"><CoderIcon name="down" /></summary>
                 <div className="coder-menu-items">
-                  <button type="button" disabled={Boolean(pending)} onClick={() => { if (menu.current) menu.current.open = false; if (mayLeaveFile()) fileInput.current?.click(); }}>Open folder…</button>
                   <button type="button" disabled={Boolean(pending)} onClick={() => choosePane('recent')}>Recent projects…</button>
                   <button type="button" disabled={!cloudReady || Boolean(pending)} onClick={() => { if (menu.current) menu.current.open = false; checkpoint(); }}>Save cloud checkpoint</button>
                   <button type="button" disabled={Boolean(pending)} onClick={() => choosePane('github')}>Clone repository…</button>
@@ -423,31 +384,23 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
           <button type="button" className="coder-icon-button" aria-label="Exit Coder Mode" title="Exit Coder Mode" onClick={close}><CoderIcon name="exit" /></button>
           <button type="button" className="coder-icon-button" aria-label="Hide project panel" title="Hide project panel" onClick={close}><CoderIcon name="close" /></button>
         </header>
-        <input type="file" webkitdirectory="" multiple hidden ref={fileInput} onChange={event => {
-          const next = makeLocalFolder(Array.from(event.currentTarget.files ?? []));
-          event.currentTarget.value = '';
-          if (!next) return;
-          setFolder(next); setLocalProject(undefined); setSelectedFile(undefined); setMode('local'); setPane('files');
-        }} />
         {pending && <p className="coder-status coder-window-status" role="status">{pending}</p>}
         {notice && <p className="coder-status coder-window-status" data-error={notice.error || undefined} role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
         {pane === 'files' && ((source && source.kind !== 'deployment') || href) && <section className="coder-publish-bar" aria-label="Website deployment">
           <div>
             <h3>Website deployment</h3>
-            <p className="coder-status">{publishingProject?.hostname || 'Preview and publish static site files.'}</p>
+            <p className="coder-status">{project?.hostname || 'Preview and publish static site files.'}</p>
           </div>
           <div className="coder-deploy-actions">
             {source && source.kind !== 'deployment' && <button type="button" className="coder-button coder-primary" onClick={() => reviewDeployment()} disabled={Boolean(pending)}>
-              <CoderIcon name="preview" />{publishingProject ? 'Preview & deploy update' : 'Preview & deploy'}
+              <CoderIcon name="preview" />{project ? 'Preview & deploy update' : 'Preview & deploy'}
             </button>}
-            {source?.kind === 'local' && !localProject && project && <button type="button" className="coder-button"
-              onClick={() => reviewDeployment(project)} disabled={Boolean(pending)}>Update {project.project_name}</button>}
             {href && <a className="coder-button" href={href} target="_blank" rel="noopener noreferrer"><CoderIcon name="external" />Open live site</a>}
           </div>
         </section>}
         <div className="coder-sidebar-body">
           {pane === 'files' && <>
-            {project && mode === 'cloud' && <div className="coder-sources" aria-label="File sources" role="group">
+            {project && <div className="coder-sources" aria-label="File sources" role="group">
               {(['workspace', 'deployment'] as const).map(choice => <button key={choice} type="button" className="coder-mode"
                 aria-pressed={sourceChoice === choice} onClick={() => {
                   if (!mayLeaveFile()) return;
@@ -460,22 +413,19 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
               onPick={path => {
                 if (path !== selectedFile && mayLeaveFile()) setSelectedFile({ path, removed: false, version: 0 });
               }} /> : <div className="coder-empty">
-              <CoderIcon name="folder" /><p>{mode === 'local' ? 'Select a local folder to start.' : 'Send a Coder chat message or open a deployed project to start.'}</p>
-              <button className="coder-button" type="button" onClick={mode === 'local' ? () => fileInput.current?.click() : () => choosePane('deployments')}>
-                {mode === 'local' ? 'Open folder…' : 'Open deployed project…'}
+              <CoderIcon name="folder" /><p>Send a Coder chat message or open a deployed project to start.</p>
+              <button className="coder-button" type="button" onClick={() => choosePane('deployments')}>
+                Open deployed project…
               </button>
             </div>}
-            {folder && mode === 'local' && <button className="coder-button coder-local-copy" type="button" onClick={copyToCloud} disabled={Boolean(pending)}>
-              <CoderIcon name="cloud" />Copy working files to Cloud
-            </button>}
           </>}
           {pane === 'github' && <SourceControl request={request} conversationId={cloudReady ? workspaceId : undefined} onClone={clone} pending={Boolean(pending)} />}
           {pane === 'recent' && <>
             <h3 className="coder-pane-title">Recent projects</h3>
             <RecentProjects request={request} onPick={loadRecent} pending={Boolean(pending)} />
           </>}
-          {pane === 'deployments' && <>
-            <h3 className="coder-pane-title">Open deployed project</h3>
+          {(pane === 'deployments' || pane === 'design-projects') && <>
+            <h3 className="coder-pane-title">{pane === 'design-projects' ? 'Choose a website to design' : 'Open deployed project'}</h3>
             <DeployedProjects request={request} onPick={pickProject} />
           </>}
         </div>
@@ -490,12 +440,20 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
         </header>
         <FilePreview key={`${workspaceId}:${source.kind}:${selectedFile}`} source={source} path={selectedFile} request={request}
           change={selection}
-          onDirty={setDirty} onUseFile={file => openChat(file)}
-          onDesignComment={(prompt, file) => onOpenChat(source.kind === 'local'
-            ? { file, prompt }
-            : { project, prompt, conversationId: cloudReady ? workspaceId : undefined })} />
+          onDirty={setDirty} onUseFile={file => openChat(file)} />
       </section>}
     </div>
+    {design && source && <Suspense fallback={<p role="status">Opening Design…</p>}>
+      <Design source={source} request={request} onClose={() => { setDesign(false); setRevision(v => v + 1); }}
+        onCopied={id => {
+          setWorkspaceId(id);
+          setCloudReady(true);
+          setSourceChoice('workspace');
+          setPane('files');
+          setNotice({ message: 'Design saved to a new cloud workspace. The live site is unchanged.' });
+        }}
+        onSubmit={prompt => onOpenChat({ project, prompt, conversationId: cloudReady ? workspaceId : undefined })} />
+    </Suspense>}
     {deployment && <CoderDeployment {...deployment} request={request} onClose={() => setDeployment(undefined)} onPublished={published} />}
   </dialog>;
 }
