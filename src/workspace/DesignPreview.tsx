@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import type { DesignSite } from './design-site';
 import type { Change, Changes } from './design-document';
 import { DesignInspector } from './DesignInspector';
+import { DesignIcon, Devices, Tool } from './DesignTools';
 
 interface Item { id: number; parent?: number; label: string; tag: string; text?: string }
 interface Props {
@@ -22,7 +23,13 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
   const port = useRef<MessagePort | null>(null);
   const selectors = useRef(new Map<number, string>());
   const [styles, setStyles] = useState<Record<string, string>>({});
+  const [dimensions, setDimensions] = useState('');
   const [elements, setElements] = useState(new Map<number, Item>());
+  const stage = useRef<HTMLDivElement>(null);
+  const inspector = useRef<HTMLElement>(null);
+  const [available, setAvailable] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
+  const [search, setSearch] = useState('');
   const [play, setPlay] = useState(false);
   const [warning, setWarning] = useState('');
   const [ready, setReady] = useState(false);
@@ -42,9 +49,43 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
   const id = selected.at(-1);
   const active = id === undefined ? undefined : elements.get(id);
   const parent = active?.parent;
+  const hidden = play || collapsed;
+  const hiddenLayers = commenting || hidden;
   const targets = selected.flatMap(key => elements.get(key) ?? []);
-  const options = useMemo(() => Array.from(elements, ([key, node]) =>
-    <option key={key} value={key}>{node.tag} · {changes.get(key)?.text ?? node.label}</option>), [elements, changes]);
+  const layers = useMemo(() => {
+    if (active || hiddenLayers) return [];
+    const query = search.trim().toLowerCase();
+    const depths = new Map<number, number>();
+    return Array.from(elements.values()).flatMap(item => {
+      const depth = item.parent === undefined ? 0 : 1 + (depths.get(item.parent) ?? 0);
+      depths.set(item.id, depth);
+      const text = changes.get(item.id)?.text ?? item.text;
+      const name = text || (item.tag === 'img' ? item.label : item.tag);
+      if (query && !(item.tag + ' ' + name + ' ' + item.label).toLowerCase().includes(query)) return [];
+      return [{ ...item, name, depth: query ? 0 : Math.min(5, depth) }];
+    });
+  }, [elements, search, active, hiddenLayers, changes]);
+
+  useLayoutEffect(() => { inspector.current?.scrollTo(0, 0); }, [id, commenting]);
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setAvailable(Math.floor(entry.contentRect.width)));
+    if (stage.current) observer.observe(stage.current);
+    return () => observer.disconnect();
+  }, []);
+  function interact(value: boolean) {
+    port.current?.postMessage({ mode: value ? 'play' : 'edit' });
+    setPlay(value);
+  }
+  function changeDevice(size: number) {
+    setWidth(size);
+    setZoom(100);
+    stage.current?.scrollTo(0, 0);
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      frame.current?.animate([{ opacity: .65, transform: 'scale(.985)' }, { opacity: 1, transform: 'scale(1)' }],
+        { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+  }
 
   const follow = useEffectEvent((target: string) => {
     const page = site.pages.find(file => file.path === target || file.path === target + 'index.html');
@@ -64,10 +105,14 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
           setReady(true);
           setElements(new Map(data.list.map((node: Item) => [node.id, node])));
         }
-        if (data.type === 'targets') selectors.current = new Map(data.targets);
+        if (data.type === 'targets') {
+          selectors.current = new Map(data.targets);
+          if (data.targets.length) setCollapsed(false);
+        }
         if (data.type === 'selection') {
           setSelected(data.selected);
           setStyles(data.styles);
+          setDimensions(data.dimensions);
         }
         if (data.type === 'script-error') setWarning('A project script failed. Some content may be missing.');
       };
@@ -90,7 +135,11 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
     port.current?.postMessage({ select: keys });
   }
   function apply(next: Changes) {
-    port.current?.postMessage({ edits: next });
+    const delta = new Map<number, Change | undefined>();
+    for (const key of new Set([...changes.keys(), ...next.keys()])) {
+      if (changes.get(key) !== next.get(key)) delta.set(key, next.get(key));
+    }
+    port.current?.postMessage({ edits: delta });
   }
   function edit(patch: Change) {
     if (id === undefined || busy || !active) return;
@@ -131,67 +180,95 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
       } else if ((!copy && output === model.output(saved)) || await onSave?.(output)) setSaved(changes);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to export HTML.'); }
   }
-  const scale = zoom / 100;
-  return <dialog className="react-design" ref={dialog} aria-label="Design preview"
+  const scale = (zoom / 100) * (width && available ? Math.min(available / width, 1) : 1);
+  return <dialog className="react-design" ref={dialog} aria-label="Design preview" data-focus={hidden}
+    onKeyDown={event => {
+      if (!(event.ctrlKey || event.metaKey) || busy) return;
+      const key = event.key.toLowerCase();
+      if (key === 's' && onSave) {
+        event.preventDefault();
+        if (dirty || copy) void save(false);
+      }
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      if (key === 'z') {
+        event.preventDefault();
+        const next = position + (event.shiftKey ? 1 : -1);
+        if (history[next]) step(next);
+      }
+    }}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (discard()) onClose(); }}>
     <header>
-      <strong title={path}><b>Design</b> {site.pages.length > 1
-        ? <select aria-label="Website page" value={path} onChange={event => { if (discard()) navigate(event.target.value); }}>
-          {site.pages.map(page => <option key={page.path} value={page.sourcePath}>{page.path}</option>)}
-        </select> : path}{dirty && ' •'}</strong>
-      <button disabled={busy} onClick={() => { if (discard()) refresh(); }}>Reload</button>
-      <button disabled={!position || busy} onClick={() => step(position - 1)}>Undo</button>
-      <button disabled={position === history.length - 1 || busy} onClick={() => step(position + 1)}>Redo</button>
-      <button aria-label="Download HTML" title="Download HTML" disabled={busy} onClick={() => void save(true)}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
-      </button>
-      {onSave && <button className="design-save" disabled={(!dirty && !copy) || busy} onClick={() => void save(false)}>
-        {busy ? 'Saving…' : copy ? 'Save cloud copy' : 'Save'}</button>}
-      <button disabled={busy} onClick={() => { if (discard()) onClose(); }}>Close</button>
+      <div className="design-identity">
+        <span className="design-mark"><DesignIcon name="layers" /></span>
+        <strong title={path}>Design</strong>
+        {site.pages.length > 1
+          ? <select aria-label="Website page" value={path} onChange={event => { if (discard()) navigate(event.target.value); }}>
+            {site.pages.map(page => <option key={page.path} value={page.sourcePath}>{page.path}</option>)}
+          </select> : <span className="design-path" title={path}>{path}</span>}
+        {dirty && <i title="Unsaved changes" aria-label="Unsaved changes" />}
+      </div>
+      <Devices width={width} change={changeDevice} />
+      <div className="design-actions">
+        <Tool icon="refresh" label="Reload" disabled={busy} onClick={() => { if (discard()) refresh(); }} />
+        <Tool icon="download" label="Download HTML" disabled={busy} onClick={() => void save(true)} />
+        <Tool icon="panel" label={hidden ? 'Show inspector' : 'Hide inspector'} aria-pressed={!hidden}
+          onClick={() => { if (play) interact(false); setCollapsed(!hidden); }} />
+        {onSave && <button className="design-save" disabled={(!dirty && !copy) || busy} onClick={() => void save(false)}>
+          {busy ? 'Saving…' : copy ? 'Save cloud copy' : 'Save'}</button>}
+        <Tool icon="close" label="Close" disabled={busy} onClick={() => { if (discard()) onClose(); }} />
+      </div>
     </header>
-    <div className="design-tools">
-      <button aria-pressed={play} disabled={!ready} onClick={() => {
-        port.current?.postMessage({ mode: play ? 'edit' : 'play' });
-        setPlay(!play);
-      }}>{play ? 'Resume editing' : 'Interact'}</button>
-      <select aria-label="Preview width" value={width} onChange={e => setWidth(Number(e.target.value))}>
-        <option value="0">Fit</option><option value="390">Phone · 390</option>
-        <option value="768">Tablet · 768</option><option value="1440">Desktop · 1440</option>
-      </select>
-      <button aria-label="Zoom out" disabled={zoom <= 25} onClick={() => setZoom(zoom - 25)}>−</button>
-      <button aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</button>
-      <button aria-label="Zoom in" disabled={zoom >= 200} onClick={() => setZoom(zoom + 25)}>+</button>
-    </div>
-    <div className="design-stage">
-      <iframe title="Sandboxed project preview" ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer"
-        style={{ width: width || 100 / scale + '%', height: 100 / scale + '%', zoom: scale }}
-        srcDoc={site.preview} />
-    </div>
-    <aside>
-      <div className="design-summary"><span>{ready ? (copy ? 'Deployment' : 'Cloud workspace') : 'Rendering…'}</span>
-        {site.count} {site.count === 1 ? 'file' : 'files'}</div>
+    <section className="design-workbench" aria-label="Website canvas">
+      <div className="design-caption"><span>{copy ? 'Deployment' : 'Cloud workspace'}</span>
+        {active && !play && <span className="design-measure">{active.tag} · {dimensions}</span>}
+        <span>{ready ? (width || Math.round(available / scale)) + ' px' : 'Rendering…'}</span>
+      </div>
+      <div ref={stage} className="design-stage">
+        <iframe title="Sandboxed project preview" ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer"
+          style={{ width: width || 100 / scale + '%', height: 100 / scale + '%', zoom: scale }}
+          srcDoc={site.preview} />
+      </div>
+      <div className="design-dock" role="toolbar" aria-label="Canvas tools">
+        <Tool icon="pointer" label="Edit" aria-pressed={!play && !commenting}
+          onClick={() => { interact(false); setCollapsed(false); setCommenting(false); }} />
+        <Tool icon="comment" label="Comments" aria-pressed={!play && commenting}
+          onClick={() => { interact(false); setCollapsed(false); setCommenting(true); }}>
+          {notes.length > 0 && <small>{notes.length}</small>}
+        </Tool>
+        <Tool icon="play" label={play ? 'Resume editing' : 'Interact'} aria-pressed={play} disabled={!ready}
+          onClick={() => interact(!play)}><span>{play ? 'Resume editing' : 'Interact'}</span></Tool>
+        <hr />
+        <Tool icon="undo" label="Undo" disabled={!position || busy} onClick={() => step(position - 1)} />
+        <Tool icon="redo" label="Redo" disabled={position === history.length - 1 || busy} onClick={() => step(position + 1)} />
+        <hr />
+        <Tool icon="minus" label="Zoom out" disabled={zoom <= 25} onClick={() => setZoom(zoom - 25)} />
+        <button className="design-zoom" aria-label="Reset zoom" title="Reset zoom" onClick={() => setZoom(100)}>{Math.round(scale * 100)}%</button>
+        <Tool icon="plus" label="Zoom in" disabled={zoom >= 200} onClick={() => setZoom(zoom + 25)} />
+      </div>
+    </section>
+    <aside ref={inspector} hidden={hidden} aria-label="Design inspector">
+      <div className="design-summary">
+        {active && !commenting && <Tool icon="layers" label="Back to layers" onClick={() => choose()} />}
+        <h2>{commenting ? 'Comments' : active ? 'Properties' : 'Layers'}</h2>
+        {active && !commenting ? <Tool icon="parent" label="Parent" disabled={parent === undefined}
+          onClick={() => parent !== undefined && choose(parent)}>Parent</Tool>
+          : <span>{commenting ? notes.length + ' queued' : elements.size + ' elements'}</span>}
+      </div>
       {site.missing.length > 0 && <p role="alert">Missing files · {site.missing.slice(0, 3).join(', ')}</p>}
       {warning && <p role="alert">{warning}</p>}
-      <div className="design-tabs">
-        <button aria-pressed={!commenting} onClick={() => setCommenting(false)}>Edit</button>
-        <button aria-pressed={commenting} onClick={() => setCommenting(true)}>Comments{notes.length ? ' (' + notes.length + ')' : ''}</button>
-      </div>
       {(error || notice?.error || (notice && !dirty)) && <p role={error || notice?.error ? 'alert' : 'status'}>{error || notice?.message}</p>}
-      <div className="design-tools">
-        <select aria-label="Page elements" value={id ?? ''} onChange={e => choose(Number(e.target.value))}>
-          <option value="" disabled>Select an element</option>
-          {options}
-        </select>
-        <button disabled={parent === undefined} onClick={() => parent !== undefined && choose(parent)}>Parent</button>
-      </div>
-      <p aria-live="polite">{play ? 'Try the website. Resume editing to select elements.'
-        : targets.length ? targets.length + ' selected · ' + targets.map(node => changes.get(node.id)?.text ?? node.label).join(', ')
-        : ready && !elements.size ? 'Waiting for the page to render…'
-        : 'Select an element on the canvas to edit it.'}</p>
-      {!play && !active && !commenting && <div className="design-outline">
-        <h3>Page layers</h3>
-        {Array.from(elements.values()).slice(0, 100).map(item => <button key={item.id} onClick={() => choose(item.id)}>
-          <code>{item.tag}</code><span>{item.label}</span>
+      {targets.length > 0 && <div className="design-target"><code>{active?.tag}</code>
+        <p aria-live="polite">{targets.length} selected · {targets.map(node => changes.get(node.id)?.text ?? node.label).join(', ')}</p>
+        <Tool icon="close" label="Clear selection" onClick={() => choose()} /></div>}
+      {!active && !commenting && <div className="design-outline">
+        <label className="design-search"><DesignIcon name="search" /><input type="search" placeholder="Find a layer"
+          aria-label="Find a layer" value={search} onChange={event => setSearch(event.target.value)} /></label>
+        {!layers.length && <p>{search ? 'No matching layers' : 'Waiting for the page to render…'}</p>}
+        {layers.map(item => <button key={item.id} style={{ paddingLeft: 10 + item.depth * 13 }}
+          title={item.label} onMouseEnter={() => port.current?.postMessage({ hover: item.id })}
+          onMouseLeave={() => port.current?.postMessage({ hover: null })} onClick={() => choose(item.id)}>
+          <DesignIcon name={item.tag === 'img' ? 'image' : item.text ? 'text' : 'box'} />
+          <span>{item.name}</span>{item.name !== item.tag && <small>{item.tag}</small>}
         </button>)}
       </div>}
       {!play && !commenting && active && id !== undefined && <fieldset disabled={busy}>
@@ -207,7 +284,6 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
         if (message.trim()) all.push(comment());
         onSubmit('Update ' + path + '.\n\n' + all.join('\n\n'));
       }}>
-        {targets.length > 0 && <button type="button" onClick={() => choose()}>Clear selection</button>}
         <label>Describe changes<textarea rows={2} maxLength={4000} value={message} onChange={e => setMessage(e.target.value)} /></label>
         <button type="button" disabled={!message.trim()} onClick={() => {
           setNotes([...notes, { key: crypto.randomUUID(), text: comment(), ids: selected }]);
