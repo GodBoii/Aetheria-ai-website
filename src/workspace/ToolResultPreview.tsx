@@ -40,7 +40,7 @@ export function ToolResultPreview({ preview, request }: { preview: ToolPreview; 
     <div key={index}><ToolResultPreview preview={item} request={request} /></div>)}</>;
   if (preview.kind === 'results') return <ul className="activity-results">
     {preview.rows.map((row, index) => <li key={index}>
-      {row.href ? <SourceLink url={row.href} title={row.title} detail={row.detail} thumbnail={row.thumbnail} />
+      {row.href ? <SourceLink url={row.href} title={row.title} thumbnail={row.thumbnail} />
         : <div className="source-copy">{row.title}{row.detail && <small>{row.detail}</small>}</div>}
     </li>)}
   </ul>;
