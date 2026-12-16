@@ -15,7 +15,7 @@ import { ComposerAttachments } from '../workspace/ComposerAttachments';
 import { ArtifactCard } from '../workspace/ArtifactCard';
 import { PresentationCard } from '../workspace/PresentationCard';
 import { QuestionForm } from '../workspace/QuestionForm';
-import { ReplyActions, ReplyActionFeedback, useReplyActions } from '../workspace/ReplyActions';
+import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from '../workspace/ReplyActions';
 import { HistoryReply } from './HistoryReply';
 import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistoryFile, type HistorySession, type HistoryTranscript } from './history-data';
 
@@ -230,6 +230,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
             {details.turns.map(({ id, question, answer, activity, error, retryId, retryPlan }, index) => (
               <article className="history-turn" key={id}>
                 {question && <section aria-label="Your message" className="history-user-message"><Markdown>{question}</Markdown></section>}
+                <PromptActions prompt={question} actions={replyActions} />
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={activity} theme={theme} request={request} />
                   {answer && <><MessageMarkdown text={answer} session={{ id: sessionId, request }} /><ReplyActions turn={{ prompt: question, answer, files: [] }} actions={replyActions} /></>}
@@ -254,6 +255,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                   {turn.prompt && <Markdown>{turn.prompt}</Markdown>}
                   <ComposerAttachments files={turn.files} theme={theme} />
                 </section>
+                <PromptActions prompt={turn.prompt} actions={replyActions} />
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={active}
                     status={!active ? undefined : run.state === 'stopping' ? 'Stopping response…'
