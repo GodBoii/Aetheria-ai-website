@@ -1,6 +1,8 @@
 import { isRecord } from '../onboarding/model';
+import { parsePresentation, type Presentation } from './presentation';
 
 export type ToolPreview =
+  | { kind: 'presentation'; deck: Presentation }
   | { kind: 'search'; links: string[]; message?: string }
   | { kind: 'image'; title: string; url: string; artifactId: string; expiresAt?: number }
   | { kind: 'summary'; title: string; summary: string; lines: string[]; table?: { columns: string[]; rows: string[][] }; link?: { url: string; label: string } };
@@ -88,6 +90,8 @@ export function readToolPreview(name: string, output: unknown, directMetadata: u
         lines: type === 'sheet_list' ? itemLabels(inline.items, 10) : fields(inline, 10) };
     }
     case 'presentation_tool_output': {
+      const deck = parsePresentation(metadata);
+      if (deck && type !== 'presentation_templates') return { kind: 'presentation', deck };
       const url = previewUrl(metadata.download_url);
       return { kind: 'summary', title: title || 'Presentation', summary,
         lines: type === 'presentation_templates' ? itemLabels(inline.templates, 12) : itemLabels(inline.slides, 12),
