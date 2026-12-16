@@ -1,0 +1,125 @@
+button.deck-pill {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 8px;
+  max-width: min(100%, 36ch);
+  padding: 7px 13px;
+  border-radius: 24px;
+  border: 1px solid color-mix(in srgb, currentColor 23%, transparent);
+  background: transparent;
+  color: inherit;
+  font: 500 14px/1.5 "Outfit Variable", system-ui, sans-serif;
+  cursor: pointer;
+}
+.deck-pill svg { flex: none; }
+.deck-pill span, .deck-panel strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deck-pill:hover, .deck-panel button:enabled:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.deck-panel {
+  --deck-scheme: dark;
+  --artifact-surface: #151515;
+  --artifact-header-surface: #1e1e20;
+  --deck-canvas: #101011;
+  --deck-ink: #f0f0f0;
+  --deck-muted: #b5b5bc;
+  --deck-accent: var(--system-accent-color, #99d7c6);
+  --font-sans: "Outfit Variable", system-ui, sans-serif;
+  color-scheme: var(--deck-scheme);
+  color: var(--deck-ink);
+  background: var(--artifact-surface);
+  font: 14px/1.5 var(--font-sans);
+  position: fixed;
+  inset: 0;
+  margin: auto 0 auto auto;
+  width: max(47vw, 460px);
+  height: 100dvh;
+  max-width: 100vw;
+  max-height: 100dvh;
+  box-sizing: border-box;
+  border: 0;
+  padding: 0;
+  container-type: inline-size;
+  box-shadow: -8px 0 36px #0004;
+  overflow: hidden;
+}
+.deck-panel[open], .deck-content { display: flex; flex-direction: column; }
+.deck-panel::backdrop { background: #0003; }
+.deck-panel[data-theme=light] {
+  --deck-scheme: light;
+  --artifact-surface: #f8fafc;
+  --artifact-header-surface: #fff;
+  --deck-canvas: #e7e8eb;
+  --deck-ink: #0f172a;
+  --deck-muted: #475569;
+  --deck-accent: var(--system-accent-color, #31584d);
+}
+.deck-panel[data-expanded=true] { width: 100vw; }
+@supports (color: AccentColor) {
+  .deck-panel[data-system-accent=true] { --system-accent-color: AccentColor; }
+  .deck-panel[data-system-accent=true] :is(.deck-edit, [role=alert] button) { color: AccentColorText; }
+}
+.deck-panel header, .deck-actions { display: flex; gap: 4px; align-items: center; }
+.deck-panel header {
+  padding: 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  background: var(--artifact-header-surface);
+}
+.deck-panel strong { flex: 1; font-weight: 550; }
+.deck-panel button {
+  font: 500 13px var(--font-sans);
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.deck-panel button:disabled { opacity: .45; cursor: default; }
+.deck-panel button:focus-visible, .deck-pill:focus-visible { outline: 2px solid var(--deck-accent, currentColor); }
+.deck-panel svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.deck-panel :is(.deck-edit, [role=alert] button) {
+  padding-inline: 14px;
+  background: var(--deck-accent);
+  color: var(--artifact-surface);
+  color: contrast-color(var(--deck-accent));
+}
+.deck-panel :is(.deck-edit, [role=alert] button):enabled:hover { background: color-mix(in srgb, var(--deck-accent) 88%, var(--deck-ink)); }
+.deck-panel :is([aria-pressed=true], [aria-expanded=true]) { color: var(--deck-accent); }
+.deck-panel > :is(p, [role=alert]) { padding: 24px; margin: auto; }
+.deck-content { flex: 1; min-height: 0; position: relative; }
+.deck-slides {
+  list-style: none;
+  margin: 0 auto;
+  width: min(100%, 1200px);
+  padding: 0 clamp(12px, 1.5vw, 24px) 24px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+}
+.deck-slides li > span {
+  display: block;
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--deck-muted);
+}
+.deck-slides img { display: block; width: 100%; height: auto; background: white; color: #333; border-radius: 4px; box-shadow: 0 1px 6px #0002; }
+.deck-editor { position: absolute; inset: 0; overflow: auto; background: var(--deck-canvas); }
+.deck-editor[role=status] { display: grid; place-items: center; }
+@container (max-width: 650px) {
+  .deck-tool span { display: none; }
+}
+@media (max-width: 768px) {
+  .deck-panel { width: 100vw; }
+  .deck-panel header { padding: 6px; }
+  .deck-panel header, .deck-actions { gap: 0; }
+  .deck-panel button { min-height: 40px; }
+  .deck-panel .deck-expand { display: none; }
+  .deck-editor { zoom: .8; }
+}
