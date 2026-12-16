@@ -4,6 +4,7 @@ import { useMotionPaused } from '../useMotionPaused';
 import type { ApiRequest } from '../account-api';
 import { HomeIcon } from '../home/HomeIcon';
 import type { ActivityEntry } from './conversation-activity';
+import { resultLabel, visibleActivity, type ActivityRow } from './visible-activity';
 import type { ToolPreview } from './tool-preview';
 import { ToolResultPreview } from './ToolResultPreview';
 import './reasoning-disclosure.css';
@@ -58,18 +59,43 @@ function Terminal({ entry, active }: { entry: Extract<ActivityEntry, { kind: 'te
   </div>;
 }
 
+function ActivityList({ rows, active, request }: { rows: ActivityRow[]; active: boolean; request: ApiRequest }) {
+  return <div className="reasoning-entries">
+    {rows.map(entry => {
+      if (entry.kind === 'worker') {
+        const state = entry.status === 'Working' && !active ? 'Interrupted' : entry.status;
+        return <details className="reasoning-tool activity-worker" key={entry.scope}>
+          <summary className="reasoning-tool-row"><strong>{entry.owner.replaceAll('_', ' ')}</strong>
+            <small className="reasoning-tool-status">{state}</small><Chevron /></summary>
+          <ActivityList rows={entry.children} active={active} request={request} />
+          {entry.report ? <div className="reasoning-text">{entry.report}</div>
+            : !entry.children.length && <div className="reasoning-text">{state === 'Completed' ? 'Task completed.' : state}</div>}
+        </details>;
+      }
+      if (entry.kind === 'commands') return <details className="reasoning-tool" key={entry.key}>
+        <summary className="reasoning-tool-row"><strong>Terminal · {countLabel(entry.commands.length, 'command')}</strong><Chevron /></summary>
+        {entry.commands.map(command => <Terminal key={command.execution} entry={command} active={active} />)}
+      </details>;
+      if (entry.kind === 'tool') {
+        const name = resultLabel(entry.name, entry.preview);
+        const label = <><ToolIcon search={entry.preview.kind === 'search'} /><strong>{name}</strong></>;
+        return <ToolDetails key={entry.key} label={label} name={name} preview={entry.preview} request={request} />;
+      }
+      return <div className="reasoning-thought" key={entry.key}>
+        <div className="reasoning-thought-header">
+          {entry.kind === 'reasoning' ? <><HomeIcon name="brain" /> Deep reasoning</> : entry.owner.replaceAll('_', ' ')}
+        </div>
+        <div className="reasoning-text" tabIndex={0} role="region" aria-label={entry.kind === 'reasoning' ? 'Deep reasoning text' : 'Agent log'}>{entry.text}</div>
+      </div>;
+    })}
+  </div>;
+}
+
 export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, theme, request, active = false, status }: Props) {
   const motionPaused = useMotionPaused(active);
-  const display = entries.flatMap((entry, index) => {
-    if (entry.kind !== 'reasoning') return [{ entry, index }];
-    const text = entry.text.replace(/<\/?(?:think|reasoning)>/gi, '').replace(/\r\n?/g, '\n');
-    return text.trim() ? [{ entry: { ...entry, text }, index }] : [];
-  });
-  const hasEntries = display.length > 0;
+  const { rows, thoughts, agents, tools } = visibleActivity(entries);
+  const hasEntries = rows.length > 0;
   if (!hasEntries && !active) return null;
-  const thoughts = display.filter(({ entry }) => entry.kind === 'reasoning').length;
-  const tools = display.filter(({ entry }) => entry.kind === 'tool').length;
-  const agents = new Set(display.map(({ entry }) => entry.scope || entry.owner)).size;
   const counts = [countLabel(thoughts, 'thought'), countLabel(agents, 'agent'), countLabel(tools, 'tool')].filter(Boolean);
 
   return (
@@ -84,29 +110,7 @@ export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, 
         </span>
         {hasEntries && <Chevron />}
       </summary>
-      <div className="reasoning-entries">
-        {display.map(({ entry, index }) => {
-          // Entries keep their original slot as a stream appends text or updates a tool.
-          if (entry.kind === 'terminal') return <Terminal key={index} entry={entry} active={active} />;
-          if (entry.kind === 'tool') {
-            const status = entry.status === 'running' && !active ? 'Started' : entry.status;
-            const label = <><ToolIcon search={entry.preview?.kind === 'search'} />
-              <span>Used tool: <strong>{entry.name.replaceAll('_', ' ')}</strong></span>
-              <small className="reasoning-tool-status">{status}</small></>;
-            return entry.preview
-              ? <ToolDetails key={index} label={label} name={entry.name.replaceAll('_', ' ')} preview={entry.preview} request={request} />
-              : <div className="reasoning-tool-row" key={index}>{label}</div>;
-          }
-          return (
-            <div className="reasoning-thought" key={index}>
-              <div className="reasoning-thought-header">
-                {entry.kind === 'reasoning' ? <><HomeIcon name="brain" /> Deep reasoning</> : entry.owner.replaceAll('_', ' ')}
-              </div>
-              <div className="reasoning-text" tabIndex={0} role="region" aria-label={entry.kind === 'reasoning' ? 'Deep reasoning text' : 'Agent log'}>{entry.text}</div>
-            </div>
-          );
-        })}
-      </div>
+      <ActivityList rows={rows} active={active} request={request} />
     </details>
   );
 });
