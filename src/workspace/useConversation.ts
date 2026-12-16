@@ -60,7 +60,7 @@ type Run = {
   activity: ReturnType<typeof createActivityStream>;
 };
 type PlanReview = { run: Run; text: string };
-type Question = { id: string; title: string; choices: string[]; multi: boolean };
+type Question = { id: string; title: string; choices: string[]; multi: boolean; approval: string; taskDetails: string };
 export type AgentQuestions = { requestId: string; questions: Question[]; messageId: string };
 
 const defaults = Object.fromEntries(workspaceTools.flatMap(([, , keys]) => keys.map(key => [key, true])));
@@ -75,6 +75,8 @@ function parseQuestions(value: Record<string, unknown>): AgentQuestions | null {
     const choices: unknown[] = Array.isArray(raw.options) ? raw.options : [];
     return [{
       id: raw.id, title: raw.question, multi: raw.multiSelect === true || raw.allow_multiple === true,
+      approval: hasText(raw.approval) ? raw.approval : '',
+      taskDetails: hasText(raw.taskDetails) ? raw.taskDetails : '',
       choices: choices.flatMap(choice => isRecord(choice) && hasText(choice.label) ? [choice.label] : []),
     }];
   });
@@ -367,8 +369,9 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const activity = run.activity.append({ ...value, channel: 'response' });
       if (!activity) return;
       const content = typeof value.content === 'string' ? value.content : '';
-      queueStream(id, activity, value.is_log ? '' : content);
-      if (value.done === true) {
+      const delegated = value.is_log || hasText(value.worker_run_id) || hasText(value.delegation_id);
+      queueStream(id, activity, delegated ? '' : content);
+      if (!delegated && value.done === true) {
         finishRun(id);
         const settings = readBrowserDevicePreferences();
         if ((!visibleRef.current || document.hidden) && settings.runCompleteNotifications !== false && settings.nativeNotifications !== false
