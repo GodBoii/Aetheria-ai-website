@@ -2633,6 +2633,9 @@ test('Arsenal groups parallel worker results in live chat and saved history', as
         const motion = await track.evaluate(node => getComputedStyle(node).transitionDuration);
         assert.equal(motion, page.viewportSize().width === 390 ? '0s' : '0.25s');
         await workers.first().getByRole('link').first().hover();
+        assert.ok(await workers.first().getByRole('link').evaluateAll(links => links.every(link =>
+            getComputedStyle(link).textDecorationLine === 'none' &&
+            getComputedStyle(link.querySelector('.source-copy')).whiteSpace === 'nowrap')));
         assert.equal(await workers.last().getByRole('link').count(), 1);
         assert.doesNotMatch(await page.locator('.reasoning-disclosure').textContent(), /private text|arsenal|user:pass/i);
         assert.match(await workers.last().textContent(), /Failed/);
