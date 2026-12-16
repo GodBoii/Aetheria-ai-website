@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { isRecord } from '../onboarding/model';
 import { previewUrl, type ToolPreview } from './tool-preview';
+import { PresentationCard } from './PresentationCard';
 
 function ImagePreview({ preview, request }: { preview: Extract<ToolPreview, { kind: 'image' }>; request: ApiRequest }) {
   const [source, setSource] = useState(() => !preview.expiresAt || preview.expiresAt * 1000 > Date.now() ? preview.url : '');
@@ -34,6 +35,7 @@ function ImagePreview({ preview, request }: { preview: Extract<ToolPreview, { ki
 
 export function ToolResultPreview({ preview, request }: { preview: ToolPreview; request: ApiRequest }) {
   const [showAll, setShowAll] = useState(false);
+  if (preview.kind === 'presentation') return <PresentationCard presentation={preview.deck} />;
   if (preview.kind === 'image') return <ImagePreview preview={preview} request={request} />;
   if (preview.kind === 'search') {
     if (preview.message) return <p role="status">{preview.message}</p>;
