@@ -2,7 +2,7 @@ import { ToolPreferences } from '../workspace/ToolSettings';
 import { useContext, useState } from 'react';
 import { PerformanceCookieSetting } from '../PerformanceCookies';
 import {
-  deviceOptions, type DeviceSettings, unavailableReason,
+  accountDeviceOptions, type DeviceSettings, unavailableReason,
 } from '../onboarding/deviceSettings';
 
 export type DevicePanel = 'general' | 'appearance' | 'notifications' | 'browser' | 'shortcuts';
@@ -11,7 +11,7 @@ type OptionKey = keyof DeviceSettings;
 
 const groups: Record<Exclude<DevicePanel, 'browser' | 'shortcuts'>, { title: string; description: string; keys: OptionKey[] }> = {
   general: { title: 'General', description: 'Update preferences for the web app.', keys: ['autoCheckUpdates'] },
-  appearance: { title: 'Appearance', description: 'How Aetheria ai looks and moves.', keys: ['animatedIcons', 'followSystemTheme'] },
+  appearance: { title: 'Appearance', description: 'How Aetheria ai looks and moves.', keys: ['animatedIcons', 'followSystemTheme', 'presentationSystemAccent'] },
   notifications: { title: 'Notifications', description: 'Control how Aetheria ai notifies you about agent activity.', keys: ['nativeNotifications', 'runCompleteNotifications'] },
 };
 
@@ -88,7 +88,7 @@ export function DevicePanels({ section, settings, theme, onChange, onTheme }: Pr
           </label>
         )}
         {group.keys.map(key => {
-          const option = deviceOptions.find(item => item.key === key);
+          const option = accountDeviceOptions.find(item => item.key === key);
           if (!option) return null;
           const reason = unavailableReason(option);
           const notificationPermissionMissing = key === 'nativeNotifications' && permission !== 'granted';
