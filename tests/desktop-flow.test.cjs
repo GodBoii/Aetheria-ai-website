@@ -2716,15 +2716,20 @@ test('Arsenal previews exclude sensitive fields and group only matching spreadsh
             inline: { redacted: true, text_preview: 'secret' } } });
         tool('web_search', { metadata: { kind: 'web_search_tool_output', inline: { links: [] } } });
         for (const spreadsheet_id of ['a', 'a', 'b']) {
-            tool('read_range', { metadata: { kind: 'google_sheets_tool_output', spreadsheet_id, title: 'Sheet ' + spreadsheet_id } });
+            tool('read_range', { metadata: { kind: 'google_sheets_tool_output', spreadsheet_id, title: 'Sheet ' + spreadsheet_id,
+                preview_type: 'sheet_table', inline: { columns: ['Project', 'Status', 'Slides'], rows: [['Launch', 'Ready', 12]] } } });
         }
+        tool('read_file', { ok: true, path: 'notes/launch.md', hostname: 'Workspace' });
+        tool('update_sheet', { metadata: { kind: 'google_sheets_tool_output', title: 'Saved spreadsheet' } });
+        tool('run_command', { metadata: { kind: 'computer_tool_output', preview_type: 'terminal',
+            title: 'Checked files', inline: { command: 'ls notes', stdout_preview: 'launch.md' } } });
         return true;
     } });
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Review updates');
     await page.getByRole('button', { name: 'Send message' }).click();
-    await page.getByText('1 agent · 5 tools', { exact: true }).click();
+    await page.getByText('1 agent · 8 tools', { exact: true }).click();
     const panel = page.locator('.reasoning-entries');
     for (const button of await panel.locator('.t-acc-head').all()) await button.click();
     await panel.getByText('Code ••••').waitFor();
@@ -2734,6 +2739,15 @@ test('Arsenal previews exclude sensitive fields and group only matching spreadsh
     assert.doesNotMatch(await panel.textContent(), /secret|123456/);
     await panel.getByText('Spreadsheet activity · 2 results').waitFor();
     assert.equal(await panel.getByText('Sheet a', { exact: true }).count(), 2);
+    await panel.getByText('notes/launch.md').waitFor();
+    await panel.getByText('Saved spreadsheet', { exact: true }).waitFor();
+    assert.equal(await panel.getByRole('button', { name: 'Saved spreadsheet' }).count(), 0);
+    assert.equal(await panel.getByRole('cell', { name: 'Ready' }).count(), 3);
+    assert.equal(await panel.locator('pre.terminal-result').textContent(), 'ls notes\nlaunch.md');
+    await capture(page, 'arsenal-results');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await panel.locator('pre.terminal-result').scrollIntoViewIfNeeded();
+    await capture(page, 'arsenal-results-mobile');
     assert.deepEqual(errors, []);
 });
 
