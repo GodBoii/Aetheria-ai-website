@@ -3528,13 +3528,91 @@ test('the vault grid shows large images, first PDF pages and text snippets', asy
     assert.deepEqual(errors, []);
 });
 
+for (const width of [1280, 390]) {
+    test(`browser activity follows only the current run at ${width}px`, async t => {
+        let sendFrame, finish;
+        const { page, errors } = await fixture(t, { width, hasTouch: width === 390, finished: true, onChat({ body, emit, receipt }) {
+            receipt({});
+            const ids = { session_id: body.conversationId, message_id: body.id };
+            sendFrame = fields => emit('browser_screenshot', { ...ids, ...fields });
+            finish = () => width === 390
+                ? emit('run_status', { conversationId: body.conversationId, messageId: body.id, status: 'failed' })
+                : emit('response', { id: body.id, content: 'Finished browsing.', done: true });
+            emit('response', { id: body.id, content: 'Working…', streaming: true });
+            return true;
+        } });
+        await page.goto(origin);
+        await signIn(page);
+        await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor();
+        const screenshot = await page.screenshot({ type: 'jpeg' });
+        const url = 'https://preview.example.test/browser.jpg';
+        await page.route(url, route => route.fulfill({ contentType: 'image/jpeg', body: screenshot,
+            headers: { 'Access-Control-Allow-Origin': '*' } }));
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Browse websites');
+        await page.getByRole('button', { name: 'Send message', exact: true }).click();
+        await page.getByText('Working…', { exact: true }).waitFor();
+        const trigger = page.getByRole('button', { name: 'View browser activity' });
+        assert.equal(await trigger.count(), 0);
+        sendFrame({ message_id: 'other', screenshot_url: url });
+        sendFrame({ session_id: 'other', screenshot_url: url });
+        sendFrame({ screenshot_url: 'http://invalid.test' });
+        sendFrame({ screenshot_url: url });
+        await trigger.waitFor();
+        const button = await trigger.boundingBox();
+        const composer = await page.locator('.conversation-composer-slot .chat-composer').boundingBox();
+        assert.ok(button.y + button.height <= composer.y);
+        assert.equal(await page.locator('.conversation-turn img').count(), 0);
+        await trigger.click();
+        const viewer = page.getByRole('dialog', { name: 'Browser activity' });
+        await viewer.getByText('1 of 1').waitFor();
+        await page.waitForFunction(() => document.querySelector('.browser-frame img')?.naturalWidth > 0);
+        const inline = { image_base64: screenshot.toString('base64'), mime_type: 'image/jpeg' };
+        sendFrame(inline);
+        await viewer.getByText('2 of 2').waitFor();
+        await page.keyboard.press('ArrowLeft');
+        sendFrame(inline);
+        await viewer.getByText('1 of 3').waitFor();
+        await viewer.getByRole('button', { name: 'Go live' }).click();
+        await viewer.getByText('3 of 3').waitFor();
+        await capture(page, 'browser-activity-' + width);
+        await page.keyboard.press('Escape');
+        await viewer.waitFor({ state: 'detached' });
+        assert.ok(await trigger.evaluate(node => node === document.activeElement));
+        await trigger.click();
+        await viewer.getByText('3 of 3').waitFor();
+        sendFrame({ image_base64: 'AAAA' });
+        await viewer.getByText('This screenshot is unavailable.').waitFor();
+        await viewer.getByRole('button', { name: 'Previous screenshot' }).click();
+        await viewer.getByText('3 of 4').waitFor();
+        finish();
+        await trigger.waitFor({ state: 'detached' });
+        assert.equal(await viewer.count(), 0);
+        assert.deepEqual(errors, []);
+    });
+}
+
+test('browser activity is discarded when leaving a running chat', async t => {
+    const { page, errors } = await fixture(t, { finished: true, onChat({ body, emit, receipt }) {
+        receipt({});
+        emit('browser_screenshot', { session_id: body.conversationId, message_id: body.id, screenshot_url: mediaUrl });
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('Check a page');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'View browser activity' }).waitFor();
+    await page.reload();
+    await input.waitFor();
+    assert.equal(await page.locator('.browser-activity').count(), 0);
+    assert.deepEqual(errors, []);
+});
+
 test('desktop plugins, search, file drop, and streamed conversation controls', async t => {
     const report = Promise.withResolvers();
     const { page, errors, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference', reportGate: report.promise });
     await page.route('https://preview.example.test/report.md', route => route.fulfill({ contentType: 'text/plain', body: 'Downloaded report fixture.' }));
-    await page.route('https://preview.example.test/report.png', route => route.fulfill({
-        contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
-    }));
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('button', { name: 'Configure memory and plugins' }).click();
@@ -3593,7 +3671,7 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     await reasoning.locator('[data-tool-icon="wisdom"]').waitFor();
     assert.equal(await reasoning.locator('.reasoning-tool').count(), 0);
     assert.equal(await reasoning.getByText('Report checked.', { exact: true }).count(), 0);
-    await page.getByAltText('Browser preview', { exact: true }).waitFor();
+    assert.equal(await page.getByAltText('Browser preview', { exact: true }).count(), 0);
     await page.getByText('report.md', { exact: true }).waitFor();
     await page.locator('.conversation-artifact').getByRole('button', { name: 'Preview' }).click();
     await page.getByText('Downloaded report fixture.', { exact: true }).waitFor();
