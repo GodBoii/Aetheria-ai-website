@@ -2202,8 +2202,8 @@ for (const { width, status } of [{ width: 1440, status: 'running' }, { width: 39
         assert.deepEqual(await liveThoughts.allTextContents(), reasoningText);
         assert.equal(await liveThoughts.first().evaluate(node => getComputedStyle(node).whiteSpace), 'pre-wrap');
         const timeline = await live.locator('.reasoning-entries > *').allTextContents();
-        assert.equal(timeline.length, 3);
-        assert.match(timeline[1], /Used tool: inspect report/);
+        assert.equal(timeline.length, 2);
+        assert.doesNotMatch(timeline.join(''), /inspect report/i);
         assert.equal(calls.filter(call => call.type === 'run-result').length, status === 'running' ? 1 : 0);
 
         const send = async message => {
@@ -2317,18 +2317,16 @@ test('saved chats show selected tool previews and can continue from the reply pi
         const entries = await journal.locator('.reasoning-entries > *').allTextContents();
         assert.equal(entries.length, 3);
         assert.match(entries[0], /Deep reasoning.*Checking saved posts\./);
-        assert.match(entries[1], /Used tool: web search.*completed/i);
+        assert.match(entries[1], /Searched the web/);
         assert.match(entries[2], /Deep reasoning.*Reviewing search results\./);
         await journal.locator('[data-tool-icon="search"]').waitFor();
-        await journal.getByText('web search', { exact: true }).click();
-        const preview = journal.getByRole('region', { name: 'web search preview' });
+        await journal.getByText('Searched the web', { exact: true }).click();
+        const preview = journal.getByRole('region', { name: 'Searched the web preview' });
         await preview.getByRole('link', { name: 'https://example.test/posts' }).waitFor();
         assert.equal(await preview.getByRole('link').count(), 1);
         await disclosures.nth(1).locator(':scope > summary').click();
         await disclosures.nth(1).getByText('Reading the older profile.').waitFor();
-        assert.equal(await disclosures.nth(1).getByText('inspect profile', { exact: true }).count(), 1);
-        const wisdom = disclosures.nth(1).locator('[data-tool-icon="wisdom"]');
-        assert.match(await wisdom.evaluate(node => getComputedStyle(node).maskImage), /url\(/);
+        assert.equal(await disclosures.nth(1).getByText('inspect profile', { exact: true }).count(), 0);
         assert.equal(await disclosures.nth(1).locator('.reasoning-tool').count(), 0);
         assert.equal(await disclosures.nth(1).getByText('Profile checked.', { exact: true }).count(), 0);
     }
@@ -2588,6 +2586,125 @@ test('Coder merges cloud deltas without overwriting an open editor', async t => 
     assert.deepEqual(errors, []);
 });
 
+test('Arsenal groups parallel worker results in live chat and saved history', async t => {
+    const sent = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, onChat: packet => {
+        packet.receipt({});
+        sent.resolve(packet);
+        return true;
+    } });
+    const events = [];
+    const step = (worker_run_id, type, fields = {}) => events.push({
+        channel: 'agent_step', type, worker_run_id, worker_role: worker_run_id === 'a' ? 'Research' : 'Presentation',
+        agent_name: 'Agent', sequence: events.length, invocation_id: fields.tool_call_id, ...fields,
+    });
+    step('a', 'worker_start');
+    step('b', 'worker_start');
+    step('a', 'tool_end', { name: 'web_search', tool_call_id: '1', tool: { result: [{ url: 'https://example.test/a' }] } });
+    step('b', 'tool_end', { name: 'list_repositories', tool_call_id: '1', tool: { result: 'example/slides' } });
+    step('a', 'tool_end', { name: 'arsenal_browse', tool: { result: 'private text' } });
+    step('a', 'tool_end', { name: 'web_search', tool_call_id: '2', tool: { result: [
+        { url: 'https://example.test/a' }, { url: 'https://example.test/b' }, { url: 'https://user:pass@example.test/' },
+    ] } });
+    step('b', 'worker_end', { worker_status: 'failed' });
+    step('a', 'worker_end', { worker_status: 'completed', worker_result: 'Research complete.' });
+    async function checkWorkers() {
+        await page.getByText('2 agents · 2 tools', { exact: true }).waitFor();
+        await page.locator('.reasoning-summary').press('Enter');
+        const workers = page.locator('.activity-worker');
+        await workers.first().locator(':scope > summary').press('Enter');
+        await workers.last().locator(':scope > summary').click();
+        await workers.first().getByText('Searched the web').click();
+        await workers.last().getByText('Reviewed repositories').click();
+        await workers.last().getByRole('link', { name: 'example/slides' }).waitFor();
+        assert.deepEqual(await workers.first().getByRole('link').allTextContents(), ['https://example.test/a', 'https://example.test/b']);
+        assert.equal(await workers.last().getByRole('link').count(), 1);
+        assert.doesNotMatch(await page.locator('.reasoning-disclosure').textContent(), /private text|arsenal|user:pass/i);
+        assert.match(await workers.last().textContent(), /Failed/);
+        await workers.first().getByText('Research complete.').waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Review slides');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    const { body, emit } = await sent.promise;
+    for (const event of events) emit(event.channel, { id: body.id, ...event });
+    await checkWorkers();
+    await capture(page, 'arsenal-live');
+    await page.route(backendOrigin + '/api/sessions/saved-chat/history*', route => route.fulfill({ json: { runs: [
+        { run_id: 'workers', user_message: 'Review slides', content: 'Reviewed.', metadata: { activity_events: events.reverse() } },
+    ] } }));
+    await page.reload();
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await checkWorkers();
+    await capture(page, 'arsenal-history');
+    assert.deepEqual(errors, []);
+});
+
+test('Arsenal previews exclude sensitive fields and group only matching spreadsheets', async t => {
+    const { page, errors } = await fixture(t, { finished: true, onChat: ({ body, emit, receipt }) => {
+        receipt({});
+        const tool = (name, result) => emit('agent_step', { id: body.id, type: 'tool_end', name, tool: { result } });
+        tool('read_latest_emails', 'From: Example\nSubject: Code 123456\nSnippet: secret');
+        tool('navigate', { url: 'https://example.test/page?token=secret#secret' });
+        tool('search_images', { ok: true, results: [
+            { title: '<svg onload=alert(1)>', source_page: 'https://images.test/', thumbnail_url: 'javascript:bad' },
+        ] });
+        tool('computer', { metadata: { kind: 'computer_tool_output', preview_type: 'text',
+            inline: { redacted: true, text_preview: 'secret' } } });
+        tool('web_search', { metadata: { kind: 'web_search_tool_output', inline: { links: [] } } });
+        for (const spreadsheet_id of ['a', 'a', 'b']) {
+            tool('read_range', { metadata: { kind: 'google_sheets_tool_output', spreadsheet_id, title: 'Sheet ' + spreadsheet_id } });
+        }
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Review updates');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await page.getByText('1 agent · 5 tools', { exact: true }).click();
+    const panel = page.locator('.reasoning-entries');
+    for (const summary of await panel.locator('summary').all()) await summary.click();
+    await panel.getByText('Code ••••').waitFor();
+    await panel.getByText('<svg onload=alert(1)>').waitFor();
+    assert.equal(await panel.locator('img, svg[onload]').count(), 0);
+    assert.equal(await panel.getByRole('link', { name: 'example.test' }).getAttribute('href'), 'https://example.test/page');
+    assert.doesNotMatch(await panel.textContent(), /secret|123456/);
+    await panel.getByText('Spreadsheet activity · 2 results').waitFor();
+    assert.equal(await panel.getByText('Sheet a', { exact: true }).count(), 2);
+    assert.deepEqual(errors, []);
+});
+
+test('Delegation approval keeps full instructions as text and computer access on desktop', async t => {
+    const sent = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, width: 390, onChat: packet => {
+        packet.receipt({});
+        sent.resolve(packet);
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Verify approval');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    const { body, emit } = await sent.promise;
+    const taskDetails = '<b>Review</b>\n' + 'Long instruction '.repeat(120);
+    emit('user_question', { id: body.id, conversationId: body.conversationId, requestId: randomUUID(),
+        questions: ['coder', 'computer'].map(id => ({ id, approval: 'aetheria-' + id, question: 'Allow ' + id + '?',
+            taskDetails, options: [{ label: 'Allow once' }, { label: 'Deny' }] })) });
+    const details = page.getByText('View full task');
+    await details.first().press('Enter');
+    const task = page.getByRole('region', { name: 'Full task' });
+    assert.equal(await task.textContent(), taskDetails);
+    assert.ok(await task.evaluate(node => node.scrollHeight > node.clientHeight && !node.children.length));
+    await page.getByRole('group', { name: 'Allow coder?' }).getByLabel('Allow once').check();
+    assert.equal(await page.getByLabel('Allow once').count(), 1);
+    await page.getByRole('group', { name: 'Allow computer?' }).getByLabel('Deny').check();
+    assert.deepEqual(errors, []);
+});
+
 test('Coder streams bounded terminal text for the active command only', async t => {
     const sent = Promise.withResolvers();
     const { page, errors } = await fixture(t, { width: 390, finished: true, onChat: packet => {
@@ -2604,6 +2721,7 @@ test('Coder streams bounded terminal text for the active command only', async t 
     emit('sandbox-command-started', command);
     emit('sandbox-command-update', { ...command, tail: 'x'.repeat(10000) + '<b>progress</b>' });
     await page.locator('.reasoning-summary').click();
+    await page.getByText('Terminal · 1 command', { exact: true }).click();
     const output = page.getByRole('region', { name: 'Terminal output' });
     await output.filter({ hasText: '<b>progress</b>' }).waitFor();
     assert.ok((await output.textContent()).length < 8300);
@@ -3776,13 +3894,12 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     const orb = await reasoning.locator('canvas').elementHandle();
     report.resolve();
     const summary = reasoning.locator(':scope > summary');
-    await summary.getByText('1 thought · 1 agent · 1 tool', { exact: true }).waitFor();
+    await summary.getByText('1 thought · 1 agent', { exact: true }).waitFor();
     assert.equal(await reasoning.locator('canvas').evaluate((node, initial) => node === initial, orb), true);
     await summary.click();
     await page.getByText('Checking the report.').waitFor();
     await reasoning.getByText('Deep reasoning', { exact: true }).waitFor();
-    await reasoning.getByText('inspect report', { exact: true }).waitFor();
-    await reasoning.locator('[data-tool-icon="wisdom"]').waitFor();
+    assert.equal(await reasoning.getByText('inspect report', { exact: true }).count(), 0);
     assert.equal(await reasoning.locator('.reasoning-tool').count(), 0);
     assert.equal(await reasoning.getByText('Report checked.', { exact: true }).count(), 0);
     assert.equal(await page.getByAltText('Browser preview', { exact: true }).count(), 0);
