@@ -17,7 +17,7 @@ import type { DeploymentProject } from '../account/services/AccountServices';
 import { ArtifactCard } from './ArtifactCard';
 import { ReasoningDisclosure } from './ReasoningDisclosure';
 import { QuestionForm } from './QuestionForm';
-import { ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
+import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
 import type { RunningChat } from './running-chat-data';
 import { useSurfaceWave, waveOrigin, type WaveOrigin } from './useSurfaceWave';
 import { CreationPreview } from '../creation/CreationPreview';
@@ -371,6 +371,7 @@ export function ConversationWindow({
                 {turn.prompt && <p>{turn.prompt}</p>}
                 <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
+              <PromptActions prompt={turn.prompt} actions={replyActions} />
               <div className="conversation-response">
                 <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === activeTurnId}
                   status={turn.id !== activeTurnId ? undefined : run.state === 'stopping' ? 'Stopping response…'
