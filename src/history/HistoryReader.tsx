@@ -298,7 +298,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         {!run.notice && run.connection !== 'connected' && <p className="history-reply-status" role="status">
           {run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}
         </p>}
-        <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state}
+        <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state} browserFrames={run.browserFrames}
           onStop={() => void run.stop()} onSend={input => {
             followLatest();
             return run.send(input);
