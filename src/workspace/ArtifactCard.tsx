@@ -4,6 +4,37 @@ import { isRecord } from '../onboarding/model';
 import { HomeIcon } from '../home/HomeIcon';
 
 import { AttachmentPreview } from './ComposerAttachments';
+import { PresentationCard } from './PresentationCard';
+import type { Turn } from './useConversation';
+import type { HistoryFile } from '../history/history-data';
+import { uploadedPresentation } from './presentation';
+
+export function ContentFile({ file, request, theme }: { file: HistoryFile; request: ApiRequest; theme: 'dark' | 'light' }) {
+  if (file.artifactId) return <ArtifactCard file={{ id: file.artifactId, name: file.name }} request={request} theme={theme} />;
+  const url = uploadedPresentation(file);
+  if (url) return <PresentationCard presentation={{ filename: file.name, url }} />;
+  return <>
+    <strong>{file.name}</strong>
+    {file.links.length ? file.links.map(link =>
+      <a key={link.label} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>
+    ) : <small>No preview available</small>}
+  </>;
+}
+
+export function TurnFiles({ turn, request, theme }: {
+  turn: Pick<Turn, 'artifacts' | 'answer' | 'presentations'>;
+  request: ApiRequest;
+  theme: 'light' | 'dark';
+}) {
+  const linked = new Set(Array.from(turn.answer.matchAll(/#(?:deck|file)=([\da-f-]{36})/gi), match => match[1]));
+  const decks = turn.presentations.filter(deck => deck.id !== undefined ? !linked.has(deck.id) : !turn.answer.includes(deck.url));
+  const files = turn.artifacts.filter(file => !/\.pptx$/i.test(file.name)
+    || (!linked.has(file.id) && !decks.some(deck => deck.id === file.id)));
+  return <>
+    {files.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
+    {decks.map(deck => <PresentationCard key={deck.id ?? deck.url} presentation={deck} />)}
+  </>;
+}
 
 export function ArtifactCard({ file, request, theme }: { file: { id: string; name: string }; request: ApiRequest; theme: 'dark' | 'light' }) {
   const [loading, setLoading] = useState(false);
@@ -52,6 +83,7 @@ export function ArtifactCard({ file, request, theme }: { file: { id: string; nam
     } catch { if (!pending.signal.aborted) setError('Could not open this artifact. Try again.'); }
     finally { controller.current = null; if (!pending.signal.aborted) setLoading(false); }
   }
+  if (/\.pptx$/i.test(file.name)) return <PresentationCard presentation={{ id: file.id, filename: file.name }} />;
   return <div className="conversation-artifact"><HomeIcon name="archive" /><strong>{file.name}</strong>
     <button type="button" disabled={loading} onClick={() => void open('preview')}>Preview</button>
     <button type="button" disabled={loading} onClick={() => void open('download')}>{loading ? 'Opening…' : 'Download'}</button>
