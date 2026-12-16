@@ -4,6 +4,7 @@ export const deviceDefaults = {
   nativeNotifications: true,
   autoCheckUpdates: true,
   followSystemTheme: false,
+  presentationSystemAccent: false,
   animatedIcons: true,
   runCompleteNotifications: true,
 }
@@ -20,10 +21,15 @@ export const deviceOptions: DeviceOption[] = [
   { key: 'animatedIcons', label: 'Animated icons', hint: 'Add motion to supported icons.' },
 ]
 
+export const accountDeviceOptions: DeviceOption[] = [
+  ...deviceOptions,
+  { key: 'presentationSystemAccent', label: 'System accent for PowerPoint', hint: 'Use the accent color available in your browser for presentation controls.' },
+]
+
 export function getBrowserDeviceSettings(): DeviceSettings {
   const settings = { ...deviceDefaults }
   const stored = readBrowserDevicePreferences()
-  for (const { key } of deviceOptions) {
+  for (const { key } of accountDeviceOptions) {
     const value = stored[key]
     if (typeof value === 'boolean') settings[key] = value
   }
