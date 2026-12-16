@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { isRecord } from '../onboarding/model';
 import { previewUrl, type ToolPreview } from './tool-preview';
+import { SourceLink } from './SourceLink';
 import { PresentationCard } from './PresentationCard';
 
 function ImagePreview({ preview, request }: { preview: Extract<ToolPreview, { kind: 'image' }>; request: ApiRequest }) {
@@ -39,9 +40,8 @@ export function ToolResultPreview({ preview, request }: { preview: ToolPreview; 
     <div key={index}><ToolResultPreview preview={item} request={request} /></div>)}</>;
   if (preview.kind === 'results') return <ul className="activity-results">
     {preview.rows.map((row, index) => <li key={index}>
-      {row.thumbnail && <img src={row.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-      <span>{row.href ? <a href={row.href} target="_blank" rel="noopener noreferrer">{row.title}</a> : row.title}
-        {row.detail && <small>{row.detail}</small>}</span>
+      {row.href ? <SourceLink url={row.href} title={row.title} detail={row.detail} thumbnail={row.thumbnail} />
+        : <div className="source-copy">{row.title}{row.detail && <small>{row.detail}</small>}</div>}
     </li>)}
   </ul>;
   if (preview.kind === 'presentation') return <PresentationCard presentation={preview.deck} />;
@@ -50,9 +50,9 @@ export function ToolResultPreview({ preview, request }: { preview: ToolPreview; 
     return <>
       <ul className="reasoning-preview-links">
         {(showAll ? preview.links : preview.links.slice(0, 5)).map(url =>
-          <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></li>)}
+          <li key={url}><SourceLink url={url} /></li>)}
       </ul>
-      {preview.links.length > 5 && <button type="button" aria-expanded={showAll} onClick={() => setShowAll(value => !value)}>
+      {preview.links.length > 5 && <button className="source-more" type="button" aria-expanded={showAll} onClick={() => setShowAll(value => !value)}>
         {showAll ? 'Show fewer links' : `Show all ${preview.links.length} links`}
       </button>}
     </>;
@@ -67,6 +67,6 @@ export function ToolResultPreview({ preview, request }: { preview: ToolPreview; 
       <tbody>{preview.table.rows.map((row, index) => <tr key={index}>{row.map((cell, position) =>
         <td key={position}>{cell}</td>)}</tr>)}</tbody>
     </table></div>}
-    {preview.link && <a href={preview.link.url} target="_blank" rel="noopener noreferrer">{preview.link.label}</a>}
+    {preview.link && <SourceLink url={preview.link.url} title={preview.link.label} />}
   </>;
 }
