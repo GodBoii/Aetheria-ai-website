@@ -78,12 +78,6 @@
 .conversation-media { display: grid; max-width: min(100%, 450px); gap: 6px; margin-top: 8px; }
 .conversation-media img, .conversation-image-full { width: 100%; display: block; object-fit: contain; }
 .conversation-image-full { margin-block: 12px; max-height: 60dvh; }
-.conversation-presentation { margin-block: 12px; padding: 14px; border: 1px solid var(--home-line); border-radius: 12px; background: var(--home-card); }
-.conversation-presentation header { display: flex; justify-content: space-between; align-items: start; gap: 10px; }
-.conversation-presentation header p { color: var(--home-muted); margin: 3px 0; }
-.conversation-presentation ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; padding: 0; list-style: none; }
-.conversation-presentation ol > li { background: var(--home-secondary); border-radius: 8px; padding: 8px; font-size: 12px; }
-.conversation-presentation ul { padding-inline-start: 14px; color: var(--home-muted); }
 .conversation-markdown a, .conversation-dialog a { color: var(--home-text); text-decoration: underline; }
 .conversation-composer-slot { padding: 0 14px 12px; display: grid; justify-items: center; }
 .conversation-composer-slot > p { margin: 0 0 4px; color: var(--home-muted); }
