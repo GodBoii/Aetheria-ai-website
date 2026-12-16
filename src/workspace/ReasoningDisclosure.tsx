@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { useMotionPaused } from '../useMotionPaused';
 import type { ApiRequest } from '../account-api';
@@ -22,25 +22,40 @@ function countLabel(count: number, noun: string) {
 }
 
 function Chevron() {
-  return <span className="reasoning-chevron" aria-hidden="true" />;
+  return <span className="t-acc-chevron" aria-hidden="true">
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5"
+      strokeLinecap="round" strokeLinejoin="round"><path d="M4 6L8 10L12 6" /></svg>
+  </span>;
 }
 
-function ToolIcon({ search }: { search: boolean }) {
-  if (!search) return <span className="reasoning-tool-icon" data-tool-icon="wisdom" aria-hidden="true" />;
-  return <svg className="reasoning-tool-icon" data-tool-icon="search" aria-hidden="true" width="16" height="16"
-    viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />
-  </svg>;
+function ToolIcon({ preview }: { preview: ToolPreview }) {
+  const group = preview.kind === 'results' ? preview.group : preview.kind;
+  const icon = group === 'search' ? 'search' : group === 'presentation' ? 'presentation'
+    : group === 'repos' || group === 'pulls' ? 'code' : group === 'websites' ? 'browser'
+    : group === 'sheets' ? 'chart' : group === 'image' || group === 'images' ? 'design'
+    : group.startsWith('mail') ? 'send' : 'list';
+  return <span className="reasoning-tool-icon" data-tool-icon={icon} aria-hidden="true"><HomeIcon name={icon} /></span>;
 }
 
-function ToolDetails({ label, name, preview, request }: { label: ReactNode; name: string; preview: ToolPreview; request: ApiRequest }) {
-  const [open, setOpen] = useState(false);
-  return <details className="reasoning-tool" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="reasoning-tool-row">{label}<Chevron /></summary>
-    {open && <div className="reasoning-text reasoning-preview" tabIndex={0} role="region" aria-label={`${name} preview`}>
-      <ToolResultPreview preview={preview} request={request} />
-    </div>}
-  </details>;
+function ToolDetails({ name, preview, request }: { name: string; preview: ToolPreview; request: ApiRequest }) {
+  const id = useId();
+  const [state, setState] = useState<'initial' | 'open' | 'closed'>('initial');
+  const open = state === 'open';
+  return <div className="reasoning-tool t-acc" data-open={open}>
+    <button type="button" className="reasoning-tool-row t-acc-head" aria-expanded={open} aria-controls={id}
+      onClick={() => setState(open ? 'closed' : 'open')}>
+      <ToolIcon preview={preview} /><strong>{name}</strong>
+      {preview.kind === 'search' && <small>{countLabel(preview.links.length, 'source')}</small>}
+      <Chevron />
+    </button>
+    <div className="t-acc-panel" id={id} inert={!open} aria-hidden={!open}>
+      <div className="t-acc-panel-inner">
+        {state !== 'initial' && <div className="reasoning-text reasoning-preview" tabIndex={0} role="region" aria-label={`${name} preview`}>
+          <ToolResultPreview preview={preview} request={request} />
+        </div>}
+      </div>
+    </div>
+  </div>;
 }
 
 function Terminal({ entry, active }: { entry: Extract<ActivityEntry, { kind: 'terminal' }>; active: boolean }) {
@@ -65,21 +80,20 @@ function ActivityList({ rows, active, request }: { rows: ActivityRow[]; active: 
       if (entry.kind === 'worker') {
         const state = entry.status === 'Working' && !active ? 'Interrupted' : entry.status;
         return <details className="reasoning-tool activity-worker" key={entry.scope}>
-          <summary className="reasoning-tool-row"><strong>{entry.owner.replaceAll('_', ' ')}</strong>
-            <small className="reasoning-tool-status">{state}</small><Chevron /></summary>
+          <summary className="reasoning-tool-row"><HomeIcon name="chip" /><strong>{entry.owner.replaceAll('_', ' ')}</strong>
+            <small className="reasoning-tool-status" data-state={state}>{state}</small><Chevron /></summary>
           <ActivityList rows={entry.children} active={active} request={request} />
           {entry.report ? <div className="reasoning-text">{entry.report}</div>
             : !entry.children.length && <div className="reasoning-text">{state === 'Completed' ? 'Task completed.' : state}</div>}
         </details>;
       }
       if (entry.kind === 'commands') return <details className="reasoning-tool" key={entry.key}>
-        <summary className="reasoning-tool-row"><strong>Terminal · {countLabel(entry.commands.length, 'command')}</strong><Chevron /></summary>
+        <summary className="reasoning-tool-row"><HomeIcon name="code" /><strong>Terminal · {countLabel(entry.commands.length, 'command')}</strong><Chevron /></summary>
         {entry.commands.map(command => <Terminal key={command.execution} entry={command} active={active} />)}
       </details>;
       if (entry.kind === 'tool') {
         const name = resultLabel(entry.name, entry.preview);
-        const label = <><ToolIcon search={entry.preview.kind === 'search'} /><strong>{name}</strong></>;
-        return <ToolDetails key={entry.key} label={label} name={name} preview={entry.preview} request={request} />;
+        return <ToolDetails key={entry.key} name={name} preview={entry.preview} request={request} />;
       }
       return <div className="reasoning-thought" key={entry.key}>
         <div className="reasoning-thought-header">
