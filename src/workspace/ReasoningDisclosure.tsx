@@ -29,11 +29,12 @@ function Chevron() {
 }
 
 function ToolIcon({ preview }: { preview: ToolPreview }) {
-  const group = preview.kind === 'results' ? preview.group : preview.kind;
-  const icon = group === 'search' ? 'search' : group === 'presentation' ? 'presentation'
-    : group === 'repos' || group === 'pulls' ? 'code' : group === 'websites' ? 'browser'
-    : group === 'sheets' ? 'chart' : group === 'image' || group === 'images' ? 'design'
-    : group.startsWith('mail') ? 'send' : 'list';
+  const group = preview.kind === 'results' ? preview.group : preview.kind === 'summary' ? preview.format || 'list' : preview.kind;
+  const icon = group === 'search' ? 'search' : group === 'presentation' || group === 'slides' ? 'presentation'
+    : group === 'terminal' || group === 'repos' || group === 'pulls' ? 'code' : group === 'websites' ? 'browser'
+    : group === 'sheet' || group === 'sheets' ? 'chart' : group === 'image' || group === 'images' ? 'design'
+    : group.startsWith('mail') ? 'send' : group === 'deployments' ? 'rocket'
+    : group === 'written-files' ? 'pencil' : group === 'read-files' || group === 'vault' ? 'book' : 'list';
   return <span className="reasoning-tool-icon" data-tool-icon={icon} aria-hidden="true"><HomeIcon name={icon} /></span>;
 }
 
@@ -41,6 +42,12 @@ function ToolDetails({ name, preview, request }: { name: string; preview: ToolPr
   const id = useId();
   const [state, setState] = useState<'initial' | 'open' | 'closed'>('initial');
   const open = state === 'open';
+  if (preview.kind === 'summary' && !preview.summary && !preview.lines.length && !preview.link
+    && !preview.table?.columns.length && !preview.table?.rows.length) {
+    return <div className="reasoning-tool">
+      <div className="reasoning-tool-row"><ToolIcon preview={preview} /><strong>{name}</strong></div>
+    </div>;
+  }
   return <div className="reasoning-tool t-acc" data-open={open}>
     <button type="button" className="reasoning-tool-row t-acc-head" aria-expanded={open} aria-controls={id}
       onClick={() => setState(open ? 'closed' : 'open')}>
@@ -65,8 +72,8 @@ function Terminal({ entry, active }: { entry: Extract<ActivityEntry, { kind: 'te
     const element = output.current;
     if (element && follow.current) element.scrollTop = element.scrollHeight;
   }, [entry.text]);
-  return <div className="reasoning-thought">
-    <div className="reasoning-thought-header">Terminal · {entry.exit === undefined ? (active ? 'Running' : 'Started') : `Exit ${entry.exit}`}</div>
+  return <div className="terminal-result">
+    <div className="reasoning-tool-status" data-state={entry.exit === undefined ? 'Working' : entry.exit === 0 ? 'Completed' : 'Failed'}>Terminal · {entry.exit === undefined ? (active ? 'Running' : 'Started') : `Exit ${entry.exit}`}</div>
     <pre className="reasoning-text" ref={output} tabIndex={0} role="region" aria-label="Terminal output"
       onScroll={({ currentTarget: node }) => { follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 8; }}>
       {`$ ${entry.command}\n${entry.text}`}
