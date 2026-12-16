@@ -6,6 +6,7 @@ import { parseHistoryFiles, type HistoryFile } from '../history/history-data';
 import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
+import { BrowserActivity } from './BrowserActivity';
 import { ComposerAttachments } from './ComposerAttachments';
 import { blankTurn, useConversation, type SelectedChat, type TurnRequest } from './useConversation';
 import { MessageMarkdown } from './MessageMarkdown';
@@ -441,6 +442,7 @@ export function ConversationWindow({
         {mobileCreation && <CreationWorkMenu hasVideo={mobileVideos.size > 0} onSelect={view => {
           setMobileView(view);
         }} onOpen={() => { if (savedVideos.unavailable) savedVideos.retry(); }} />}
+        {visible && run.browserFrames.length > 0 && <BrowserActivity frames={run.browserFrames} />}
         <ChatComposer request={request} active={composerActive && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
           allowPlan={!creation || desktop} creationDesktop={desktopViewer}
           onFilesChange={mobileCreation ? setDraftFiles : undefined}
@@ -486,7 +488,7 @@ export function ConversationWindow({
         <PreviewViewer title={`${selectedImage.title} preview`} panByDefault>
           <OutputImage className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
         </PreviewViewer>
-        <a href={selectedImage.src} download={selectedImage.title === 'Browser preview' ? 'browser-preview' : 'generated-image'}>Download image</a>
+        <a href={selectedImage.src} download="generated-image">Download image</a>
       </SecondaryDialog>}
     </main>
   );
