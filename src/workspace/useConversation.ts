@@ -118,6 +118,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const [activeTurnId, setActiveTurnId] = useState<string>();
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'offline'>('connecting');
   const [turns, setTurns] = useState<Turn[]>([]);
+  // Browser frames belong only to the visible run, never to transcript media.
+  const [browserFrames, setBrowserFrames] = useState<string[]>([]);
   const [plan, setPlan] = useState<PlanReview | null>(null);
   const [questions, setQuestions] = useState<AgentQuestions | null>(null);
   const [notice, setNotice] = useState('');
@@ -179,6 +181,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
 
   useEffect(() => {
     visibleRef.current = visible;
+    if (!visible) setBrowserFrames([]);
     if (visible) flushStream();
     if (visible) refreshRemote.current?.();
     if (visible) reconcile.current?.();
@@ -204,6 +207,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
     flushStream();
     if (active.current?.id !== id) return;
     active.current = null;
+    setBrowserFrames([]);
     setConfirmingId(undefined);
     setNotice('');
     window.clearTimeout(stopTimer.current);
@@ -272,6 +276,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
     function finish() {
       if (remote.current !== selection) return;
       remote.current = null;
+      setBrowserFrames([]);
       setActiveTurnId(undefined);
       setState('ready');
       setQuestions(null);
@@ -403,6 +408,11 @@ export function useConversation({ request, conversationId, restore, resume, cont
     }
     function status(value: unknown) {
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
+      // A final status may arrive before the transcript can be reconciled.
+      if (value.messageId === (active.current?.id ?? remote.current?.id)
+        && (value.status === 'completed' || value.status === 'cancelled' || value.status === 'failed' || value.status === 'expired')) {
+        setBrowserFrames([]);
+      }
       if (value.status === 'completed' || value.status === 'cancelled') fetchReplay(value);
       if (value.status === 'cancelled' || value.status === 'failed' || value.status === 'expired') {
         if (active.current?.id === value.messageId) {
@@ -564,16 +574,13 @@ export function useConversation({ request, conversationId, restore, resume, cont
       }));
     });
     socket.on('browser_screenshot', (value: unknown) => {
-      if (!isRecord(value) || !active.current || (value.conversationId && value.conversationId !== conversationId)
-        || (value.messageId && value.messageId !== active.current.id)) return;
-      const id = active.current.id;
-      if ((value.session_id && value.session_id !== conversationId) || (value.message_id && value.message_id !== id)) return;
+      const id = active.current?.id ?? remote.current?.id;
+      if (!visibleRef.current || !id || !isRecord(value)) return;
+      if ((value.conversationId && value.conversationId !== conversationId) || (value.session_id && value.session_id !== conversationId)
+        || (value.messageId && value.messageId !== id) || (value.message_id && value.message_id !== id)) return;
+      if (!value.messageId && !value.message_id && !value.conversationId && !value.session_id) return;
       const src = secureUrl(value.screenshot_url) ?? inlineImage(value.screenshot ?? value.image_base64 ?? value.imageData, value.mime_type);
-      if (!src) return;
-      updateTurn(id, turn => ({
-        ...turn,
-        media: [...turn.media.filter(item => item.title !== 'Browser preview'), { src, title: 'Browser preview' }],
-      }));
+      if (src) setBrowserFrames(frames => [...frames, src]);
     });
     socket.on('error', (value: unknown) => {
       const run = active.current;
@@ -605,6 +612,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (wire.current === transport) wire.current = null;
       active.current?.controller.abort();
       active.current = null;
+      setBrowserFrames([]);
       pendingAnswers.current?.dispose(new Error('The conversation closed.'));
       window.clearTimeout(stopTimer.current);
       transport.dispose();
@@ -783,7 +791,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const latest = turns.at(-1);
   const previous = lastRun.current?.id === latest?.id ? lastRun.current : null;
   return {
-    conversationId, state, activeTurnId, connection, turns, plan, questions, notice, title, readStatus, send, stop, submitAnswers, truncated, savedCreation,
+    conversationId, state, activeTurnId, connection, turns, browserFrames, plan, questions, notice, title, readStatus, send, stop, submitAnswers, truncated, savedCreation,
     contentRevision, confirming: Boolean(confirmingId && confirmingId === activeTurnId),
     canRetry: Boolean(latest?.error && latest.retryable !== false && (previous || latest.retryId)),
     dismissPlan() { setPlan(null); },
