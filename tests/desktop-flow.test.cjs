@@ -3123,6 +3123,120 @@ test('Office attachments preview text and cell values with a download fallback',
     assert.deepEqual(errors, []);
 });
 
+test('PowerPoint live events share one pill, retry failed previews and follow device appearance', async t => {
+    const id = randomUUID();
+    const file = 'https://preview.example.test/Live.pptx';
+    const { page, errors } = await fixture(t, { finished: true, onChat({ body, receipt, emit }) {
+        receipt({});
+        const identity = { id: body.id, conversationId: body.conversationId };
+        emit('presentation_generated', { ...identity, metadata: { artifact_id: id, filename: 'Live.pptx' } });
+        emit('sandbox-artifacts-created', { ...identity, artifacts: [{ artifact_id: id, file_path: '/output/Live.pptx' }] });
+        emit('response', { ...identity, content: 'Your slides are ready.', streaming: true });
+        emit('response', { ...identity, done: true });
+        return true;
+    } });
+    await page.addInitScript(() => localStorage.setItem('aetheria-web-device-settings',
+        JSON.stringify({ followSystemTheme: true, presentationSystemAccent: true })));
+    await page.emulateMedia({ colorScheme: 'light' });
+    const kit = await import('@office-kit/pptx');
+    const deck = kit.createPresentation();
+    kit.addTitleSlide(deck, 'Live presentation');
+    const body = Buffer.from(await kit.savePresentation(deck));
+    let broken = true;
+    await page.route(backendOrigin + '/api/sandbox/artifacts/' + id, route => route.fulfill({ json: { artifact: { download_url: file } } }));
+    await page.route(file, route => route.fulfill({ body: broken ? 'invalid' : body }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Make a presentation');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByText('Your slides are ready.').waitFor();
+    await page.getByRole('button', { name: 'Live.pptx' }).click();
+    const panel = page.getByRole('dialog', { name: 'Live.pptx' });
+    await panel.getByRole('alert').waitFor();
+    broken = false;
+    await panel.getByText('Try again').click();
+    await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = panel.locator('.ok-editor');
+    await panel.locator('.deck-edit', { hasText: 'Preview' }).waitFor();
+    assert.equal(await editor.evaluate(el => getComputedStyle(el).colorScheme), 'light');
+    if (await page.evaluate(() => CSS.supports('color', 'AccentColor'))) {
+        assert.equal(await editor.evaluate(el => getComputedStyle(el).getPropertyValue('--ok-accent').trim()), 'AccentColor');
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.locator('.deck-panel[data-theme=dark]').waitFor();
+    assert.equal(await editor.evaluate(el => getComputedStyle(el).colorScheme), 'dark');
+    await panel.getByRole('button', { name: 'Close presentation' }).click();
+    assert.deepEqual(errors, []);
+});
+
+test('PowerPoint opens from saved replies and Content, edits and exports a copy', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    const kit = await import('@office-kit/pptx');
+    const deck = kit.createPresentation();
+    kit.addTitleSlide(deck, 'Field report');
+    for (let index = 2; index <= 6; index++) kit.addTitleSlide(deck, 'Observation ' + index);
+    const body = Buffer.from(await kit.savePresentation(deck));
+    const id = randomUUID();
+    const file = 'https://preview.example.test/Report.pptx';
+    await page.route(backendOrigin + '/api/sessions/saved-chat/history*', route => route.fulfill({ json: { runs: [
+        { run_id: 'deck', content: '[PowerPoint](<' + file + '?expired#deck=' + id + '>)' },
+    ] } }));
+    await page.route(backendOrigin + '/api/sessions/saved-chat/content', route => route.fulfill({ json: { content: [
+        { content_type: 'artifact', reference_id: id, metadata: { filename: 'Report.pptx' } },
+    ] } }));
+    await page.route(backendOrigin + '/api/sandbox/artifacts/' + id, route => route.fulfill({ json: { artifact: { download_url: file } } }));
+    await page.route(file + '*', route => route.request().url().includes('expired')
+        ? route.fulfill({ status: 403 }) : route.fulfill({ body, contentType: 'application/octet-stream' }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    await page.getByRole('button', { name: 'Report.pptx' }).click();
+    const panel = page.getByRole('dialog', { name: 'Report.pptx' });
+    const action = name => panel.getByRole('button', { name, exact: true }).first().click();
+    await panel.getByText('Slide 6 of 6').waitFor();
+    await page.waitForFunction(() => document.querySelector('.deck-slides img')?.naturalWidth > 0);
+    assert.ok(Math.abs((await panel.boundingBox()).width - 1440 * 0.47) < 1);
+    await capture(page, 'deck-panel');
+    await action('Edit');
+    await panel.locator('.deck-edit', { hasText: 'Preview' }).waitFor();
+    await capture(page, 'deck-editor');
+    await action('Notes');
+    await panel.locator('.notes-pane [role=textbox]').pressSequentially('Field credits');
+    assert.match(await panel.locator('.notes-pane [role=textbox]').innerText(), /Field credits/);
+    await page.keyboard.press('Escape');
+    await action('Focus');
+    assert.equal(await panel.locator('.topbar').isVisible(), false);
+    await action('Focus');
+    await panel.locator('[aria-label="New Slide"]').first().click();
+    await action('Preview');
+    await panel.getByText('Slide 7 of 7').waitFor();
+    let warned = false;
+    page.once('dialog', async dialog => { warned = true; await dialog.dismiss(); });
+    await action('Close presentation');
+    assert.ok(warned);
+    const pending = page.waitForEvent('download');
+    await action('Download PowerPoint');
+    const copy = await pending;
+    assert.equal(copy.suggestedFilename(), 'Report - edited.pptx');
+    const bytes = fs.readFileSync(await copy.path());
+    const edited = await kit.loadPresentation(bytes);
+    assert.equal(kit.getSlides(edited).length, 7);
+    assert.match(kit.getPresentationNotesText(edited), /Field credits/);
+    await action('Close presentation');
+    await page.getByRole('button', { name: 'Content', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Conversation content' }).getByRole('button', { name: 'Report.pptx' }).click();
+    await panel.getByText('Slide 6 of 6').waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await capture(page, 'deck-mobile');
+    assert.equal((await panel.boundingBox()).width, 390);
+    await action('Edit');
+    await panel.locator('.deck-edit', { hasText: 'Preview' }).waitFor();
+    await capture(page, 'deck-mobile-editor');
+    await action('Close presentation');
+    assert.deepEqual(errors, []);
+});
+
 test('saved generated files open in the shared preview viewer', async t => {
     const { page, errors } = await fixture(t, { finished: true, savedArtifact: true });
     await page.route('https://preview.example.test/table.csv', route => route.fulfill({ contentType: 'application/octet-stream', body: 'Component,Quantity\nCPU,4' }));
