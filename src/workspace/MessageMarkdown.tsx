@@ -5,6 +5,8 @@ import type { ApiRequest } from '../account-api';
 import { parseHistoryFiles } from '../history/history-data';
 import type { ConversationMedia } from './useConversation';
 import { PreviewViewer } from './PreviewViewer';
+import { presentationLink } from './presentation';
+import { PresentationCard } from './PresentationCard';
 import { HomeIcon } from '../home/HomeIcon';
 import { OutputImage, OutputPreview, previewLanguage } from './OutputPreview';
 
@@ -88,7 +90,10 @@ const components: Components = {
     }
     return <p {...props}>{children}</p>;
   },
-  a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+  a: ({ children, href }) => {
+    const deck = href && presentationLink(href, typeof children === 'string' ? children : '');
+    return deck ? <PresentationCard presentation={deck} /> : <a href={href} target="_blank" rel="noreferrer">{children}</a>;
+  },
   img: ({ alt, src }) => src ? <OutputImage src={src} alt={alt ?? ''} /> : <span role="status">Image unavailable{alt ? `: ${alt}` : '.'}</span>,
   table: ({ children }) => <div className="message-table"><table>{children}</table></div>,
 };
