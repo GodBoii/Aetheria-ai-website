@@ -20,6 +20,11 @@ for (const file of staticFiles) {
     fs.cpSync(path.join(root, file), target, { recursive: true });
 }
 
+const sitemap = fs.readFileSync(path.join(dist, 'sitemap.xml'), 'utf8');
+const publicUrls = Array.from(sitemap.matchAll(/<loc>(https:\/\/www\.aetheriaai\.website\/[^<]*)<\/loc>/g), match => match[1]);
+if (!publicUrls.length) throw new Error('Missing public sitemap URLs');
+fs.writeFileSync(path.join(dist, 'sitemap.txt'), publicUrls.join('\n') + '\n');
+
 const assets = fs.readdirSync(path.join(dist, 'assets/react')).sort();
 const entryAssets = Array.from(indexHtml.matchAll(/(?:src|href)="(\/assets\/react\/[^"]+)"/g), match => match[1]);
 const fonts = assets.filter(name => name.endsWith('.woff2')).map(name => '/assets/react/' + name);
