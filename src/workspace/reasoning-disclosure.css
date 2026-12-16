@@ -214,21 +214,24 @@
   margin: 0;
   list-style: none;
 }
-.reasoning-preview .source-link {
+.reasoning-disclosure .reasoning-preview a.source-link:any-link {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-block-size: 46px;
+  min-block-size: 44px;
   padding: 5px 9px;
   box-sizing: border-box;
   border-radius: 9px;
   text-decoration: none;
+  border: none;
+  box-shadow: none;
   color: inherit;
 }
 .source-copy { min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.45; white-space: normal; }
 .activity-results li > .source-copy { padding: 6px 10px; }
 .source-copy small { display: block; font-size: 12px; font-weight: 400; color: var(--reasoning-muted); }
-.source-link .source-copy small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-link .source-copy { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-link .source-copy > span { color: var(--reasoning-muted); font-weight: 400; }
 .source-icon {
   flex: none;
   display: grid;
