@@ -25,6 +25,14 @@ const publicUrls = Array.from(sitemap.matchAll(/<loc>(https:\/\/www\.aetheriaai\
 if (!publicUrls.length) throw new Error('Missing public sitemap URLs');
 fs.writeFileSync(path.join(dist, 'sitemap.txt'), publicUrls.join('\n') + '\n');
 
+const sitemapUrl = 'https://www.aetheriaai.website/sitemap.xml';
+const sitemapIndex = `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>${sitemapUrl}</loc></sitemap>
+</sitemapindex>
+`;
+fs.writeFileSync(path.join(dist, 'sitemap_index.xml'), sitemapIndex);
+
 const assets = fs.readdirSync(path.join(dist, 'assets/react')).sort();
 const entryAssets = Array.from(indexHtml.matchAll(/(?:src|href)="(\/assets\/react\/[^"]+)"/g), match => match[1]);
 const fonts = assets.filter(name => name.endsWith('.woff2')).map(name => '/assets/react/' + name);
