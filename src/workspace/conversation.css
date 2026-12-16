@@ -85,7 +85,9 @@
 .conversation-workspace[data-theme="light"] .conversation-error { color: #a1223e; }
 .conversation-panel { border: 1px solid var(--home-line); border-radius: 14px; padding: 18px; background: var(--home-card); }
 .conversation-panel h2, .conversation-dialog h2 { margin: 0 0 12px; font-size: 17px; }
-.conversation-panel fieldset { border: 0; margin: 0 0 12px; padding: 0; }
+.approval-details summary { cursor: pointer; padding-block: 10px; }
+.approval-details > div { max-block-size: min(30dvh, 240px); overflow: auto; white-space: pre-wrap; padding: 4px; }
+.conversation-panel fieldset { min-inline-size: 0; overflow-wrap: anywhere; border: 0; margin: 0 0 12px; padding: 0; }
 .conversation-panel legend { font-weight: 600; margin-bottom: 5px; }
 .conversation-panel label { display: block; }
 .conversation-panel :is(textarea, input:not([type])) {
