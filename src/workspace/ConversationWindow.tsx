@@ -12,10 +12,9 @@ import { blankTurn, useConversation, type SelectedChat, type TurnRequest } from 
 import { MessageMarkdown } from './MessageMarkdown';
 import { PreviewViewer } from './PreviewViewer';
 import { OutputImage } from './OutputPreview';
-import { PresentationCard } from './PresentationCard';
 import type { ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
-import { ArtifactCard } from './ArtifactCard';
+import { ContentFile, TurnFiles } from './ArtifactCard';
 import { ReasoningDisclosure } from './ReasoningDisclosure';
 import { QuestionForm } from './QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
@@ -105,11 +104,7 @@ function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id:
       {state.kind === 'error' && <><p className="conversation-error" role="alert">{state.message}</p><button type="button" onClick={() => setRetry(retry + 1)}>Retry</button></>}
       {state.kind === 'ready' && (state.files.length ? (
         <ul className="conversation-files">{state.files.map(file => <li key={file.id}>
-          {file.artifactId
-            ? <ArtifactCard file={{ id: file.artifactId, name: file.name }} request={request} theme={theme} />
-            : <><strong>{file.name}</strong>
-              {file.links.map(link => <a key={link.href} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>)}
-            </>}
+          <ContentFile file={file} request={request} theme={theme} />
         </li>)}</ul>
       ) : <p>No files in this conversation.</p>)}
     </SecondaryDialog>
@@ -402,8 +397,7 @@ export function ConversationWindow({
                     {kind !== 'video' && <button type="button" onClick={() => setSelectedImage({ src, title })}>Open {title.toLowerCase()}</button>}
                   </div>
                 ))}
-                {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
-                {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
+                <TurnFiles turn={turn} request={request} theme={theme} />
                 {turn.error && (
                   <TurnFailure message={turn.error} className="conversation-error">
                     {turn === lastTurn && run.state === 'ready' && run.canRetry &&
