@@ -12,8 +12,7 @@ import { OutputImage } from '../workspace/OutputPreview';
 import { useConversation, type SelectedChat } from '../workspace/useConversation';
 import { ToolPreferences } from '../workspace/ToolSettings';
 import { ComposerAttachments } from '../workspace/ComposerAttachments';
-import { ArtifactCard } from '../workspace/ArtifactCard';
-import { PresentationCard } from '../workspace/PresentationCard';
+import { ContentFile, TurnFiles } from '../workspace/ArtifactCard';
 import { QuestionForm } from '../workspace/QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from '../workspace/ReplyActions';
 import { HistoryReply } from './HistoryReply';
@@ -82,13 +81,7 @@ function HistoryContent({ sessionId, request, theme, onClose }: { sessionId: str
         <ul>
           {content.value.map(file => (
             <li key={file.id}>
-              {file.artifactId
-                ? <ArtifactCard file={{ id: file.artifactId, name: file.name }} request={request} theme={theme} />
-                : <><strong>{file.name}</strong>
-                  {file.links.length > 0
-                    ? file.links.map(link => <a key={link.label} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>)
-                    : <small>No preview available</small>}
-                </>}
+              <ContentFile file={file} request={request} theme={theme} />
             </li>
           ))}
         </ul>
@@ -266,8 +259,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                     kind === 'video' ? <video key={src} className="canvas-playback" src={src} controls playsInline preload="metadata" aria-label={title} />
                       : <PreviewViewer key={src} title={title} panByDefault><OutputImage src={src} alt={title} /></PreviewViewer>
                   ))}
-                  {turn.artifacts.map(file => <ArtifactCard key={file.id} file={file} request={request} theme={theme} />)}
-                  {turn.presentations.map(presentation => <PresentationCard key={presentation.id} presentation={presentation} request={request} />)}
+                  <TurnFiles turn={turn} request={request} theme={theme} />
                   {turn.error && (
                     <TurnFailure message={turn.error} className="history-error">
                       {turn === run.turns.at(-1) && run.state === 'ready' && run.canRetry &&
