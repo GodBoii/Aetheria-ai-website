@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { HomeScreen, WindowControls, type HomeRequest } from './home/HomeScreen';
 import { RunningChatsProvider } from './home/RunningChats';
+import { PresentationProvider } from './workspace/PresentationCard';
 import './workspace/workspace-shell.css';
 import type { OnboardingPreferences } from './onboarding/model';
 import { signOut } from './auth/session';
@@ -257,6 +258,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       setTools(previous => ({ ...previous, ...Object.fromEntries(keys.map(key => [key, enabled])) }));
     } }}>
       <RunningChatsProvider request={request} currentId={conversations.find(chat => chat.key === visibleChat)?.id} onOpen={openRunningChat}>
+      <PresentationProvider request={request} theme={theme} systemAccent={device.presentationSystemAccent}>
       <div ref={waveLayer} aria-hidden="true" />
       <div ref={home} hidden={conversationVisible} inert={overlay !== null}>
         <HomeScreen
@@ -321,6 +323,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           )}
         </Suspense>
       )}
+      </PresentationProvider>
       </RunningChatsProvider>
     </ToolPreferences.Provider>
   );
