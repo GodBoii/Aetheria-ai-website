@@ -120,3 +120,12 @@
 .reasoning-preview-table table { border-collapse: collapse; }
 .reasoning-preview-table :is(th, td) { padding: 4px 8px; border: 1px solid var(--reasoning-line); text-align: start; }
 .reasoning-preview .reasoning-preview-links { padding-inline-start: 1.4em; list-style: disc; }
+
+.reasoning-entries { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.activity-worker > .reasoning-entries { margin: 0 0 8px 12px; padding-inline-start: 6px; border-inline-start: 1px solid var(--reasoning-line); }
+.activity-worker > summary strong { text-transform: capitalize; }
+.reasoning-tool-row .reasoning-chevron { flex-shrink: 0; }
+.activity-results { padding: 0; list-style: none; }
+.activity-results li { display: flex; align-items: center; gap: 10px; padding-block: 5px; }
+.activity-results small { display: block; color: var(--reasoning-muted); }
+.activity-results img { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; }
