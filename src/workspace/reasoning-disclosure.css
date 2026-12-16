@@ -1,4 +1,63 @@
+/* Accordion motion adapted from transitions.dev by Jakub Antalík. */
+:root {
+  --acc-expand: 250ms;
+  --acc-collapse: 250ms;
+  --acc-chevron: 250ms;
+  --acc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* grid-template-rows 0fr → 1fr gives a clean height animation
+   with no JS measurement; the inner element clips overflow. */
+.t-acc-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--acc-collapse) var(--acc-ease);
+}
+.t-acc[data-open="true"] .t-acc-panel {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--acc-expand) var(--acc-ease);
+}
+.t-acc-panel-inner {
+  overflow: hidden;
+  opacity: 0;
+  filter: blur(2px);
+  transition:
+    opacity var(--acc-collapse) var(--acc-ease),
+    filter var(--acc-collapse) var(--acc-ease);
+}
+.t-acc[data-open="true"] .t-acc-panel-inner {
+  opacity: 1;
+  filter: blur(0);
+  transition:
+    opacity var(--acc-expand) var(--acc-ease),
+    filter var(--acc-expand) var(--acc-ease);
+}
+/* Flip the chevron vertically to turn the "v" into a "^".
+   scaleY(-1) about the centre passes through a flat line at
+   the midpoint (same look as a `d:` path morph) but animates
+   in every browser, unlike CSS `d:` morphing (Chromium only).
+   The chevron path is symmetric about the 16x16 viewBox
+   centre, so the flip lands exactly on the "^"; non-scaling
+   -stroke keeps the stroke width constant through the flip. */
+.t-acc-chevron {
+  display: inline-flex;
+  transform: scaleY(1);
+  transform-origin: center;
+  transition: transform var(--acc-chevron) var(--acc-ease);
+}
+.t-acc-chevron path { vector-effect: non-scaling-stroke; }
+.t-acc[data-open="true"] .t-acc-chevron {
+  transform: scaleY(-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-acc-panel, .t-acc-panel-inner, .t-acc-chevron {
+    transition: none !important;
+  }
+}
+
 .reasoning-disclosure {
+  --reasoning-hover: color-mix(in srgb, currentColor 6%, transparent);
   --reasoning-muted: var(--history-muted, var(--home-muted));
   --reasoning-line: var(--history-border, var(--home-line));
   --reasoning-ink: var(--history-text, var(--home-text));
@@ -14,25 +73,26 @@
 
 .reasoning-disclosure summary::-webkit-details-marker { display: none; }
 
-.reasoning-disclosure :is(summary, .reasoning-text):focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
+.reasoning-disclosure :is(summary, button, a, .reasoning-text):focus-visible {
+  outline: 2px solid var(--reasoning-muted);
+  outline-offset: -2px;
 }
 
 .reasoning-summary {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  min-block-size: 52px;
+  gap: 8px;
   padding-inline-end: 12px;
   color: var(--reasoning-ink);
   font-size: 15px;
   font-weight: 500;
 }
 
-.reasoning-disclosure summary:not([aria-disabled]):hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+.reasoning-summary canvas { inline-size: 44px !important; block-size: 44px !important; }
 .reasoning-summary[aria-disabled] { cursor: default; }
-.reasoning-label { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 9px; }
+.reasoning-label { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .reasoning-summary small { color: var(--reasoning-muted); font-size: 12px; }
 .reasoning-title { position: relative; }
 .reasoning-title[data-shimmer] { color: var(--reasoning-muted); }
@@ -51,30 +111,21 @@
   .reasoning-title[data-shimmer]::after { animation: none; }
 }
 
-.reasoning-chevron {
-  inline-size: 7px;
-  block-size: 7px;
-  margin-inline: 4px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-}
-
-.reasoning-disclosure[open] > summary .reasoning-chevron,
-.reasoning-tool[open] > summary .reasoning-chevron { transform: rotate(225deg); }
+.reasoning-disclosure details[open] > summary .t-acc-chevron,
+.reasoning-disclosure[open] > summary .t-acc-chevron { transform: scaleY(-1); }
 
 .reasoning-entries {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   display: grid;
-  gap: 8px;
-  margin-block: 4px 14px;
+  gap: 2px;
+  margin-block: 4px 12px;
   color: var(--reasoning-ink);
 }
 
 .reasoning-thought {
-  padding: 12px 14px;
-  border: 1px solid var(--reasoning-line);
-  border-radius: 8px;
-  background: color-mix(in srgb, currentColor 5%, transparent);
+  padding: 10px 12px;
+  border-inline-start: 2px solid var(--reasoning-line);
 }
 
 .reasoning-thought-header {
@@ -99,33 +150,134 @@
   line-height: 1.6;
 }
 
-.reasoning-tool-row {
+.reasoning-disclosure .reasoning-tool > .reasoning-tool-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  width: 100%;
   min-block-size: 44px;
-  padding-inline: 10px;
-  font-size: 13px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
-
-.reasoning-tool-icon, .reasoning-tool-status { color: var(--reasoning-muted); }
-.reasoning-tool-icon { display: block; flex: 0 0 16px; inline-size: 16px; block-size: 16px; }
-.reasoning-tool-icon[data-tool-icon="wisdom"] { background: currentColor; mask: url('./tool-wisdom.svg') center / contain no-repeat; }
-.reasoning-tool-status { margin-inline-start: auto; text-transform: capitalize; }
-.reasoning-tool > .reasoning-text { margin: 0 10px 8px; padding-inline-start: 10px; border-inline-start: 1px solid var(--reasoning-line); }
+.reasoning-tool-row strong { font-weight: 500; }
+.reasoning-tool-row small { color: var(--reasoning-muted); font-size: 12px; }
+.reasoning-tool-icon, .reasoning-tool-row > svg, .reasoning-disclosure .t-acc-chevron {
+  flex: none;
+  color: var(--reasoning-muted);
+}
+.reasoning-tool-icon { display: inline-flex; }
+.reasoning-tool-row .t-acc-chevron { margin-inline-start: auto; }
+.activity-worker > summary .t-acc-chevron { margin-inline-start: 0; }
+.activity-worker > summary strong { font-weight: 600; text-transform: capitalize; }
+.reasoning-tool-status { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.reasoning-tool-status::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.reasoning-tool-status[data-state="Completed"]::before { background: #34b88a; }
+.reasoning-tool-status[data-state="Failed"]::before { background: #ef796c; }
+.reasoning-tool-status[data-state="Working"]::before { background: #669afc; }
+.activity-worker > .reasoning-entries {
+  margin: 0 0 4px 18px;
+  border-inline-start: 1px solid var(--reasoning-line);
+  padding-inline-start: 7px;
+}
+.activity-worker > .reasoning-text {
+  margin: 0 10px 12px 36px;
+  color: var(--reasoning-muted);
+}
+.reasoning-preview { margin: 0 4px 6px 28px; padding: 4px; }
 .reasoning-preview > :where(p, ul) { margin-block: 0 6px; }
 .reasoning-preview img { display: block; max-width: 100%; max-height: 220px; object-fit: contain; }
 .reasoning-preview-table { overflow: auto; margin-block: 6px; }
 .reasoning-preview-table table { border-collapse: collapse; }
 .reasoning-preview-table :is(th, td) { padding: 4px 8px; border: 1px solid var(--reasoning-line); text-align: start; }
-.reasoning-preview .reasoning-preview-links { padding-inline-start: 1.4em; list-style: disc; }
 
-.reasoning-entries { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
-.activity-worker > .reasoning-entries { margin: 0 0 8px 12px; padding-inline-start: 6px; border-inline-start: 1px solid var(--reasoning-line); }
-.activity-worker > summary strong { text-transform: capitalize; }
-.reasoning-tool-row .reasoning-chevron { flex-shrink: 0; }
-.activity-results { padding: 0; list-style: none; }
-.activity-results li { display: flex; align-items: center; gap: 10px; padding-block: 5px; }
-.activity-results small { display: block; color: var(--reasoning-muted); }
-.activity-results img { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; }
+.reasoning-preview :is(.reasoning-preview-links, .activity-results) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.reasoning-preview .source-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 46px;
+  padding: 5px 9px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  text-decoration: none;
+  color: inherit;
+}
+.source-copy { min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.45; white-space: normal; }
+.activity-results li > .source-copy { padding: 6px 10px; }
+.source-copy small { display: block; font-size: 12px; font-weight: 400; color: var(--reasoning-muted); }
+.source-link .source-copy small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--reasoning-hover);
+}
+.source-icon :is(svg, img) { width: 16px; height: 16px; }
+.source-icon[data-brand="youtube"] { color: #ef4444; }
+.source-icon[data-brand="reddit"] { color: #ff631e; }
+.source-icon:is([data-brand="linkedin"], [data-brand="facebook"], [data-brand="telegram"]) { color: #368de7; }
+.source-link .source-thumbnail { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; }
+.source-arrow { margin-inline-start: auto; flex: none; color: var(--reasoning-muted); }
+.reasoning-disclosure .reasoning-preview .source-more {
+  min-height: 44px;
+  background: transparent;
+  color: var(--reasoning-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  border: none;
+  border-radius: 8px;
+  padding-inline: 10px;
+}
+@media (hover: hover) {
+  .reasoning-disclosure :is(summary:not([aria-disabled]), .t-acc-head, .source-link, .source-more):hover {
+    background: var(--reasoning-hover);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reasoning-disclosure :is(summary, .t-acc-head, .source-link, .source-more) {
+    transition: background-color 150ms var(--acc-ease);
+  }
+  .source-arrow { transition: transform 150ms var(--acc-ease); }
+  .source-link:is(:hover, :focus-visible) .source-arrow { transform: translate(2px, -2px); }
+  @supports (interpolate-size: allow-keywords) {
+    .reasoning-disclosure::details-content, .reasoning-disclosure details::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      transition: block-size var(--acc-expand) var(--acc-ease), content-visibility var(--acc-collapse) allow-discrete;
+    }
+    .reasoning-disclosure[open]::details-content, .reasoning-disclosure details[open]::details-content { block-size: auto; }
+  }
+}
+@media (max-width: 520px) {
+  .reasoning-preview { margin-inline: 4px; }
+  .reasoning-tool-row { gap: 7px; padding-inline: 6px; }
+  .activity-worker > .reasoning-entries { margin-inline-start: 14px; padding-inline-start: 4px; }
+}
