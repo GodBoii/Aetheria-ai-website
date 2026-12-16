@@ -28,6 +28,64 @@
     <link rel="apple-touch-icon" href="/assets/icon.png" vite-ignore />
     <link rel="manifest" href="/manifest.json" vite-ignore />
     <!-- Composer glyphs from Font Awesome Free 7.3.1 by Fonticons, Inc. (https://fontawesome.com), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). -->
+    <script>
+      (() => {
+        if (location.hostname !== 'www.aetheriaai.website' || location.pathname !== '/' || navigator.globalPrivacyControl) return;
+        const id = 'G-EPJ8M947YF';
+        const key = 'public-analytics-v1';
+        function measure() {
+          window.dataLayer = window.dataLayer || [];
+          function gtag() { window.dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('set', 'linker', { domains: ['aetheriaai.online', 'aetheriaai.website'] });
+          gtag('config', id, {
+            page_location: location.origin + '/', page_referrer: '', page_title: 'Aetheria AI Web App',
+            allow_google_signals: false, allow_ad_personalization_signals: false
+          });
+          const script = document.createElement('script');
+          script.async = true;
+          script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+          document.head.append(script);
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+          let choice;
+          try { choice = localStorage.getItem(key); } catch { return; }
+          if (choice === 'yes') measure();
+          const panel = document.createElement('aside');
+          panel.setAttribute('aria-label', 'Analytics preferences');
+          panel.style.cssText = 'position:fixed;bottom:12px;left:12px;max-width:min(320px,90vw);background:#17191e;color:white;border-radius:12px;padding:12px;box-shadow:0 2px 14px #0003;font:14px/1.5 system-ui;z-index:9999';
+          function button(label, action) {
+            const el = document.createElement('button');
+            el.textContent = label;
+            el.style.cssText = 'cursor:pointer;background:#f4f4f5;color:#18181b;padding:6px 10px;border:none;border-radius:6px;margin:5px 6px 0 0;font:inherit';
+            el.onclick = action;
+            panel.append(el);
+          }
+          function save(value) {
+            localStorage.setItem(key, value);
+            if (value === 'yes' && choice !== 'yes' && !document.querySelector('script[src*="googletagmanager.com/gtag/js"]')) measure();
+            window['ga-disable-' + id] = value !== 'yes';
+            choice = value;
+            collapse();
+          }
+          function collapse() {
+            panel.replaceChildren();
+            panel.style.padding = '0';
+            panel.style.fontSize = '11px';
+            button('Analytics settings', expand);
+          }
+          function expand() {
+            panel.style.padding = '12px';
+            panel.style.fontSize = '14px';
+            panel.textContent = 'Allow Google Analytics cookies to count visits to this page? ';
+            button('Allow', () => save('yes'));
+            button('Decline', () => save('no'));
+          }
+          if (choice) collapse(); else expand();
+          document.body.append(panel);
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
