@@ -6,7 +6,7 @@ import { presentationTemplates } from '../home/homeData';
 import { createChatConnection, prepareMessageFiles, type ChatFile } from './transport';
 import { workspaceTools, type ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
-import { parsePresentation, type Presentation } from './PresentationCard';
+import { parsePresentation, type Presentation } from './presentation';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
 import { createActivityStream, readActivity, type ActivityEntry } from './conversation-activity';
 import { readRunningChatView, turnOutcome, type RunningChat } from './running-chat-data';
@@ -570,7 +570,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const presentation = parsePresentation(value.metadata);
       if (!hasText(id) || !presentation || active.current?.id !== id) return;
       updateTurn(id, turn => ({ ...turn,
-        presentations: [...turn.presentations.filter(item => item.id !== presentation.id), presentation],
+        presentations: [...turn.presentations.filter(item => (item.id ?? item.url) !== (presentation.id ?? presentation.url)), presentation],
       }));
     });
     socket.on('browser_screenshot', (value: unknown) => {
