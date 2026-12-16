@@ -2604,7 +2604,8 @@ test('Arsenal groups parallel worker results in live chat and saved history', as
     step('b', 'tool_end', { name: 'list_repositories', tool_call_id: '1', tool: { result: 'example/slides' } });
     step('a', 'tool_end', { name: 'arsenal_browse', tool: { result: 'private text' } });
     step('a', 'tool_end', { name: 'web_search', tool_call_id: '2', tool: { result: [
-        { url: 'https://example.test/a' }, { url: 'https://example.test/b' }, { url: 'https://user:pass@example.test/' },
+        { url: 'https://example.test/a' }, { url: 'https://support.google.com/docs' }, { url: 'https://user:pass@example.test/' },
+        { url: 'https://www.youtube.com/watch?v=slides' },
     ] } });
     step('b', 'worker_end', { worker_status: 'failed' });
     step('a', 'worker_end', { worker_status: 'completed', worker_result: 'Research complete.' });
@@ -2612,12 +2613,26 @@ test('Arsenal groups parallel worker results in live chat and saved history', as
         await page.getByText('2 agents · 2 tools', { exact: true }).waitFor();
         await page.locator('.reasoning-summary').press('Enter');
         const workers = page.locator('.activity-worker');
+        await workers.first().locator(':scope > summary').waitFor();
         await workers.first().locator(':scope > summary').press('Enter');
         await workers.last().locator(':scope > summary').click();
         await workers.first().getByText('Searched the web').click();
         await workers.last().getByText('Reviewed repositories').click();
         await workers.last().getByRole('link', { name: 'example/slides' }).waitFor();
-        assert.deepEqual(await workers.first().getByRole('link').allTextContents(), ['https://example.test/a', 'https://example.test/b']);
+        assert.deepEqual(await workers.first().getByRole('link').evaluateAll(links => links.map(link => link.href)),
+            ['https://example.test/a', 'https://support.google.com/docs', 'https://www.youtube.com/watch?v=slides']);
+        await workers.first().locator('[data-brand="google"] img').evaluate(image => image.decode());
+        assert.equal(await workers.first().locator('[data-brand="youtube"] svg').count(), 1);
+        assert.equal(await workers.first().locator('.source-icon').count(), 3);
+        const search = workers.first().getByRole('button', { name: /Searched the web/ });
+        await search.press('Enter');
+        assert.equal(await workers.first().getByRole('link').count(), 0);
+        await search.press('Space');
+        await workers.first().getByRole('link').first().waitFor();
+        const track = workers.first().locator('.t-acc-panel');
+        const motion = await track.evaluate(node => getComputedStyle(node).transitionDuration);
+        assert.equal(motion, page.viewportSize().width === 390 ? '0s' : '0.25s');
+        await workers.first().getByRole('link').first().hover();
         assert.equal(await workers.last().getByRole('link').count(), 1);
         assert.doesNotMatch(await page.locator('.reasoning-disclosure').textContent(), /private text|arsenal|user:pass/i);
         assert.match(await workers.last().textContent(), /Failed/);
@@ -2629,6 +2644,7 @@ test('Arsenal groups parallel worker results in live chat and saved history', as
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Review slides');
     await page.getByRole('button', { name: 'Send message' }).click();
     const { body, emit } = await sent.promise;
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     for (const event of events) emit(event.channel, { id: body.id, ...event });
     await checkWorkers();
     await capture(page, 'arsenal-live');
@@ -2636,11 +2652,51 @@ test('Arsenal groups parallel worker results in live chat and saved history', as
         { run_id: 'workers', user_message: 'Review slides', content: 'Reviewed.', metadata: { activity_events: events.reverse() } },
     ] } }));
     await page.reload();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Window controls' }).click();
+    await page.getByRole('button', { name: 'Toggle Theme' }).click();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'View chat history' }).click();
     await page.getByRole('button', { name: /^Saved conversation/ }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await checkWorkers();
     await capture(page, 'arsenal-history');
+    assert.deepEqual(errors, []);
+});
+
+test('Search icons load on demand without page paths and fall back on errors', async t => {
+    const { page, errors } = await fixture(t, { finished: true, width: 320, onChat: ({ body, emit, receipt }) => {
+        receipt({});
+        emit('agent_step', { id: body.id, type: 'tool_end', name: 'web_search', tool: { result: [
+            { url: 'https://example.org/articles/' + 'long'.repeat(50) + '?q=private' },
+            { url: 'https://example.net/path' }, { url: 'http://127.0.0.1/local' },
+        ] } });
+        return true;
+    } });
+    const requests = [];
+    await page.route('https://icons.duckduckgo.com/**', route => {
+        requests.push([route.request().url(), route.request().headers().referer]);
+        return route.request().url().endsWith('example.org.ico')
+            ? route.fulfill({ path: path.join(root, 'assets/icon.png'), contentType: 'image/png' })
+            : route.fulfill({ status: 404 });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Find articles');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await page.getByText('1 agent · 1 tool', { exact: true }).click();
+    const toggle = page.getByRole('button', { name: /Searched the web/ });
+    await toggle.waitFor();
+    assert.deepEqual(requests, []);
+    await toggle.click();
+    const links = page.locator('.source-link');
+    await links.first().locator('img').evaluate(image => image.decode());
+    await links.nth(1).locator('.source-icon svg').waitFor();
+    assert.deepEqual(requests.sort(), [
+        ['https://icons.duckduckgo.com/ip3/example.net.ico', undefined],
+        ['https://icons.duckduckgo.com/ip3/example.org.ico', undefined],
+    ]);
+    assert.ok(await links.first().evaluate(node => node.scrollWidth <= node.clientWidth));
     assert.deepEqual(errors, []);
 });
 
@@ -2667,7 +2723,7 @@ test('Arsenal previews exclude sensitive fields and group only matching spreadsh
     await page.getByRole('button', { name: 'Send message' }).click();
     await page.getByText('1 agent · 5 tools', { exact: true }).click();
     const panel = page.locator('.reasoning-entries');
-    for (const summary of await panel.locator('summary').all()) await summary.click();
+    for (const button of await panel.locator('.t-acc-head').all()) await button.click();
     await panel.getByText('Code ••••').waitFor();
     await panel.getByText('<svg onload=alert(1)>').waitFor();
     assert.equal(await panel.locator('img, svg[onload]').count(), 0);
