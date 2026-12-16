@@ -1,11 +1,14 @@
 import { isRecord } from '../onboarding/model';
 import { parsePresentation, type Presentation } from './presentation';
+import { servicePreview, type ServiceResult } from './service-preview';
 
 export type ToolPreview =
+  | ServiceResult
+  | { kind: 'sheets'; id: string; previews: Extract<ToolPreview, { kind: 'summary' }>[] }
   | { kind: 'presentation'; deck: Presentation }
-  | { kind: 'search'; links: string[]; message?: string }
+  | { kind: 'search'; links: string[] }
   | { kind: 'image'; title: string; url: string; artifactId: string; expiresAt?: number }
-  | { kind: 'summary'; title: string; summary: string; lines: string[]; table?: { columns: string[]; rows: string[][] }; link?: { url: string; label: string } };
+  | { kind: 'summary'; sheetId?: string; title: string; summary: string; lines: string[]; table?: { columns: string[]; rows: string[][] }; link?: { url: string; label: string } };
 
 function text(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -31,15 +34,13 @@ export function previewUrl(value: unknown, httpsOnly = false): string {
 
 const searchTools = new Set(['web_search', 'search_news', 'duckduckgo_search', 'duckduckgo_news']);
 
-function searchPreview(items: unknown, state: string): ToolPreview {
+function searchPreview(items: unknown): ToolPreview | undefined {
   const links = Array.isArray(items) ? [...new Set(items.flatMap((item: unknown) => {
     if (!isRecord(item)) return [];
     const url = previewUrl(item.href || item.url);
     return url ? [url] : [];
   }))] : [];
-  if (state === 'failed') return { kind: 'search', links: [], message: 'Search failed.' };
-  if (links.length) return { kind: 'search', links };
-  return { kind: 'search', links, message: state === 'empty' ? 'No results found.' : 'Search results unavailable.' };
+  return links.length ? { kind: 'search', links } : undefined;
 }
 
 function itemLabels(items: unknown, limit: number): string[] {
@@ -55,21 +56,23 @@ function fields(inline: Record<string, unknown>, limit: number): string[] {
   }).slice(0, limit);
 }
 
-// Desktop previews are driven by explicit metadata. Legacy search is the sole raw-output fallback.
-export function readToolPreview(name: string, output: unknown, directMetadata: unknown, failed: boolean): ToolPreview | undefined {
+export function readToolPreview(name: string, output: unknown, directMetadata: unknown, failed: boolean, args?: unknown): ToolPreview | undefined {
+  if (failed) return;
   const metadata = parseToolOutput((isRecord(output) ? output.metadata : undefined) ?? directMetadata);
   if (!isRecord(metadata)) {
-    if (!searchTools.has(name) || (!Array.isArray(output) && typeof output !== 'string')) return;
-    return searchPreview(output, failed ? 'failed' : Array.isArray(output) && !output.length ? 'empty' : '');
+    if (!searchTools.has(name)) return servicePreview(name, output, args, previewUrl);
+    return searchPreview(output);
   }
 
+  if (metadata.status === 'error' || metadata.state === 'failed' || metadata.preview_type === 'none') return;
   const inline = isRecord(metadata.inline) ? metadata.inline : {};
+  if (inline.redacted) return;
   const title = text(metadata.title);
   const summary = text(metadata.summary);
   const type = text(metadata.preview_type);
   switch (metadata.kind) {
     case 'web_search_tool_output':
-      return searchPreview(inline.links, failed ? 'failed' : text(metadata.state));
+      return searchPreview(inline.links);
     case 'generated_image_tool_output': {
       const url = previewUrl(metadata.media_url, true);
       const artifactId = text(metadata.artifact_id);
@@ -78,18 +81,21 @@ export function readToolPreview(name: string, output: unknown, directMetadata: u
       return { kind: 'image', title: title || 'Generated image', url, artifactId, expiresAt: Number.isFinite(expiresAt) ? expiresAt : undefined };
     }
     case 'google_sheets_tool_output': {
+      if (!title && !summary && !Object.keys(inline).length) return;
+      const sheetId = text(metadata.spreadsheet_id);
       const url = previewUrl(metadata.spreadsheet_url);
       const link = url ? { url, label: 'Open in Google Sheets' } : undefined;
       if (type === 'sheet_table') {
         const columns = Array.isArray(inline.columns) ? inline.columns.slice(0, 40).map(text) : [];
         const rows = Array.isArray(inline.rows) ? inline.rows.slice(0, 8).map((row: unknown) =>
           Array.isArray(row) ? row.slice(0, 40).map(text) : [text(row)]) : [];
-        return { kind: 'summary', title: title || 'Sheets update', summary, lines: [], link, table: { columns, rows } };
+        return { kind: 'summary', sheetId, title: title || 'Sheets update', summary, lines: [], link, table: { columns, rows } };
       }
-      return { kind: 'summary', title: title || 'Sheets details', summary, link,
+      return { kind: 'summary', sheetId, title: title || 'Sheets details', summary, link,
         lines: type === 'sheet_list' ? itemLabels(inline.items, 10) : fields(inline, 10) };
     }
     case 'presentation_tool_output': {
+      if (type !== 'presentation' && !(type === 'presentation_templates' && Array.isArray(inline.templates) && inline.templates.length)) return;
       const deck = parsePresentation(metadata);
       if (deck && type !== 'presentation_templates') return { kind: 'presentation', deck };
       const url = previewUrl(metadata.download_url);
@@ -106,11 +112,12 @@ export function readToolPreview(name: string, output: unknown, directMetadata: u
           summary: 'This screenshot is available in the desktop app.', lines: [] };
         return;
       }
-      if (type === 'text' && inline.redacted) return { kind: 'summary', title, summary: 'Preview hidden for privacy.', lines: [] };
       const lines = type === 'terminal' ? [text(inline.command), text(inline.status), text(inline.stdout_preview), text(inline.stderr_preview)].filter(Boolean)
         : type === 'list' ? itemLabels(inline.items, 8) : type === 'kv' ? fields(inline, 8)
           : type === 'text' ? [text(inline.text_preview) || summary].filter(Boolean) : [];
       if (lines.length) return { kind: 'summary', title, summary: type === 'text' ? '' : summary, lines };
+      return;
     }
+    default: return servicePreview(name, output, args, previewUrl);
   }
 }
