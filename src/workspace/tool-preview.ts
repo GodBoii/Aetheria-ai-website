@@ -8,7 +8,7 @@ export type ToolPreview =
   | { kind: 'presentation'; deck: Presentation }
   | { kind: 'search'; links: string[] }
   | { kind: 'image'; title: string; url: string; artifactId: string; expiresAt?: number }
-  | { kind: 'summary'; sheetId?: string; title: string; summary: string; lines: string[]; table?: { columns: string[]; rows: string[][] }; link?: { url: string; label: string } };
+  | { kind: 'summary'; format?: 'terminal' | 'sheet' | 'slides' | 'text'; sheetId?: string; title: string; summary: string; lines: string[]; table?: { columns: string[]; rows: string[][] }; link?: { url: string; label: string } };
 
 function text(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -89,9 +89,9 @@ export function readToolPreview(name: string, output: unknown, directMetadata: u
         const columns = Array.isArray(inline.columns) ? inline.columns.slice(0, 40).map(text) : [];
         const rows = Array.isArray(inline.rows) ? inline.rows.slice(0, 8).map((row: unknown) =>
           Array.isArray(row) ? row.slice(0, 40).map(text) : [text(row)]) : [];
-        return { kind: 'summary', sheetId, title: title || 'Sheets update', summary, lines: [], link, table: { columns, rows } };
+        return { kind: 'summary', format: 'sheet', sheetId, title: title || 'Sheets update', summary, lines: [], link, table: { columns, rows } };
       }
-      return { kind: 'summary', sheetId, title: title || 'Sheets details', summary, link,
+      return { kind: 'summary', format: 'sheet', sheetId, title: title || 'Sheets details', summary, link,
         lines: type === 'sheet_list' ? itemLabels(inline.items, 10) : fields(inline, 10) };
     }
     case 'presentation_tool_output': {
@@ -99,7 +99,7 @@ export function readToolPreview(name: string, output: unknown, directMetadata: u
       const deck = parsePresentation(metadata);
       if (deck && type !== 'presentation_templates') return { kind: 'presentation', deck };
       const url = previewUrl(metadata.download_url);
-      return { kind: 'summary', title: title || 'Presentation', summary,
+      return { kind: 'summary', format: 'slides', title: title || 'Presentation', summary,
         lines: type === 'presentation_templates' ? itemLabels(inline.templates, 12) : itemLabels(inline.slides, 12),
         link: url ? { url, label: 'Download PowerPoint' } : undefined };
     }
@@ -115,7 +115,7 @@ export function readToolPreview(name: string, output: unknown, directMetadata: u
       const lines = type === 'terminal' ? [text(inline.command), text(inline.status), text(inline.stdout_preview), text(inline.stderr_preview)].filter(Boolean)
         : type === 'list' ? itemLabels(inline.items, 8) : type === 'kv' ? fields(inline, 8)
           : type === 'text' ? [text(inline.text_preview) || summary].filter(Boolean) : [];
-      if (lines.length) return { kind: 'summary', title, summary: type === 'text' ? '' : summary, lines };
+      if (lines.length) return { kind: 'summary', format: type === 'terminal' || type === 'text' ? type : undefined, title, summary: type === 'text' ? '' : summary, lines };
       return;
     }
     default: return servicePreview(name, output, args, previewUrl);
