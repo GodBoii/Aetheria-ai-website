@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { isRecord } from '../onboarding/model';
 import { previewUrl, type ToolPreview } from './tool-preview';
+import { HomeIcon } from '../home/HomeIcon';
 import { SourceLink } from './SourceLink';
 import { PresentationCard } from './PresentationCard';
 
@@ -26,7 +27,7 @@ function ImagePreview({ preview, request }: { preview: Extract<ToolPreview, { ki
 
   if (failed || (!source && !preview.artifactId)) return <p role="status">Image preview unavailable.</p>;
   if (!source) return <p role="status">Loading image…</p>;
-  return <a href={source} target="_blank" rel="noopener noreferrer">
+  return <a className="result-image" href={source} target="_blank" rel="noopener noreferrer">
     <img src={source} alt={preview.title} loading="lazy" referrerPolicy="no-referrer" onError={() => {
       if (needsRefresh || !preview.artifactId) setFailed(true);
       else { setSource(''); setNeedsRefresh(true); }
@@ -36,14 +37,27 @@ function ImagePreview({ preview, request }: { preview: Extract<ToolPreview, { ki
 
 export function ToolResultPreview({ preview, request }: { preview: ToolPreview; request: ApiRequest }) {
   const [showAll, setShowAll] = useState(false);
-  if (preview.kind === 'sheets') return <>{preview.previews.map((item, index) =>
-    <div key={index}><ToolResultPreview preview={item} request={request} /></div>)}</>;
-  if (preview.kind === 'results') return <ul className="activity-results">
-    {preview.rows.map((row, index) => <li key={index}>
-      {row.href ? <SourceLink url={row.href} title={row.title} thumbnail={row.thumbnail} />
-        : <div className="source-copy">{row.title}{row.detail && <small>{row.detail}</small>}</div>}
-    </li>)}
-  </ul>;
+  if (preview.kind === 'sheets') return <div className="sheet-results">
+    {preview.previews.map((item, index) => <section key={index}>
+      <strong>{item.title}</strong>
+      <ToolResultPreview preview={item} request={request} />
+    </section>)}
+  </div>;
+  if (preview.kind === 'results') {
+    const { group, rows } = preview;
+    const icon = group === 'mail' ? 'send' : group === 'pulls' ? 'code'
+      : group === 'read-files' || group === 'vault' ? 'book' : group === 'written-files' ? 'pencil'
+      : group === 'mail-actions' || group === 'changes' ? 'check' : 'list';
+    return <ul className="activity-results">
+      {rows.map((row, index) => <li key={index}>
+        {row.href ? <SourceLink url={row.href} title={row.title} thumbnail={row.thumbnail} />
+          : <div className="result-item">
+            <span className="source-icon" aria-hidden="true"><HomeIcon name={icon} /></span>
+            <div className="source-copy">{row.title}{row.detail && <small>{row.detail}</small>}</div>
+          </div>}
+      </li>)}
+    </ul>;
+  }
   if (preview.kind === 'presentation') return <PresentationCard presentation={preview.deck} />;
   if (preview.kind === 'image') return <ImagePreview preview={preview} request={request} />;
   if (preview.kind === 'search') {
@@ -57,16 +71,18 @@ export function ToolResultPreview({ preview, request }: { preview: ToolPreview; 
       </button>}
     </>;
   }
-  return <>
-    {preview.title && <strong>{preview.title}</strong>}
+  return <div className="result-summary">
     {preview.summary && <div>{preview.summary}</div>}
-    {preview.lines.length > 0 && <div className="reasoning-text">{preview.lines.join('\n')}</div>}
-    {preview.table && <div className="reasoning-preview-table"><table>
+    {preview.lines.length > 0 && (preview.format === 'terminal'
+      ? <pre className="terminal-result">{preview.lines.join('\n')}</pre>
+      : preview.format === 'text' ? <div>{preview.lines.join('\n')}</div>
+        : <ul className="result-lines">{preview.lines.map((line, index) => <li key={index}>{line}</li>)}</ul>)}
+    {preview.table && <div className="reasoning-preview-table" tabIndex={0} role="region" aria-label={preview.title + ' data'}><table>
       {preview.table.columns.length > 0 && <thead><tr>{preview.table.columns.map((column, index) =>
         <th key={index} scope="col">{column}</th>)}</tr></thead>}
       <tbody>{preview.table.rows.map((row, index) => <tr key={index}>{row.map((cell, position) =>
         <td key={position}>{cell}</td>)}</tr>)}</tbody>
     </table></div>}
     {preview.link && <SourceLink url={preview.link.url} title={preview.link.label} />}
-  </>;
+  </div>;
 }
