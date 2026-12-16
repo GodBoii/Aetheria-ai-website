@@ -10,15 +10,15 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
 
-  async function copy(answer: string) {
+  async function copy(text: string, kind: 'prompt' | 'response' = 'response') {
     setClipboardStatus('');
     setError('');
     try {
-      await navigator.clipboard.writeText(answer);
-      setClipboardStatus('Response copied.');
+      await navigator.clipboard.writeText(text);
+      setClipboardStatus(kind === 'prompt' ? 'Prompt copied.' : 'Response copied.');
       setSharedResponse(undefined);
     } catch {
-      setError('Could not copy the response.');
+      setError(`Could not copy the ${kind}.`);
     }
   }
 
@@ -46,6 +46,17 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
 }
 
 type Actions = ReturnType<typeof useReplyActions>;
+
+export function PromptActions({ prompt, actions }: { prompt: string; actions: Actions }) {
+  if (!prompt.trim()) return null;
+  return (
+    <div className="response-actions prompt-actions">
+      <button type="button" aria-label="Copy prompt" title="Copy prompt" onClick={() => void actions.copy(prompt, 'prompt')}>
+        <HomeIcon name="copy" />
+      </button>
+    </div>
+  );
+}
 
 export function ReplyActions({ turn, actions }: { turn: ExportTurn; actions: Actions }) {
   return (
