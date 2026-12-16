@@ -27,19 +27,18 @@ function SiteIcon({ host, search }: { host: string; search: boolean }) {
   </span>;
 }
 
-type Props = { url: string; title?: string; detail?: string; thumbnail?: string };
+type Props = { url: string; title?: string; thumbnail?: string };
 
-export function SourceLink({ url, title, detail, thumbnail }: Props) {
+export function SourceLink({ url, title, thumbnail }: Props) {
   const page = new URL(url);
   const host = page.hostname.replace(/^www\./, '');
   const path = page.pathname === '/' ? '' : page.pathname;
-  const subtitle = title ? detail || host : path + page.search + page.hash;
   return <a className="source-link" href={url} title={url} aria-label={title || url}
     target="_blank" rel="noopener noreferrer">
     {thumbnail ? <img className="source-thumbnail" src={thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" />
       : <SiteIcon key={host} host={host} search={!title} />}
-    <span className="source-copy"><bdi>{title || page.host}</bdi>
-      {subtitle && <small dir="ltr">{subtitle}</small>}
+    <span className="source-copy" dir="ltr"><bdi>{title || page.host}</bdi>
+      {!title && <span>{path + page.search + page.hash}</span>}
     </span>
     <svg className="source-arrow" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor"
       strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" aria-hidden="true">
