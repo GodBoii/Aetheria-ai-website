@@ -1,0 +1,103 @@
+/* Installed in Office Kit's shadow root. Keep the document's slide styles intact. */
+.ok-editor.ok-shell {
+    color-scheme: var(--deck-scheme);
+    --ok-bg: var(--artifact-surface);
+    --ok-panel: var(--artifact-header-surface);
+    --ok-panel-2: var(--ok-bg);
+    --ok-ribbon: var(--ok-panel);
+    --ok-ribbon-active: var(--ok-bg);
+    --ok-canvas-bg: var(--deck-canvas);
+    --ok-text: var(--deck-ink);
+    --ok-text-2: var(--deck-muted);
+    --ok-text-3: var(--deck-muted);
+    --ok-border: color-mix(in srgb, var(--ok-text) 13%, var(--ok-panel));
+    --ok-border-strong: color-mix(in srgb, var(--ok-text) 26%, var(--ok-panel));
+    --ok-hover: color-mix(in srgb, var(--ok-text) 8%, var(--ok-panel));
+    --ok-accent: var(--deck-accent);
+    --ok-accent-2: var(--deck-accent);
+    --ok-selected: color-mix(in srgb, var(--ok-accent) 15%, var(--ok-panel));
+    --ok-selected-border: var(--ok-accent);
+    --ok-on-accent: contrast-color(var(--ok-accent));
+    --ok-radius: 6px;
+    --ok-radius-lg: 10px;
+    --ok-font: var(--font-sans, system-ui, sans-serif);
+    --ok-nav-w: clamp(112px, 13vw, 208px);
+}
+.ok-editor .topbar.compact { padding-inline: 12px; gap: 12px; }
+.ok-editor .topbar .filename { visibility: hidden; }
+.ok-editor .topbar .right { margin-left: auto; }
+.ok-editor .canvas-shell .guide { background: var(--ok-accent); }
+.ok-editor .tabs .tab { padding-inline: 12px; border-radius: 0; }
+.ok-editor #ribbon-panel .home .cluster { padding-inline: 10px; }
+.ok-editor #ribbon-panel .font-buttons { gap: 3px; }
+.ok-editor #ribbon-panel .font-buttons button { min-width: 26px; }
+.ok-editor .statusbar .zoom .zbtn { width: 24px; height: 24px; }
+.ok-editor .statusbar .zoom { gap: 4px; }
+.ok-editor .tabs .tab.active { color: var(--ok-text); }
+.ok-editor .statusbar { padding-inline: 14px; }
+.ok-editor .statusbar :is(.language, .a11y) { color: var(--ok-text-2); }
+.ok-editor :is(.topbar, .statusbar, #ribbon-panel) button {
+    font-family: inherit;
+    border-radius: var(--ok-radius);
+}
+.ok-editor :is(.topbar, #ribbon-panel, .statusbar) button:focus-visible {
+    outline: 2px solid var(--ok-accent);
+    outline-offset: -2px;
+}
+.ok-editor #ribbon-panel button[aria-pressed=true],
+.ok-editor .actions button.share,
+.ok-editor :is(.menu, .menubar) :is(.item, button):hover:not(:disabled) {
+    background: var(--ok-selected);
+    color: var(--ok-text);
+    border-color: var(--ok-border-strong);
+}
+.ok-editor .actions button.share:hover:not(:disabled) {
+    background: var(--ok-hover);
+    color: var(--ok-text);
+}
+
+/* Keep the library's editable notes, slide switching and undo stack. */
+.ok-editor .statusbar > [data-deck-notes] { display: none; }
+.ok-editor .slide-workspace .notes-pane {
+    position: absolute;
+    z-index: 12;
+    top: 8px;
+    right: 12px;
+    width: min(420px, calc(100% - 24px));
+    height: min(360px, 85%) !important; /* Overrides the inline footer height. */
+    max-height: none;
+    background: var(--ok-panel);
+    padding: 44px 16px 16px;
+    border: 1px solid var(--ok-border-strong);
+    border-radius: 12px;
+    box-shadow: 0 10px 40px #0003;
+}
+.ok-editor .notes-pane::before {
+    content: "Speaker notes & credits";
+    position: absolute;
+    top: 13px;
+    font-weight: 600;
+    font-size: 14px;
+}
+.ok-editor .notes-pane .resize { display: none; }
+.ok-editor .notes-pane .placeholder { top: 48px; }
+.ok-editor .notes-pane [role=textbox] {
+    overflow-wrap: anywhere;
+    color: var(--ok-text);
+    background: var(--ok-bg);
+    border-radius: 6px;
+    padding: 10px;
+    box-sizing: border-box;
+}
+
+/* Preserve the editor's grid tracks and resizing logic while focusing the canvas. */
+:host([data-focus]) .ok-editor.ok-shell { grid-template-rows: 0 0 minmax(0, 1fr) auto; }
+:host([data-focus]) .ok-editor > :is(.topbar, .topbar + div),
+:host([data-focus]) .ok-editor .thumbnail-pane { visibility: hidden; overflow: hidden; }
+:host([data-focus]) .ok-editor .ok-body:has(> .thumbnail-pane) { --ok-nav-w: 0px; }
+
+@media (max-width: 768px) {
+    .ok-editor.ok-shell { --ok-nav-w: 96px; }
+    .ok-editor .statusbar :is(.language, .a11y) { display: none; }
+    .ok-editor .tabs .tab { padding-inline: 8px; }
+}
