@@ -35,10 +35,18 @@ function ImagePreview({ preview, request }: { preview: Extract<ToolPreview, { ki
 
 export function ToolResultPreview({ preview, request }: { preview: ToolPreview; request: ApiRequest }) {
   const [showAll, setShowAll] = useState(false);
+  if (preview.kind === 'sheets') return <>{preview.previews.map((item, index) =>
+    <div key={index}><ToolResultPreview preview={item} request={request} /></div>)}</>;
+  if (preview.kind === 'results') return <ul className="activity-results">
+    {preview.rows.map((row, index) => <li key={index}>
+      {row.thumbnail && <img src={row.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+      <span>{row.href ? <a href={row.href} target="_blank" rel="noopener noreferrer">{row.title}</a> : row.title}
+        {row.detail && <small>{row.detail}</small>}</span>
+    </li>)}
+  </ul>;
   if (preview.kind === 'presentation') return <PresentationCard presentation={preview.deck} />;
   if (preview.kind === 'image') return <ImagePreview preview={preview} request={request} />;
   if (preview.kind === 'search') {
-    if (preview.message) return <p role="status">{preview.message}</p>;
     return <>
       <ul className="reasoning-preview-links">
         {(showAll ? preview.links : preview.links.slice(0, 5)).map(url =>
