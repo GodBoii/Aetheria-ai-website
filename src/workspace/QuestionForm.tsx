@@ -30,11 +30,18 @@ export function QuestionForm({ value, onSubmit, onStop }: {
   }
   return (
     <form className="conversation-panel" onSubmit={event => void submit(event)}>
-      <h2>Aetheria has a question</h2>
+      <h2>{value.questions.some(question => question.approval) ? 'Permission required' : 'Aetheria has a question'}</h2>
       {value.questions.map(question => (
         <fieldset key={question.id} disabled={state === 'sending'}>
           <legend>{question.title}</legend>
-          {question.choices.length ? question.choices.map(choice => (
+          {question.approval && question.taskDetails && <details className="approval-details">
+            <summary>View full task</summary>
+            <div tabIndex={0} role="region" aria-label="Full task">{question.taskDetails}</div>
+          </details>}
+          {question.approval === 'aetheria-computer' &&
+            <p>To allow this task, open this conversation in the Aetheria desktop app with the same account.</p>}
+          {question.choices.length ? question.choices.map(choice =>
+            question.approval === 'aetheria-computer' && choice === 'Allow once' ? null : (
             <label key={choice}><input type={question.multi ? 'checkbox' : 'radio'} name={question.id} value={choice} /> {choice}</label>
           )) : <input name={question.id} aria-label={question.title} maxLength={4000} required />}
         </fieldset>
