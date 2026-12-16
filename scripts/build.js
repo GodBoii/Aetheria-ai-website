@@ -4,6 +4,10 @@ const crypto = require('node:crypto');
 
 const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
+for (const name of ['pptx', 'pptx-preview', 'pptx-editor']) {
+    fs.copyFileSync(path.join(root, 'node_modules', '@office-kit', name, 'LICENSE'),
+        path.join(dist, `office-kit-${name}-LICENSE.txt`));
+}
 const indexHtml = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 const staticFiles = [
     'robots.txt', 'sitemap.xml', 'manifest.json', 'sw.js', '.well-known',
