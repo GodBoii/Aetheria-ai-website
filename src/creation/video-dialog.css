@@ -1,0 +1,46 @@
+.video-edit-launch, .video-edit-dialog > :is(header, [role]) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid #89949f55;
+  background: #89949f14;
+  color: inherit;
+  border-radius: 9px;
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.video-edit-launch { justify-self: center; margin-block: 5px; }
+.video-edit-launch svg { width: 16px; height: 16px; }
+.video-edit-launch:hover, .video-edit-dialog > header button:hover { background: #89949f30; }
+dialog.video-edit-dialog {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  background: #101316;
+  color: #f2f6f9;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+  font: 500 14px/1.4 var(--font-sans, "Segoe UI", sans-serif);
+}
+.video-edit-dialog[open] { display: flex; flex-direction: column; }
+.video-edit-dialog > header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 14px;
+  border-bottom: 1px solid #ffffff18;
+}
+.video-edit-dialog > header button { flex: none; min-height: 36px; }
+.video-edit-dialog > header strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.video-edit-dialog > div[role] { margin: auto; padding: 20px; display: grid; gap: 16px; text-align: center; }
+.video-edit-dialog > .video-editor[hidden] { display: none; }
+@media (max-width: 680px) {
+  .video-edit-dialog > .video-editor { min-height: 508px; }
+  .video-edit-dialog > header { padding-inline: 8px; }
+}
