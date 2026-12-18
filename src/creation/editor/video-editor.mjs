@@ -1,0 +1,867 @@
+import { clamp, dimensions, trackedPosition, duration, frame, lengthOf, indexTimeline, newClip, split } from './video-timeline.mjs';
+import { openMedia, mix, encode } from './video-render.mjs';
+import { draftStore, validProject } from './video-draft.mjs';
+import { markup, inspector, panels, icon } from './video-controls.mjs';
+import { attachCaptions, parseCaptions, subtitles } from './video-captions.mjs';
+
+import { makeTrack, switchAngle, sourceAt } from './video-tracks.mjs';
+import { selectedTrack, trackLanes } from './video-track-controls.mjs';
+import { videoMonitor } from './video-monitor.mjs';
+import { mountTargets, motionSelection } from './video-targets.mjs';
+import { applyAlignment, syncAngles } from './video-sync.mjs';
+import { trackTargets, transcribeClip } from './video-analysis.mjs';
+
+const clock = seconds => Math.floor(seconds / 60) + ':' + (seconds % 60).toFixed(2).padStart(5, '0');
+
+export async function mountEditor(root, { blob, scope, name, save, signal, request }) {
+    const assets = new Map();
+    const original = await openMedia(blob, name, false, signal);
+    assets.set('original', original);
+    const fresh = () => ({ clips: [newClip('original', original.end)], ratio: '0', music: null, tracks: [], cuts: [] });
+    let project = fresh();
+    let store;
+    let warning = '';
+    try {
+        store = await draftStore(scope, blob);
+        const draft = await store.read();
+        if (draft) {
+            draft.project.tracks ??= [];
+            draft.project.cuts ??= [];
+            for (const [id, file] of draft.files) {
+                if (typeof id !== 'string' || id === 'original' || !(file instanceof Blob)) throw Error('Invalid import');
+                assets.set(id, await openMedia(file, file.name, draft.project.music?.source === id ||
+                    draft.project.tracks.some(t => t.kind === 'audio' && t.source === id), signal));
+            }
+            if (!validProject(draft.project, assets)) throw Error('Invalid edit list');
+            project = draft.project;
+        }
+    } catch (error) {
+        warning = 'Local draft unavailable. Edits will only last this session. ' + error.message;
+        store?.close();
+        store = null;
+    }
+    if (signal.aborted) {
+        store?.close();
+        return;
+    }
+    root.innerHTML = markup;
+    root.tabIndex = 0;
+    const $ = selector => root.querySelector(selector);
+    const button = key => $(`[data-action="${key}"]`);
+    const canvas = $('canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const track = $('.ve-track');
+    const seek = $('.ve-track input');
+    const zoom = $('.ve-tools input');
+    const message = $('.ve-message');
+    const status = $('small');
+    const options = { fps: '30', limit: '1920', motion: motionSelection(), track: null };
+    const undo = [];
+    const redo = [];
+    let time = 0;
+    let panel = 'Clip';
+    let playing = false;
+    let audio;
+    let stopMix;
+    let animation;
+    const monitor = videoMonitor(root, ctx, assets, signal, paint, error => { pause(); message.textContent = error; });
+    let lastControl;
+    let exporting;
+    let importing = false;
+    let drag;
+    let dragFrame;
+    function flushDrag() {
+        if (dragFrame === undefined) return;
+        cancelAnimationFrame(dragFrame);
+        dragFrame = undefined;
+        if (drag.edge) timeline();
+        if (drag.target) paint();
+        else position();
+    }
+    function scheduleDrag() {
+        dragFrame ??= requestAnimationFrame(flushDrag);
+    }
+    let pendingSave;
+    let revision = 0;
+    let timing;
+    const current = () => timing.locate(time);
+    const total = () => timing.duration;
+    status.textContent = store ? 'Local draft' : 'Session only';
+    message.textContent = warning;
+
+    function pause() {
+        if (!playing && !stopMix) {
+            monitor.pause();
+            return;
+        }
+        playing = false;
+        cancelAnimationFrame(animation);
+        monitor.pause();
+        stopMix?.();
+        stopMix = null;
+        button('play').innerHTML = icon('play');
+    }
+    signal.addEventListener('abort', () => {
+        cancelAnimationFrame(dragFrame);
+        dragFrame = undefined;
+        pause();
+        exporting?.abort();
+        if (audio) void audio.close();
+        flushSave();
+        store?.close();
+    }, { once: true });
+    window.addEventListener('pagehide', flushSave, { signal });
+
+    function paint() {
+        const { clip, sourceTime } = current();
+        monitor.paint(project, time, clip, sourceTime, panel, options.motion);
+    }
+
+    function position(refreshFields = true) {
+        const { clip, sourceTime, index } = current();
+        monitor.sync(project, time, clip, sourceTime, panel, playing);
+        $('output').textContent = clock(time) + ' / ' + clock(total());
+        seek.value = time;
+        $('.ve-line').style.left = time / total() * 100 + '%';
+        const selected = $('.ve-clips').children[index];
+        if (selected && !selected.hasAttribute('aria-current')) {
+            $('.ve-clips [aria-current]')?.removeAttribute('aria-current');
+            selected.setAttribute('aria-current', 'true');
+            if (refreshFields) fields();
+        }
+        monitor.paint(project, time, clip, sourceTime, panel, options.motion);
+        const scroll = $('.ve-scroll');
+        const x = time / total() * track.clientWidth;
+        if (!drag && (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth)) {
+            scroll.scrollLeft = x - scroll.clientWidth / 3;
+        }
+        const layer = panel === 'Tracks' && selectedTrack(project, options);
+        const target = layer || clip;
+        const at = layer ? sourceAt(layer, time) : sourceTime;
+        button('left').disabled = !!layer || index === 0;
+        button('right').disabled = !!layer || index === project.clips.length - 1;
+        button('remove').disabled = !layer && project.clips.length === 1;
+        button('split').disabled = at === null || Math.min(at - target.in, target.out - at) < frame - 1e-8;
+        for (const [key, name] of [['split','Split'],['copy','Duplicate'],['remove','Delete']]) {
+            const btn = button(key);
+            const title = name + (layer ? ' selected track' : ' main clip');
+            if (btn.title !== title) btn.title = title;
+        }
+    }
+
+    function jump(value) {
+        pause();
+        time = clamp(value, 0, total());
+        position();
+    }
+
+    async function play() {
+        if (playing) return pause();
+        if (time >= total()) time = 0;
+        audio ??= new AudioContext();
+        playing = true;
+        try {
+            await audio.resume();
+            if (!playing || signal.aborted) return;
+            const start = audio.currentTime - time;
+            stopMix = mix(audio, project, assets, time);
+            button('play').innerHTML = icon('pause');
+            function tick() {
+                if (!playing) return;
+                time = Math.min(total(), audio.currentTime - start);
+                if (time >= total()) pause();
+                position();
+                if (playing) animation = requestAnimationFrame(tick);
+            }
+            tick();
+        } catch (error) { pause(); message.textContent = error.message; }
+    }
+
+    function highlight(animate) {
+        const active = button(panel);
+        const bar = $('.ve-panels');
+        const pill = bar.querySelector('.t-tabs-pill');
+        if (!animate) pill.style.transition = 'none';
+        pill.style.transform = `translate(${active.offsetLeft}px,${active.offsetTop}px)`;
+        pill.style.width = active.offsetWidth + 'px';
+        pill.style.height = active.offsetHeight + 'px';
+        if (!animate) {
+            void pill.offsetWidth;
+            pill.style.transition = '';
+        }
+        if (active.offsetLeft < bar.scrollLeft || active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth) {
+            bar.scrollLeft = active.offsetLeft - (bar.clientWidth-active.offsetWidth)/2;
+        }
+        if (active.offsetTop < bar.scrollTop || active.offsetTop + active.offsetHeight > bar.scrollTop + bar.clientHeight) {
+            bar.scrollTop = active.offsetTop - (bar.clientHeight-active.offsetHeight)/2;
+        }
+    }
+
+    function fields() {
+        const { clip } = current();
+        canvas.classList.toggle('movable', ['Frame','Text','Tracks','Motion'].includes(panel));
+        canvas.title = panel === 'Frame' ? 'Drag to reframe' : panel === 'Text' ? 'Drag a visible title' : '';
+        const changed = root.dataset.panel !== panel;
+        root.dataset.panel = panel;
+        for (const p of panels) {
+            button(p).classList.add('t-tab');
+            button(p).setAttribute('aria-pressed', String(p === panel));
+        }
+        highlight(changed);
+        const names = { Clip: 'Timing', Frame: 'Transform', Color: 'Color adjustments', Text: 'Titles & captions',
+            Tracks: 'Layers', Motion: 'Motion tracking', Cameras: 'Multicam', Audio: 'Audio mix', Output: 'Export settings' };
+        $('.ve-inspector-title').textContent = names[panel];
+        if (changed) {
+            $('.ve-fields').scrollTop = 0;
+            if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                $('.ve-fields').animate([{ opacity: .35, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+                    { duration: 210, easing: 'cubic-bezier(.22,1,.36,1)' });
+            }
+        }
+        inspector($('.ve-fields'), panel, clip, assets.get(clip.source), project, assets, edit, action, options);
+    }
+
+    function captions() {
+        const lane = $('.ve-cues');
+        lane.replaceChildren();
+        const rows = [];
+        let offset = 0;
+        const seconds = total();
+        for (const clip of project.clips) {
+            for (const [i, title] of clip.titles.entries()) {
+                if (title.end <= clip.in || title.start >= clip.out) continue;
+                const start = offset + (Math.max(clip.in, title.start) - clip.in) / clip.speed;
+                const end = offset + (Math.min(clip.out, title.end) - clip.in) / clip.speed;
+                const cue = document.createElement('button');
+                cue.type = 'button';
+                cue.textContent = cue.title = title.text || 'Text';
+                cue.style.left = start / seconds * 100 + '%';
+                cue.style.width = (end - start) / seconds * 100 + '%';
+                let row = rows.findIndex(last => last <= start);
+                if (row < 0) row = rows.length;
+                rows[row] = end;
+                cue.style.top = row * 25 + 'px';
+                cue.onclick = () => {
+                    jump((start + end) / 2);
+                    action('Text');
+                    $('.ve-fields').querySelectorAll('textarea')[i]?.focus();
+                };
+                lane.append(cue);
+            }
+            offset += lengthOf(clip);
+        }
+        lane.style.height = rows.length * 25 + 'px';
+    }
+    function layers() {
+        const select = track => {
+            options.track = track.source;
+            panel = 'Tracks';
+            jump(Math.min(track.start, total()));
+            fields();
+            layers();
+        };
+        trackLanes($('.ve-layers'), project, assets, panel === 'Tracks' && selectedTrack(project, options), select,
+            (track, start) => {
+                checkpoint();
+                track.start = start;
+                select(track);
+                persist();
+            }, at => { panel = 'Cameras'; jump(at); fields(); paint(); });
+    }
+    const tiles = [];
+    function timeline(zoomOnly = false) {
+        if (!zoomOnly) {
+            layers();
+            captions();
+            $('.ve-clips [aria-current]')?.removeAttribute('aria-current');
+        }
+        const clips = $('.ve-clips');
+        while (tiles.length > project.clips.length) tiles.pop().tile.remove();
+        track.style.width = Number(zoom.value) * 100 + '%';
+        const trackWidth = track.clientWidth;
+        const ticks = Math.max(3, Math.floor(trackWidth / 80));
+        $('.ve-ruler').replaceChildren(...Array.from({ length: ticks }, (_, i) => {
+            const label = document.createElement('span');
+            label.textContent = clock(i * total() / ticks);
+            return label;
+        }));
+        seek.max = total();
+        for (const [i, clip] of project.clips.entries()) {
+            const asset = assets.get(clip.source);
+            if (!tiles[i]) {
+                const tile = document.createElement('button');
+                tile.type = 'button';
+                tile.dataset.index = i;
+                tile.innerHTML = '<i data-edge="in"></i><span></span><canvas></canvas><b></b><i data-edge="out"></i>';
+                tile.onclick = e => {
+                    if (!e.detail) jump(timing.start(i));
+                };
+                tiles.push({ tile, strip: tile.querySelector('canvas'), wave: tile.querySelector('b') });
+                clips.append(tile);
+            }
+            const entry = tiles[i];
+            const { tile, strip, wave } = entry;
+            const fraction = lengthOf(clip) / total();
+            if (!zoomOnly) {
+                tile.style.width = fraction * 100 + '%';
+                tile.title = `${i + 1} · ${asset.name} · ${clock(lengthOf(clip))}`;
+                tile.setAttribute('aria-label', tile.title);
+                tile.querySelector('span').textContent = (i + 1) + (clip.titles.length ? ' · T' : '');
+            }
+            const count = clamp(Math.round(trackWidth * fraction / 88), 1, 128);
+            if (entry.asset === asset && entry.from === clip.in && entry.to === clip.out && entry.count === count) continue;
+            Object.assign(entry, { asset, from: clip.in, to: clip.out, count });
+            strip.width = count * 96;
+            strip.height = 54;
+            const context = strip.getContext('2d');
+            for (let j = 0; j < count; j++) {
+                const center = clip.in + (j + .5) / count * (clip.out - clip.in);
+                const cell = asset.still ? 0 : Math.floor(center / asset.end * 10);
+                context.drawImage(asset.strip, cell * 96, 0, 96, 54, j * 96, 0, 96, 54);
+            }
+            wave.hidden = !asset.wave;
+            wave.style.backgroundImage = asset.wave ? 'url(' + asset.wave + ')' : '';
+            if (asset.wave) {
+                wave.style.backgroundSize = asset.end / (clip.out - clip.in) * 100 + '% 100%';
+                wave.style.backgroundPositionX = clip.in / (asset.end - clip.out + clip.in || 1) * 100 + '%';
+            }
+        }
+        const music = $('.ve-music');
+        const m = project.music;
+        music.hidden = !m || m.start >= total();
+        if (!music.hidden) {
+            const asset = assets.get(m.source);
+            const seconds = Math.min(total() - m.start, asset.end - m.in);
+            music.style.marginLeft = m.start / total() * 100 + '%';
+            music.style.width = seconds / total() * 100 + '%';
+            music.style.backgroundImage = 'url(' + asset.wave + ')';
+            music.style.backgroundSize = asset.end / seconds * 100 + '% 100%';
+            music.style.backgroundPositionX = m.in / (asset.end - seconds || 1) * 100 + '%';
+        }
+    }
+
+    function render(refreshFields = true) {
+        timing = indexTimeline(project.clips);
+        time = clamp(time, 0, total());
+        $('select').value = project.ratio;
+        const [width, height] = dimensions(project.ratio, original.width, original.height, 1280);
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        button('undo').disabled = !undo.length;
+        button('redo').disabled = !redo.length;
+        timeline();
+        position(refreshFields);
+    }
+    function checkpoint(control, keepPlaying = false) {
+        if (!keepPlaying) pause();
+        if (!control || control !== lastControl) {
+            undo.push({ project: structuredClone(project), time });
+            if (undo.length > 60) undo.shift();
+            redo.length = 0;
+        }
+        lastControl = control;
+        button('undo').disabled = false;
+        button('redo').disabled = true;
+    }
+    function flushSave() {
+        if (!pendingSave) return;
+        clearTimeout(pendingSave);
+        pendingSave = null;
+        const saving = revision;
+        store.write(project, assets).then(() => {
+            if (revision === saving) status.textContent = 'Saved locally';
+        }, error => {
+            if (revision !== saving) return;
+            status.textContent = 'Unsaved';
+            message.textContent = 'Draft save failed. ' + error.message;
+        });
+    }
+    function persist(defer = false) {
+        if (!store) return;
+        revision++;
+        status.textContent = 'Saving…';
+        clearTimeout(pendingSave);
+        pendingSave = setTimeout(flushSave, 240);
+        if (!defer) flushSave();
+    }
+    function edit(target, key, value, input) {
+        if (target === options) { target[key] = value; return; }
+        if (options.motion.targets.includes(target)) {
+            options.motion.placed = true;
+            target[key] = value;
+            paint();
+            return;
+        }
+        if (project.tracks.includes(target)) {
+            checkpoint(input);
+            if (target.kind === 'camera') delete target.sync;
+            target[key] = value;
+            if (['start', 'in', 'out'].includes(key)) {
+                if (target.kind !== 'camera') time = Math.min(target.start, total());
+                fields();
+            }
+            layers();
+            position(false);
+            persist(true);
+            return;
+        }
+        const { start, clip, sourceTime } = current();
+        checkpoint(input);
+        target[key] = value;
+        if (target === clip && ['in', 'out', 'speed'].includes(key)) {
+            time = start + clamp((sourceTime - clip.in) / clip.speed, 0, Math.max(0, lengthOf(clip) - .0001));
+            if (key === 'in') time = start;
+            if (key === 'out') time = start + Math.max(0, lengthOf(clip) - frame);
+            render(key !== 'speed');
+        } else {
+            if (target === project.music) { timeline(); position(false); }
+            if (key === 'start' || key === 'end') fields();
+            if (['text', 'start', 'end'].includes(key)) captions();
+            paint();
+        }
+        persist(Boolean(input));
+    }
+    root.addEventListener('change', () => { lastControl = null; flushSave(); });
+    const resize = new ResizeObserver(() => { if (root.clientWidth && !drag) { highlight(false); timeline(true); position(false); } });
+    resize.observe($('.ve-scroll'));
+    resize.observe($('.ve-panels'));
+    signal.addEventListener('abort', () => resize.disconnect(), { once: true });
+
+    async function runJob(label, work) {
+        exporting = new AbortController();
+        const progress = $('.ve-progress');
+        progress.hidden = false;
+        $('.ve-progress span').textContent = label;
+        $('progress').value = 0;
+        for (const el of root.children) if (el !== progress) el.inert = true;
+        try {
+            await work(value => { $('progress').value = value; }, exporting.signal);
+        } catch (error) {
+            message.textContent = exporting.signal.aborted ? 'Canceled.' : label + ' failed. ' + error.message;
+        } finally {
+            exporting = null;
+            progress.hidden = true;
+            for (const el of root.children) el.inert = false;
+        }
+    }
+
+    async function renderFile(progress, signal) {
+        const result = await encode(project, assets, Number(options.limit), Number(options.fps), progress, signal);
+        signal.throwIfAborted();
+        const saved = await save(name.replace(/\.[^.]+$/, '') + '-edited.' + result.extension, result.blob);
+        message.textContent = saved ? 'Download started · ' + result.extension.toUpperCase() : 'Save canceled.';
+    }
+
+    async function analyze(key, progress, signal) {
+        const { clip, sourceTime } = current();
+        const asset = assets.get(clip.source);
+        if (key === 'follow') {
+            const results = await trackTargets(asset, clip, project.ratio, original, sourceTime, options.motion.targets, progress, signal);
+            signal.throwIfAborted();
+            checkpoint();
+            const titles = [];
+            const stopped = [];
+            results.forEach(({ target, path, lost }, i) => {
+                if (lost) stopped.push(i+1);
+                if (path.length < 2) return;
+                titles.push({ text: results.length === 1 ? 'Tracked title' : (target.w ? 'Object ' : 'Point ') + (i+1),
+                    path, start: sourceTime, end: lost ? Math.min(clip.out,path.at(-1)[0]+1/15) : clip.out,
+                    color: '#ffffff', size: 6, x: target.x, y: Math.max(5,target.y-(target.h||0)/2-8) });
+            });
+            clip.titles.unshift(...titles);
+            message.textContent = titles.length + ' attached.' + (stopped.length ? ' Lost target ' + stopped.join(', ') : ' Drag the text to adjust its offset.');
+            options.motion = motionSelection();
+        } else {
+            const cues = await transcribeClip(asset.audio, clip, progress, signal, request);
+            signal.throwIfAborted();
+            checkpoint();
+            clip.titles = [...cues, ...clip.titles.filter(t => !t.automatic)];
+            message.textContent = cues.length + (cues.some(c => c.estimated)
+                ? ' captions added with estimated timing. Review before exporting.' : ' captions added. Review before exporting.');
+        }
+        panel = 'Text';
+        render();
+        persist();
+    }
+
+    let importKind;
+    const picker = $('input[type=file]');
+    picker.onchange = async () => {
+        const files = Array.from(picker.files);
+        if (!files.length) return;
+        importing = true;
+        picker.setAttribute('aria-busy', 'true');
+        status.textContent = 'Importing…';
+        try {
+            if (picker.accept === '.srt') {
+                const cues = parseCaptions(await files[0].text());
+                const clips = structuredClone(project.clips);
+                if (!attachCaptions(clips, cues)) throw Error('No subtitles overlap this timeline.');
+                checkpoint();
+                project.clips = clips;
+                status.textContent = 'Session only';
+                render();
+                persist();
+                return;
+            }
+            const items = [];
+            for (const file of files) {
+                const id = crypto.randomUUID();
+                const audioOnly = !picker.multiple || importKind === 'sound';
+                assets.set(id, await openMedia(file, file.name, audioOnly, signal));
+                const asset = assets.get(id);
+                items.push(newClip(id, asset.still ? 5 : asset.end));
+            }
+            signal.throwIfAborted();
+            if (['overlay','sound','angle'].includes(importKind)) {
+                const kind = { overlay: 'overlay', sound: 'audio', angle: 'camera' }[importKind];
+                const tracks = items.map(item => makeTrack(item.source, assets.get(item.source), kind, time >= total() ? 0 : time));
+                if (kind === 'camera' && project.clips.some(c => c.speed === 1 && assets.get(c.source).audio)) {
+                    status.textContent = 'Matching sound…';
+                    const results = await syncAngles(project, assets, () => {}, signal, tracks);
+                    signal.throwIfAborted();
+                    applyAlignment(results);
+                }
+                checkpoint();
+                if (time >= total()) time = 0;
+                project.tracks.push(...tracks);
+                if (kind !== 'camera') options.track = tracks.at(-1).source;
+            } else if (picker.multiple) {
+                checkpoint();
+                time = total();
+                project.clips.push(...items);
+            } else {
+                checkpoint();
+                project.music = { source: items[0].source, start: 0, in: 0, volume: .4 };
+            }
+            status.textContent = 'Session only';
+            render();
+            persist();
+        } catch (error) {
+            status.textContent = 'Import failed';
+            message.textContent = error.message;
+        } finally {
+            picker.value = '';
+            importKind = null;
+            importing = false;
+            picker.removeAttribute('aria-busy');
+        }
+    };
+
+    function action(key) {
+        if (key === 'cancel') return exporting?.abort();
+        if (exporting || importing || drag || button(key)?.disabled) return;
+        message.textContent = '';
+        if (key === 'play') return void play();
+        if (key.startsWith('cut:')) {
+            const cameras = [null, ...project.tracks.filter(t => t.kind === 'camera')];
+            const angle = cameras[Number(key.slice(4))];
+            if (angle === undefined || (angle && sourceAt(angle, time) === null)) {
+                message.textContent = 'This angle is unavailable at the playhead.';
+                return;
+            }
+            checkpoint(null, true);
+            switchAngle(project, angle?.source ?? null, time);
+            layers();
+            fields();
+            position(false);
+            persist();
+            root.focus({ preventScroll: true });
+            return;
+        }
+        pause();
+        if (key.startsWith('selectTrack:')) {
+            options.track = key.slice(12);
+            jump(selectedTrack(project, options).start);
+            fields();
+            layers();
+            return;
+        }
+        if (panels.includes(key)) {
+            panel = key;
+            fields();
+            $('.ve-fields').scrollTop = 0;
+            layers();
+            position(false);
+            return;
+        }
+        if (key === 'back' || key === 'next') return jump(time + (key === 'back' ? -frame : frame));
+        if (key === 'export') return void runJob('Export', renderFile);
+        if (key === 'sync') return void runJob('Aligning waveforms', async (progress, signal) => {
+            const results = await syncAngles(project, assets, progress, signal);
+            signal.throwIfAborted();
+            checkpoint();
+            const count = applyAlignment(results);
+            render();
+            persist();
+            message.textContent = count + ' of ' + results.length + ' cameras aligned. ' +
+                (count === results.length ? 'Preview the cut or undo to restore offsets.' : 'Check audio and adjust unmatched angles manually.');
+        });
+        if (['pointMode','boxMode','removeTarget','newTarget'].includes(key) || key.startsWith('target:')) {
+            const m = options.motion;
+            if (key.startsWith('target:')) m.active = Number(key.slice(7));
+            else if (key === 'newTarget') {
+                const target = m.box ? { x: 50, y: 50, w: 20, h: 20 } : { x: 50, y: 50 };
+                if (!m.placed && m.box) m.targets[0] = target;
+                else m.active = m.targets.push(target)-1;
+                m.placed = true;
+            } else if (key === 'removeTarget') {
+                m.targets.splice(m.active,1);
+                m.active = 0;
+                if (!m.targets.length) options.motion = motionSelection();
+            } else m.box = key === 'boxMode';
+            fields();
+            paint();
+            return;
+        }
+        if (key === 'follow' || key === 'transcribe') {
+            return void runJob(key === 'follow' ? 'Tracking' : 'Transcription',
+                (progress, signal) => analyze(key, progress, signal)).then(() => {
+                    if (key === 'follow' && panel === 'Text') $('textarea')?.select();
+                });
+        }
+        if (key === 'saveSrt') {
+            const text = subtitles(project.clips);
+            if (!text) { message.textContent = 'Add timed text before exporting subtitles.'; return; }
+            save(name.replace(/\.[^.]+$/, '') + '.srt', new Blob([text], { type: 'text/plain;charset=utf-8' }))
+                .catch(error => { message.textContent = error.message; });
+            return;
+        }
+        if (['add','music','importSrt','angle','overlay','sound'].includes(key)) {
+            importKind = key;
+            picker.multiple = ['add','angle','overlay','sound'].includes(key);
+            picker.accept = key === 'angle' ? 'video/*' : ['music','sound'].includes(key) ? 'audio/*'
+                : key === 'importSrt' ? '.srt' : 'video/*,image/png,image/jpeg,image/webp';
+            picker.click();
+            return;
+        }
+        if (key === 'clear') {
+            if (!store) { message.textContent = 'Draft storage unavailable.'; return; }
+            clearTimeout(pendingSave);
+            pendingSave = null;
+            revision++;
+            store.clear().then(() => { status.textContent = 'Draft deleted'; }, error => { message.textContent = error.message; });
+            return;
+        }
+        const { clips } = project;
+        const { clip, index, start, sourceTime } = current();
+        const activeLayer = panel === 'Tracks' && selectedTrack(project, options);
+        if (activeLayer && ['split','copy','remove','trimStart','trimEnd'].includes(key)) {
+            const at = sourceAt(activeLayer, time);
+            if (!['copy','remove'].includes(key) && button('split').disabled) {
+                message.textContent = 'Move the playhead inside this track.';
+                return;
+            }
+            checkpoint();
+            if (key === 'remove') project.tracks.splice(project.tracks.indexOf(activeLayer), 1);
+            if (key === 'trimStart') Object.assign(activeLayer, { in: at, start: time });
+            if (key === 'trimEnd') activeLayer.out = at;
+            if (key === 'copy' || key === 'split') {
+                const source = crypto.randomUUID();
+                const asset = assets.get(activeLayer.source);
+                const video = asset.video?.cloneNode();
+                if (video) {
+                    video.muted = true;
+                    signal.addEventListener('abort', () => {
+                        video.pause();
+                        video.removeAttribute('src');
+                        video.load();
+                    }, { once: true });
+                }
+                assets.set(source, { ...asset, video });
+                const next = { ...structuredClone(activeLayer), source };
+                if (key === 'split') {
+                    Object.assign(next, { in: at, start: time, fadeIn: 0 });
+                    Object.assign(activeLayer, { out: at, fadeOut: 0 });
+                }
+                project.tracks.splice(project.tracks.indexOf(activeLayer) + 1, 0, next);
+                options.track = source;
+            }
+            render();
+            persist();
+            return;
+        }
+        if (key === 'trimStart' || key === 'trimEnd') {
+            if (button('split').disabled) {
+                message.textContent = 'Move the playhead inside the clip to trim it.';
+                return;
+            }
+            edit(clip, key === 'trimStart' ? 'in' : 'out', sourceTime);
+            return;
+        }
+        if (key === 'undo' || key === 'redo') {
+            const [from, to] = key === 'undo' ? [undo, redo] : [redo, undo];
+            to.push({ project, time });
+            ({ project, time } = from.pop());
+            lastControl = null;
+        } else {
+            checkpoint();
+            const layer = selectedTrack(project, options);
+            if (key === 'hideTrack') layer.hidden = !layer.hidden;
+            if (key === 'muteTrack') layer.muted = !layer.muted;
+            if (key === 'key') layer.key = !layer.key;
+            if (key === 'raise' || key === 'lower') {
+                const overlays = project.tracks.filter(t => t.kind === 'overlay');
+                const other = overlays[overlays.indexOf(layer) + (key === 'raise' ? 1 : -1)];
+                if (other) {
+                    const a = project.tracks.indexOf(layer), b = project.tracks.indexOf(other);
+                    [project.tracks[a], project.tracks[b]] = [other, layer];
+                }
+            }
+            if (key.startsWith('drop:')) {
+                const source = key.slice(5);
+                project.tracks = project.tracks.filter(t => t.source !== source);
+                project.cuts = project.cuts.filter(c => c.source !== source);
+            }
+            if (key === 'undoCut') {
+                const i = project.cuts.findLastIndex(c => c.time <= time);
+                if (i >= 0) project.cuts.splice(i, 1);
+            }
+            if (key.startsWith('untrack:')) delete clip.titles[Number(key.slice(8))].path;
+            if (key === 'split') split(clips, time);
+            if (key === 'copy') {
+                clips.splice(index + 1, 0, structuredClone(clip));
+                time = start + lengthOf(clip);
+            }
+            if (key === 'remove') {
+                clips.splice(index, 1);
+                time = Math.min(start, duration(clips) - .0001);
+            }
+            if (key === 'left' || key === 'right') {
+                const dest = index + (key === 'left' ? -1 : 1);
+                clips.splice(index, 1);
+                clips.splice(dest, 0, clip);
+                time = duration(clips.slice(0, dest));
+            }
+            if (key === 'rotate') clip.rotation = (clip.rotation + 90) % 360;
+            if (key === 'mirror') clip.mirror = !clip.mirror;
+            if (key === 'center') Object.assign(clip, { scale: 1, x: 0, y: 0, rotation: 0, mirror: false, endFrame: null });
+            if (key === 'endFrame') clip.endFrame = clip.endFrame ? null :
+                { scale: Math.min(4, clip.scale * 1.2), x: clip.x, y: clip.y };
+            if (key === 'resetColor') Object.assign(clip, { brightness: 100, contrast: 100, saturation: 100, blur: 0 });
+            if (key === 'title') {
+                const at = Math.max(clip.in, Math.min(clip.out - frame, sourceTime));
+                clip.titles.unshift({ text: 'Your title', start: at, end: Math.min(at + 3 * clip.speed, clip.out),
+                    color: '#ffffff', x: 50, y: 80, size: 7 });
+                time = start + (at - clip.in) / clip.speed;
+            }
+            if (key.startsWith('removeTitle:')) clip.titles.splice(Number(key.split(':')[1]), 1);
+            if (key === 'removeMusic') project.music = null;
+            if (key === 'ratio') project.ratio = $('select').value;
+            if (key === 'reset') { project = fresh(); time = 0; }
+        }
+        render();
+        persist();
+        if (key === 'title') $('textarea').select();
+    }
+    root.onclick = event => {
+        const btn = event.target.closest('[data-action]');
+        if (btn) action(btn.dataset.action);
+    };
+    root.onkeydown = event => {
+        if (event.target.matches('input,textarea,select') || event.altKey) return;
+        const key = event.key.toLowerCase();
+        if (panel === 'Cameras' && /^[1-9]$/.test(key) && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            action('cut:' + (Number(key) - 1));
+            return;
+        }
+        const command = event.ctrlKey || event.metaKey
+            ? (key === 'z' ? event.shiftKey ? 'redo' : 'undo' : key === 'y' ? 'redo' : null)
+            : ({ ' ': 'play', s: 'split', q: 'trimStart', w: 'trimEnd', delete: 'remove', arrowleft: 'back', arrowright: 'next' })[key];
+        if (command) {
+            event.preventDefault();
+            event.stopPropagation();
+            action(command);
+        }
+    };
+    $('select').onchange = () => action('ratio');
+    seek.oninput = () => jump(seek.valueAsNumber);
+    zoom.oninput = () => {
+        zoom.style.setProperty('--value', (zoom.valueAsNumber-1)/11*100+'%');
+        timeline(true);
+        position(false);
+    };
+    const placeTarget = mountTargets(canvas, () => options.motion, () => { fields(); paint(); }, signal);
+    canvas.onpointerdown = event => {
+        if (drag || event.button !== 0 || !canvas.classList.contains('movable')) return;
+        pause();
+        const { clip, sourceTime } = current();
+        const rect = canvas.getBoundingClientRect();
+        const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+        const width = canvas.width * scale;
+        const height = canvas.height * scale;
+        const x = (event.clientX - rect.left - (rect.width - width) / 2) / width * 100;
+        const y = (event.clientY - rect.top - (rect.height - height) / 2) / height * 100;
+        if (panel === 'Motion') return placeTarget(event);
+        const movingText = panel === 'Text';
+        const target = movingText ? clip.titles.findLast(t => {
+            const pos = trackedPosition(t, sourceTime);
+            return t.start <= sourceTime && t.end > sourceTime &&
+                Math.abs(pos.y - y) < t.size * t.text.split('\n').length && Math.abs(pos.x - x) < 48;
+        }) : panel === 'Tracks' ? selectedTrack(project, options) : clip;
+        if (panel === 'Tracks' && (target?.kind !== 'overlay' || sourceAt(target, time) === null)) return;
+        if (!target) return;
+        canvas.setPointerCapture(event.pointerId);
+        drag = { target, movingText, width, height, x: target.x, y: target.y, left: event.clientX, top: event.clientY };
+    };
+    canvas.onpointermove = event => {
+        if (!drag || !canvas.hasPointerCapture(event.pointerId)) return;
+        if (!drag.changed) checkpoint();
+        drag.changed = true;
+        const min = drag.movingText ? 0 : -100;
+        const dx = (event.clientX - drag.left) / drag.width * 100;
+        const dy = (event.clientY - drag.top) / drag.height * 100;
+        drag.target.x = clamp(Math.round(drag.x + dx), min, 100);
+        drag.target.y = clamp(Math.round(drag.y + dy), min, 100);
+        if (drag.target.endFrame) {
+            const end = undo.at(-1).project.clips[current().index].endFrame;
+            drag.target.endFrame.x = clamp(Math.round(end.x + dx), min, 100);
+            drag.target.endFrame.y = clamp(Math.round(end.y + dy), min, 100);
+        }
+        scheduleDrag();
+    };
+    canvas.onlostpointercapture = () => {
+        flushDrag();
+        if (drag?.changed) { fields(); persist(); }
+        drag = null;
+    };
+    const atPointer = e => clamp((e.clientX - track.getBoundingClientRect().left) / track.clientWidth, 0, 1);
+    track.onpointerdown = e => {
+        const tile = e.target.closest('[data-index]');
+        if (!tile || drag || e.button !== 0) return;
+        pause();
+        track.setPointerCapture(e.pointerId);
+        const index = Number(tile.dataset.index);
+        drag = { index, edge: e.target.dataset.edge, x: e.clientX, total: total(), clip: { ...project.clips[index] } };
+        if (!drag.edge) jump(atPointer(e) * total());
+    };
+    track.onpointermove = e => {
+        if (!drag || !track.hasPointerCapture(e.pointerId)) return;
+        if (!drag.edge) {
+            time = atPointer(e) * total();
+            return scheduleDrag();
+        }
+        if (!drag.changed) {
+            if (Math.abs(e.clientX - drag.x) < 2) return;
+            checkpoint();
+            drag.changed = true;
+        }
+        const { index, edge, clip } = drag;
+        const value = clip[edge] + (e.clientX - drag.x) / track.clientWidth * drag.total * clip.speed;
+        const target = project.clips[index];
+        target[edge] = edge === 'in' ? clamp(value, 0, clip.out - frame)
+            : clamp(value, clip.in + frame, assets.get(clip.source).end);
+        timing = indexTimeline(project.clips);
+        time = timing.start(index) + (edge === 'in' ? 0 : Math.max(0, lengthOf(target) - frame));
+        scheduleDrag();
+    };
+    track.onlostpointercapture = () => {
+        flushDrag();
+        if (drag?.changed) persist();
+        drag = null;
+    };
+    render();
+    return pause;
+}
