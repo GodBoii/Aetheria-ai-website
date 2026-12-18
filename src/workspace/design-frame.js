@@ -25,6 +25,29 @@
   let selected = [];
   let hovered;
   let mode = 'edit';
+  let anchors = [];
+  let pinFrame = 0;
+  function placePins() {
+    if (!anchors.length || pinFrame) return;
+    pinFrame = requestAnimationFrame(() => {
+      pinFrame = 0;
+      const pins = [];
+      const counts = new Map();
+      for (const [key, id] of anchors) {
+        const rect = items.get(id)?.getBoundingClientRect();
+        if (!rect?.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight ||
+          rect.right <= 0 || rect.left >= innerWidth) continue;
+        const offset = counts.get(id) ?? 0;
+        counts.set(id, offset + 1);
+        pins.push({ key, offset, x: Math.max(0, rect.left) / innerWidth,
+          top: Math.max(0, rect.top) / innerHeight, bottom: rect.bottom / innerHeight });
+      }
+      send({ type: 'pins', pins });
+    });
+  }
+  addEventListener('scroll', placePins, { capture: true, passive: true });
+  addEventListener('resize', placePins);
+  const pinObserver = new ResizeObserver(placePins);
   const edits = new Map();
   const highlight = document.createElement('style');
   document.head.append(highlight);
@@ -41,6 +64,7 @@
     return parts.join(' > ');
   };
   function update() {
+    placePins();
     const active = items.get(selected.at(-1));
     const styles = {};
     let dimensions = '';
@@ -64,9 +88,11 @@
       const text = !node.childElementCount && !/^(IMG|INPUT|BR|HR|VIDEO|AUDIO|CANVAS|SOURCE)$/.test(node.tagName)
         ? node.textContent : undefined;
       const label = (node.getAttribute('aria-label') || node.getAttribute('alt') || node.textContent || node.localName).trim().replace(/\s+/g, ' ').slice(0, 70);
-      list.push({ id, parent: ids.get(node.parentElement), tag: node.localName, label, text });
+      const hint = (node.id ? '#' + node.id : '') + Array.from(node.classList, name => '.' + name).join('');
+      list.push({ id, parent: ids.get(node.parentElement), tag: node.localName, label, text, hint });
     }
     selected = selected.filter(id => items.has(id));
+    observePins();
     send({ type: 'tree', list });
     update();
   }
@@ -111,7 +137,37 @@
       'body [data-design-active]{outline:2px solid #009c83!important;outline-offset:2px!important;box-shadow:0 0 0 4px #66ffda40!important}';
   }
   setMode(mode);
+  function observePins() {
+    pinObserver.disconnect();
+    if (!anchors.length) return;
+    pinObserver.observe(document.body);
+    for (const [, id] of anchors) {
+      const node = items.get(id);
+      if (node) pinObserver.observe(node);
+    }
+    placePins();
+  }
+  addEventListener('keydown', event => {
+    if (mode === 'play' || !event.isTrusted || !(event.ctrlKey || event.metaKey) ||
+      event.target.isContentEditable || event.target.matches?.('input,textarea,select')) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    send({ type: 'history', redo: event.shiftKey || key === 'y' });
+  }, true);
   port.onmessage = ({ data }) => {
+    if (data.anchors) {
+      anchors = data.anchors;
+      observePins();
+    }
+    if (data.focusSelection || data.recenter) {
+      const node = items.get(selected.at(-1));
+      if (!node) return;
+      node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      if (data.recenter) return;
+      const { left, width, height } = node.getBoundingClientRect();
+      if (width && height) send({ type: 'focus', center: left + width / 2, width, height });
+    }
     if ('hover' in data) {
       hovered?.removeAttribute('data-design-hover');
       hovered = items.get(data.hover);
@@ -157,7 +213,8 @@
         edits.get(ids.get(record.target.parentElement))?.text === record.target.data)) return;
       pending = true;
       setTimeout(() => { pending = false; refresh(); }, 100);
-    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ['id', 'class'] });
     let frame;
     addEventListener('resize', () => {
       if (frame || !selected.length) return;
