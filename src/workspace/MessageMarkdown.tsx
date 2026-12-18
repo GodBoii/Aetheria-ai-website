@@ -1,3 +1,4 @@
+import { ChatVideo } from '../creation/VideoEditButton';
 import { createContext, memo, useContext, useEffect, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -43,7 +44,8 @@ function GeneratedMedia({ artifactId, kind }: { artifactId: string; kind: 'image
   const url = saved?.id === artifactId ? saved.url : undefined;
   if (!url && session && saved?.id !== artifactId) return <p role="status">Opening generated {kind}…</p>;
   if (!url) return <p role="status">Generated {kind} is unavailable.</p>;
-  if (kind === 'video') return <video className="canvas-playback" src={url} controls playsInline preload="metadata" aria-label="Generated video" />;
+  if (kind === 'video' && session) return <ChatVideo id={artifactId} title="Generated video" url={url}
+    request={session.request} conversationId={session.id} />;
   return <div className="output-generated-media">
     <PreviewViewer title="Generated Image" panByDefault>
       <OutputImage src={url} alt="Generated Image" />
