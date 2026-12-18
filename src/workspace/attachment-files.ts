@@ -18,7 +18,7 @@ const mediaTypes: Readonly<Record<string, string>> = {
   avi: 'video/x-msvideo', mkv: 'video/x-matroska', flv: 'video/x-flv', wmv: 'video/x-ms-wmv', pdf: 'application/pdf',
 };
 
-export function attachmentInfo(file: File) {
+export function attachmentInfo(file: Pick<File, 'name' | 'type'>) {
   const extension = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? '';
   const legacyText = Object.hasOwn(legacyTextTypes, extension);
   const mediaType = Object.hasOwn(mediaTypes, extension) ? mediaTypes[extension] : 'application/octet-stream';
@@ -33,7 +33,7 @@ export function attachmentInfo(file: File) {
   return { kind: 'binary', type, supported: /^(?:docx?|xlsx?|pptx?)$/.test(extension) } as const;
 }
 
-export function isVideo(file: File) { return attachmentInfo(file).kind === 'video'; }
+export function isVideo(file: Pick<File, 'name' | 'type'>) { return attachmentInfo(file).kind === 'video'; }
 
 export function fileKey(file: File) { return JSON.stringify([file.name, file.size, file.lastModified]); }
 
