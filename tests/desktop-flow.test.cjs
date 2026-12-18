@@ -2910,8 +2910,15 @@ test('Design opens a deployed multi-file project directly and edits script-gener
     assert.deepEqual(reads.toSorted(), ['tree', ...Object.keys(files)].toSorted());
     assert.equal(await page.locator('.design-dock').evaluate(node => getComputedStyle(node).animationName), 'none');
     await capture(page, 'design-layers');
+    await page.getByLabel('Find a layer').fill('.art');
+    assert.equal(await page.locator('.design-outline button').count(), 1);
     await page.getByLabel('Find a layer').fill('button');
     await page.locator('.design-outline button').click();
+    const initialWidth = await target.evaluate(node => node.ownerDocument.defaultView.innerWidth);
+    await button('Zoom to selection').click();
+    await page.waitForFunction(() => parseFloat(document.querySelector('.design-stage iframe').style.zoom) > 1);
+    assert.equal(await target.evaluate(node => node.ownerDocument.defaultView.innerWidth), initialWidth);
+    await button('Reset zoom').click();
     await button('Back to layers').click();
     await button('Phone · 390').click();
     await page.waitForFunction(() => document.querySelector('.design-stage iframe').style.width === '390px');
@@ -3015,6 +3022,8 @@ test('Coder design edits cloud HTML in place and retains drafts after a conflict
     const title = frame.locator('h1');
     await frame.locator('body[data-isolated="true"]').waitFor();
     await frame.locator('img[src^="data:image"]').waitFor();
+    await page.getByLabel('Find a layer').fill('#title');
+    await page.locator('.design-outline button').click();
     await title.click();
     assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), '35px');
     assert.equal(await page.evaluate(() => window.__previewExecuted), undefined);
@@ -3024,6 +3033,11 @@ test('Coder design edits cloud HTML in place and retains drafts after a conflict
     assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), '35px');
     await button('Redo').click();
     assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), '48px');
+    await title.click();
+    await page.keyboard.press('Control+z');
+    await frame.locator('h1:not([style])').waitFor();
+    await page.keyboard.press('Control+y');
+    await frame.locator('h1[style]').waitFor();
     await capture(page, 'design-cloud');
     await button('Save').click();
     await page.getByText('File saved.', { exact: true }).waitFor();
@@ -3037,6 +3051,11 @@ test('Coder design edits cloud HTML in place and retains drafts after a conflict
     assert.equal(writes[1].expected_revision, 'r2');
     assert.equal(await title.textContent(), 'Still editing');
     await capture(page, 'design-phone');
+    await button('Hide inspector').click();
+    const download = page.waitForEvent('download');
+    await button('Download draft').click();
+    assert.equal(fs.readFileSync(await (await download).path(), 'utf8'), writes[1].content);
+    assert.equal(writes.length, 2);
     page.once('dialog', dialog => dialog.accept());
     await page.keyboard.press('Escape');
     await button('Design').waitFor();
@@ -3045,6 +3064,7 @@ test('Coder design edits cloud HTML in place and retains drafts after a conflict
 
 test('Coder design preview selects an element and keeps project binding in the React chat', async t => {
     const { page, calls } = await fixture(t, { finished: true, reducedMotion: 'no-preference', serviceWorkers: 'allow' });
+    await page.addInitScript(() => { if (window === top) localStorage.setItem('theme-preference', 'light'); });
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('button', { name: 'Coder Workspace', exact: true }).click();
@@ -3063,6 +3083,23 @@ test('Coder design preview selects an element and keeps project binding in the R
     await page.getByRole('button', { name: 'Comments', exact: true }).click();
     await page.getByLabel('Describe changes').fill('Use a smaller heading');
     await page.getByRole('button', { name: 'Add comment' }).click();
+    const pin = page.getByRole('button', { name: 'View comment 1' });
+    await pin.click();
+    await page.getByText('1 selected · Project preview').waitFor();
+    await page.getByLabel('Describe changes').fill('Keep the heading left aligned');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    const second = page.getByRole('button', { name: 'View comment 2' });
+    await second.waitFor();
+    assert.equal(await coder.getAttribute('data-theme'), 'light');
+    await page.setViewportSize({ width: 320, height: 680 });
+    await capture(page, 'design-pins');
+    assert.ok(Math.abs((await pin.boundingBox()).x - (await second.boundingBox()).x) >= 26);
+    const heading = await preview.locator('h1').boundingBox();
+    assert.ok((await pin.boundingBox()).y >= heading.y + heading.height);
+    assert.ok(await page.locator('.design-dock').evaluate(node => node.scrollWidth <= innerWidth));
+    await second.click();
+    await page.getByRole('button', { name: 'Remove comment 2' }).click();
+    await page.getByRole('button', { name: 'Clear selection' }).click();
     await page.getByLabel('Describe changes').fill('Add more whitespace');
     await page.getByRole('button', { name: 'Send to Coder' }).click();
     await page.getByText('Fixture answer.', { exact: true }).waitFor();
@@ -3071,6 +3108,7 @@ test('Coder design preview selects an element and keeps project binding in the R
     assert.equal(sent.workspace_context.site_id, 'site-fixture');
     assert.match(sent.message, /#heading/);
     assert.match(sent.message, /Use a smaller heading/);
+    assert.doesNotMatch(sent.message, /left aligned/);
     assert.match(sent.message, /Add more whitespace/);
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
 });
