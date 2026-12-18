@@ -3,8 +3,22 @@ import type { DesignSite } from './design-site';
 import type { Change, Changes } from './design-document';
 import { DesignInspector } from './DesignInspector';
 import { DesignIcon, Devices, Tool } from './DesignTools';
+import { CoderIcon } from '../coder/CoderFiles';
 
-interface Item { id: number; parent?: number; label: string; tag: string; text?: string }
+interface Item { id: number; parent?: number; label: string; tag: string; text?: string; hint: string }
+interface Pin { key: string; x: number; top: number; bottom: number; offset: number }
+
+function pinPosition(pin: Pin, width: number, height: number) {
+  const right = Math.max(0, width - 28);
+  const x = Math.min(right, pin.x * width);
+  const columns = Math.floor(Math.max(x, right - x) / 30) + 1;
+  const left = x + (pin.offset % columns) * (x > right / 2 ? -30 : 30);
+  const row = Math.floor(pin.offset / columns);
+  const above = pin.top * height - 30;
+  const below = pin.bottom * height + 4;
+  const y = above >= 0 ? above - row * 30 : (below + 28 <= height ? below : 0) + row * 30;
+  return { left, top: Math.max(0, Math.min(height - 28, y)) };
+}
 interface Props {
   copy: boolean;
   site: DesignSite;
@@ -28,6 +42,7 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
   const stage = useRef<HTMLDivElement>(null);
   const inspector = useRef<HTMLElement>(null);
   const [available, setAvailable] = useState(0);
+  const [stageHeight, setStageHeight] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
   const [play, setPlay] = useState(false);
@@ -43,6 +58,8 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
   const [message, setMessage] = useState('');
   const [commenting, setCommenting] = useState(false);
   const [notes, setNotes] = useState<{ key: string; text: string; ids: number[] }[]>([]);
+  const [pins, setPins] = useState<Pin[]>([]);
+  const noteIndices = useMemo(() => new Map(notes.map((note, index) => [note.key, index])), [notes]);
   const [error, setError] = useState('');
   const changes = history[position];
   const dirty = changes !== saved;
@@ -61,15 +78,42 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
       depths.set(item.id, depth);
       const text = changes.get(item.id)?.text ?? item.text;
       const name = text || (item.tag === 'img' ? item.label : item.tag);
-      if (query && !(item.tag + ' ' + name + ' ' + item.label).toLowerCase().includes(query)) return [];
-      return [{ ...item, name, depth: query ? 0 : Math.min(5, depth) }];
+      if (query && !(item.tag + item.hint + ' ' + name + ' ' + item.label).toLowerCase().includes(query)) return [];
+      return [{ ...item, name, depth: Math.min(5, depth) }];
     });
   }, [elements, search, active, hiddenLayers, changes]);
 
   useLayoutEffect(() => { inspector.current?.scrollTo(0, 0); }, [id, commenting]);
+  useEffect(() => {
+    if (!ready) return;
+    const anchors = play ? [] : notes.filter(note => note.ids.length).map(note => [note.key, note.ids.at(-1)]);
+    port.current?.postMessage({ anchors });
+    if (!anchors.length) setPins([]);
+  }, [notes, play, ready]);
+
+  const viewport = width || available;
+  const fit = viewport && available ? Math.min(available / viewport, 1) : 1;
+  const scale = zoom / 100 * fit;
+  const focusSelection = useEffectEvent((center: number, w: number, h: number) => {
+    const canvas = stage.current;
+    if (!canvas || !available) return;
+    const next = Math.max(25, Math.min(400, Math.floor(85 * Math.min(available / w, canvas.clientHeight / h) / fit)));
+    setZoom(next);
+    requestAnimationFrame(() => {
+      canvas.scrollLeft = center * next / 100 * fit - canvas.clientWidth / 2;
+      port.current?.postMessage({ recenter: true });
+    });
+  });
+  const frameHistory = useEffectEvent((redo: boolean) => {
+    const next = position + (redo ? 1 : -1);
+    if (!busy && history[next]) step(next);
+  });
 
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setAvailable(Math.floor(entry.contentRect.width)));
+    const observer = new ResizeObserver(([entry]) => {
+      setAvailable(Math.floor(entry.contentRect.width));
+      setStageHeight(entry.contentRect.height);
+    });
     if (stage.current) observer.observe(stage.current);
     return () => observer.disconnect();
   }, []);
@@ -83,7 +127,7 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
     stage.current?.scrollTo(0, 0);
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       frame.current?.animate([{ opacity: .65, transform: 'scale(.985)' }, { opacity: 1, transform: 'scale(1)' }],
-        { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        { duration: 250, easing: 'cubic-bezier(.22,1,.36,1)' });
     }
   }
 
@@ -101,6 +145,9 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
       port.current = channel;
       channel.onmessage = ({ data }) => {
         if (data.type === 'navigate') follow(data.path);
+        if (data.type === 'focus') focusSelection(data.center, data.width, data.height);
+        if (data.type === 'history') frameHistory(data.redo);
+        if (data.type === 'pins') setPins(data.pins);
         if (data.type === 'tree') {
           setReady(true);
           setElements(new Map(data.list.map((node: Item) => [node.id, node])));
@@ -180,7 +227,7 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
       } else if ((!copy && output === model.output(saved)) || await onSave?.(output)) setSaved(changes);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to export HTML.'); }
   }
-  const scale = (zoom / 100) * (width && available ? Math.min(available / width, 1) : 1);
+  const failure = error || (notice?.error && notice.message);
   return <dialog className="react-design" ref={dialog} aria-label="Design preview" data-focus={hidden}
     onKeyDown={event => {
       if (!(event.ctrlKey || event.metaKey) || busy) return;
@@ -190,22 +237,22 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
         if (dirty || copy) void save(false);
       }
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-      if (key === 'z') {
+      if (key === 'z' || key === 'y') {
         event.preventDefault();
-        const next = position + (event.shiftKey ? 1 : -1);
+        const next = position + (event.shiftKey || key === 'y' ? 1 : -1);
         if (history[next]) step(next);
       }
     }}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (discard()) onClose(); }}>
     <header>
       <div className="design-identity">
-        <span className="design-mark"><DesignIcon name="layers" /></span>
+        <span className="design-mark"><CoderIcon name="design" /></span>
         <strong title={path}>Design</strong>
         {site.pages.length > 1
           ? <select aria-label="Website page" value={path} onChange={event => { if (discard()) navigate(event.target.value); }}>
             {site.pages.map(page => <option key={page.path} value={page.sourcePath}>{page.path}</option>)}
           </select> : <span className="design-path" title={path}>{path}</span>}
-        {dirty && <i title="Unsaved changes" aria-label="Unsaved changes" />}
+        {dirty && <span className="design-dirty" role="status" title="Unsaved changes">Unsaved</span>}
       </div>
       <Devices width={width} change={changeDevice} />
       <div className="design-actions">
@@ -219,14 +266,32 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
       </div>
     </header>
     <section className="design-workbench" aria-label="Website canvas">
+      {failure && <div className="design-recovery" role="alert"><span>{failure}</span>
+        {!error && <button onClick={() => void save(true)}><DesignIcon name="download" />Download draft</button>}
+      </div>}
       <div className="design-caption"><span>{copy ? 'Deployment' : 'Cloud workspace'}</span>
         {active && !play && <span className="design-measure">{active.tag} · {dimensions}</span>}
-        <span>{ready ? (width || Math.round(available / scale)) + ' px' : 'Rendering…'}</span>
+        <span>{ready ? viewport + ' px' : 'Rendering…'}</span>
       </div>
       <div ref={stage} className="design-stage">
-        <iframe title="Sandboxed project preview" ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer"
-          style={{ width: width || 100 / scale + '%', height: 100 / scale + '%', zoom: scale }}
-          srcDoc={site.preview} />
+        <div className="design-sheet" style={{ width: viewport * scale }}>
+          <iframe title="Sandboxed project preview" ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer"
+            style={{ width: viewport, height: 100 / scale + '%', zoom: scale }}
+            srcDoc={site.preview} />
+          {!play && pins.map(pin => {
+            const index = noteIndices.get(pin.key);
+            if (index === undefined) return null;
+            const note = notes[index];
+            return <button className="design-pin" key={pin.key} title={note.text} aria-label={'View comment ' + (index + 1)}
+              style={pinPosition(pin, viewport * scale, stageHeight)}
+              onClick={() => {
+                setCommenting(true);
+                setCollapsed(false);
+                choose(...note.ids);
+                requestAnimationFrame(() => document.getElementById(note.key)?.focus());
+              }}>{index + 1}</button>;
+          })}
+        </div>
       </div>
       <div className="design-dock" role="toolbar" aria-label="Canvas tools">
         <Tool icon="pointer" label="Edit" aria-pressed={!play && !commenting}
@@ -238,12 +303,12 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
         <Tool icon="play" label={play ? 'Resume editing' : 'Interact'} aria-pressed={play} disabled={!ready}
           onClick={() => interact(!play)}><span>{play ? 'Resume editing' : 'Interact'}</span></Tool>
         <hr />
-        <Tool icon="undo" label="Undo" disabled={!position || busy} onClick={() => step(position - 1)} />
-        <Tool icon="redo" label="Redo" disabled={position === history.length - 1 || busy} onClick={() => step(position + 1)} />
+        <Tool icon="undo" label="Undo" title="Undo (Ctrl/⌘ Z)" disabled={!position || busy} onClick={() => step(position - 1)} />
+        <Tool icon="redo" label="Redo" title="Redo (Ctrl/⌘ Shift Z)" disabled={position === history.length - 1 || busy} onClick={() => step(position + 1)} />
         <hr />
-        <Tool icon="minus" label="Zoom out" disabled={zoom <= 25} onClick={() => setZoom(zoom - 25)} />
-        <button className="design-zoom" aria-label="Reset zoom" title="Reset zoom" onClick={() => setZoom(100)}>{Math.round(scale * 100)}%</button>
-        <Tool icon="plus" label="Zoom in" disabled={zoom >= 200} onClick={() => setZoom(zoom + 25)} />
+        <Tool icon="minus" label="Zoom out" disabled={zoom <= 25} onClick={() => setZoom(Math.max(25, zoom - 25))} />
+        <button className="design-zoom" aria-label="Reset zoom" title="Fit to width" onClick={() => setZoom(100)}>{Math.round(scale * 100)}%</button>
+        <Tool icon="plus" label="Zoom in" disabled={zoom >= 400} onClick={() => setZoom(Math.min(400, zoom + 25))} />
       </div>
     </section>
     <aside ref={inspector} hidden={hidden} aria-label="Design inspector">
@@ -256,19 +321,21 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
       </div>
       {site.missing.length > 0 && <p role="alert">Missing files · {site.missing.slice(0, 3).join(', ')}</p>}
       {warning && <p role="alert">{warning}</p>}
-      {(error || notice?.error || (notice && !dirty)) && <p role={error || notice?.error ? 'alert' : 'status'}>{error || notice?.message}</p>}
+      {notice && !failure && !dirty && <p role="status">{notice.message}</p>}
       {targets.length > 0 && <div className="design-target"><code>{active?.tag}</code>
         <p aria-live="polite">{targets.length} selected · {targets.map(node => changes.get(node.id)?.text ?? node.label).join(', ')}</p>
+        <Tool icon="focus" label="Zoom to selection" onClick={() => port.current?.postMessage({ focusSelection: true })} />
         <Tool icon="close" label="Clear selection" onClick={() => choose()} /></div>}
       {!active && !commenting && <div className="design-outline">
-        <label className="design-search"><DesignIcon name="search" /><input type="search" placeholder="Find a layer"
+        <label className="design-search"><DesignIcon name="search" /><input type="search" placeholder="Text, tag, #id or .class"
           aria-label="Find a layer" value={search} onChange={event => setSearch(event.target.value)} /></label>
         {!layers.length && <p>{search ? 'No matching layers' : 'Waiting for the page to render…'}</p>}
         {layers.map(item => <button key={item.id} style={{ paddingLeft: 10 + item.depth * 13 }}
-          title={item.label} onMouseEnter={() => port.current?.postMessage({ hover: item.id })}
+          title={item.tag + item.hint + ' · ' + item.label} onMouseEnter={() => port.current?.postMessage({ hover: item.id })}
+          onFocus={() => port.current?.postMessage({ hover: item.id })} onBlur={() => port.current?.postMessage({ hover: null })}
           onMouseLeave={() => port.current?.postMessage({ hover: null })} onClick={() => choose(item.id)}>
           <DesignIcon name={item.tag === 'img' ? 'image' : item.text ? 'text' : 'box'} />
-          <span>{item.name}</span>{item.name !== item.tag && <small>{item.tag}</small>}
+          <span>{item.name}</span>{(item.hint || item.name !== item.tag) && <small>{item.hint || item.tag}</small>}
         </button>)}
       </div>}
       {!play && !commenting && active && id !== undefined && <fieldset disabled={busy}>
@@ -292,9 +359,9 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
         }}>Add comment</button>
         <button className="design-save" disabled={busy || (!message.trim() && !notes.length)}>Send to Coder</button>
         {notes.map((note, index) => <div className="design-note" key={note.key}>
-          <button type="button" onClick={() => {
+          <button type="button" id={note.key} onClick={() => {
             choose(...note.ids);
-          }}>{note.text}</button>
+          }}><b>{index + 1}</b>{note.text}</button>
           <button type="button" aria-label={'Remove comment ' + (index + 1)}
             onClick={() => setNotes(notes.filter(item => item !== note))}>×</button>
         </div>)}
