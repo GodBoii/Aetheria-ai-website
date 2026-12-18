@@ -1,6 +1,7 @@
+import { ChatVideo, VideoEditingContext } from '../creation/VideoEditButton';
 import { TurnFailure } from './TurnFailure';
 import { useThreadScroll } from './useThreadScroll';
-import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiRequest } from '../account-api';
 import { parseHistoryFiles, type HistoryFile } from '../history/history-data';
 import { HomeIcon } from '../home/HomeIcon';
@@ -104,7 +105,7 @@ function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id:
       {state.kind === 'error' && <><p className="conversation-error" role="alert">{state.message}</p><button type="button" onClick={() => setRetry(retry + 1)}>Retry</button></>}
       {state.kind === 'ready' && (state.files.length ? (
         <ul className="conversation-files">{state.files.map(file => <li key={file.id}>
-          <ContentFile file={file} request={request} theme={theme} />
+          <ContentFile conversationId={id} file={file} request={request} theme={theme} />
         </li>)}</ul>
       ) : <p>No files in this conversation.</p>)}
     </SecondaryDialog>
@@ -122,7 +123,10 @@ export function ConversationWindow({
   const [showContent, setShowContent] = useState(false);
   const [mobileView, setMobileView] = useState<CreationWorkView>();
   const [draftFiles, setDraftFiles] = useState<readonly File[]>([]);
-  const desktop = useCreationDesktop();
+  const responsiveDesktop = useCreationDesktop();
+  const [editingLayout, setEditingLayout] = useState<boolean>();
+  const desktop = editingLayout ?? responsiveDesktop;
+  const holdLayout = useCallback((editing: boolean) => setEditingLayout(editing ? desktop : undefined), [desktop]);
   const [desktopMode, setDesktopMode] = useState<boolean>();
   const [viewerHidden, setViewerHidden] = useState(false);
   const [viewerExpanded, setViewerExpanded] = useState(false);
@@ -337,6 +341,7 @@ export function ConversationWindow({
   };
 
   return (
+    <VideoEditingContext.Provider value={holdLayout}>
     <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons}
       aria-label={creation ? 'Creation Workspace' : 'Aetheria conversation'} data-creation={desktopViewer || undefined}
       data-creation-desktop={desktopViewer || undefined} data-creation-mobile={mobileCreation || undefined} hidden={!visible}>
@@ -388,10 +393,10 @@ export function ConversationWindow({
                       <HomeIcon name="play" /> Video Canvas
                     </button>;
                   })}
-                {turn.media.filter(item => !usePreview || item.kind !== 'video' || !item.artifactId).map(({ title, src, kind }, index) => (
+                {turn.media.filter(item => !usePreview || item.kind !== 'video' || !item.artifactId).map(({ title, src, kind, artifactId }, index) => (
                   <div key={`${title}-${index}`}>
                     <PreviewViewer title={title} panByDefault={kind !== 'video'}>
-                      {kind === 'video' ? <video className="conversation-media" src={src} controls playsInline preload="metadata" aria-label={title} />
+                      {kind === 'video' ? <ChatVideo className="conversation-media" id={artifactId} title={title} url={src} conversationId={id} request={request} />
                         : <div className="conversation-media"><OutputImage src={src} alt={title} /></div>}
                     </PreviewViewer>
                     {kind !== 'video' && <button type="button" onClick={() => setSelectedImage({ src, title })}>Open {title.toLowerCase()}</button>}
@@ -485,5 +490,6 @@ export function ConversationWindow({
         <a href={selectedImage.src} download="generated-image">Download image</a>
       </SecondaryDialog>}
     </main>
+    </VideoEditingContext.Provider>
   );
 }
