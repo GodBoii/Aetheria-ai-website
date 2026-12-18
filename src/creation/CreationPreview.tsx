@@ -1,3 +1,4 @@
+import { VideoEditButton } from './VideoEditButton';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ComponentProps, type PointerEvent } from 'react';
 import type { ApiRequest } from '../account-api';
 import { HomeIcon } from '../home/HomeIcon';
@@ -100,6 +101,10 @@ function VideoReview({ video, note, request, conversationId, active, canStage, o
       setTime(player.current.currentTime);
     }} />;
   return <div className="creation-review">
+    {source && <VideoEditButton request={request} back={video.readOnly ? 'Preview' : 'AI review'}
+      onOpen={() => player.current?.pause()} source={video.file
+        ? { kind: 'local', id: video.id, name: video.title, file: video.file }
+        : { kind: 'upload', id: video.id, name: video.title, url: source, conversationId }} />}
     {error ? <div className="creation-video-status" role="alert">
       <p>{error}</p>
       <button type="button" onClick={() => {
