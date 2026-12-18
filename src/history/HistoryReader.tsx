@@ -1,3 +1,4 @@
+import { ChatVideo } from '../creation/VideoEditButton';
 import { TurnFailure } from '../workspace/TurnFailure';
 import { memo, useContext, useEffect, useRef, useState } from 'react';
 import { useThreadScroll } from '../workspace/useThreadScroll';
@@ -81,7 +82,7 @@ function HistoryContent({ sessionId, request, theme, onClose }: { sessionId: str
         <ul>
           {content.value.map(file => (
             <li key={file.id}>
-              <ContentFile file={file} request={request} theme={theme} />
+              <ContentFile conversationId={sessionId} file={file} request={request} theme={theme} />
             </li>
           ))}
         </ul>
@@ -255,8 +256,8 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                       : run.confirming ? 'Confirming delivery…' : undefined} />
                   {run.plan?.run.id === turn.id && <MessageMarkdown text={run.plan.text} session={{ id: sessionId, request }} />}
                   {turn.answer && <MessageMarkdown text={turn.answer} complete={!active} media={turn.media} session={{ id: sessionId, request }} />}
-                  {turn.media.map(({ src, title, kind }) => (
-                    kind === 'video' ? <video key={src} className="canvas-playback" src={src} controls playsInline preload="metadata" aria-label={title} />
+                  {turn.media.map(({ src, title, kind, artifactId }) => (
+                    kind === 'video' ? <ChatVideo key={src} id={artifactId} title={title} url={src} conversationId={sessionId} request={request} />
                       : <PreviewViewer key={src} title={title} panByDefault><OutputImage src={src} alt={title} /></PreviewViewer>
                   ))}
                   <TurnFiles turn={turn} request={request} theme={theme} />
