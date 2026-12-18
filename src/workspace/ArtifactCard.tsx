@@ -1,3 +1,5 @@
+import { VideoEditButton } from '../creation/VideoEditButton';
+import { isVideo } from './attachment-files';
 import { useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { isRecord } from '../onboarding/model';
@@ -9,12 +11,16 @@ import type { Turn } from './useConversation';
 import type { HistoryFile } from '../history/history-data';
 import { uploadedPresentation } from './presentation';
 
-export function ContentFile({ file, request, theme }: { file: HistoryFile; request: ApiRequest; theme: 'dark' | 'light' }) {
-  if (file.artifactId) return <ArtifactCard file={{ id: file.artifactId, name: file.name }} request={request} theme={theme} />;
+export function ContentFile({ file, request, theme, conversationId }: { conversationId: string; file: HistoryFile; request: ApiRequest; theme: 'dark' | 'light' }) {
+  if (file.artifactId) return <ArtifactCard file={{ id: file.artifactId, name: file.name, mimeType: file.mimeType }} request={request} theme={theme} />;
+  const video = file.id.startsWith('upload-') && isVideo({ name: file.name, type: file.mimeType ?? '' })
+    && file.links.find(link => link.label === 'Open file' && link.href.startsWith('https://'));
   const url = uploadedPresentation(file);
   if (url) return <PresentationCard presentation={{ filename: file.name, url }} />;
   return <>
     <strong>{file.name}</strong>
+    {video && <VideoEditButton request={request} source={{ kind: 'upload', id: file.id.slice(7),
+      name: file.name, url: video.href, conversationId }} />}
     {file.links.length ? file.links.map(link =>
       <a key={link.label} href={link.href} target="_blank" rel="noreferrer">{link.label}</a>
     ) : <small>No preview available</small>}
@@ -36,7 +42,7 @@ export function TurnFiles({ turn, request, theme }: {
   </>;
 }
 
-export function ArtifactCard({ file, request, theme }: { file: { id: string; name: string }; request: ApiRequest; theme: 'dark' | 'light' }) {
+export function ArtifactCard({ file, request, theme }: { file: { id: string; name: string; mimeType?: string }; request: ApiRequest; theme: 'dark' | 'light' }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<File>();
@@ -85,6 +91,8 @@ export function ArtifactCard({ file, request, theme }: { file: { id: string; nam
   }
   if (/\.pptx$/i.test(file.name)) return <PresentationCard presentation={{ id: file.id, filename: file.name }} />;
   return <div className="conversation-artifact"><HomeIcon name="archive" /><strong>{file.name}</strong>
+    {isVideo({ name: file.name, type: file.mimeType ?? '' }) && <VideoEditButton request={request}
+      source={{ kind: 'artifact', id: file.id, name: file.name }} />}
     <button type="button" disabled={loading} onClick={() => void open('preview')}>Preview</button>
     <button type="button" disabled={loading} onClick={() => void open('download')}>{loading ? 'Opening…' : 'Download'}</button>
     {preview && <AttachmentPreview file={preview} theme={theme} sourcePreview onClose={() => setPreview(undefined)} />}
