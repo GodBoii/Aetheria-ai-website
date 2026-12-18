@@ -79,6 +79,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
     const videoSkills = [{ id: 'editing', name: 'Editing', instructions: 'Review cuts and pacing.' }];
     const videoSkillChoices = new Map();
     if (creation) await context.route(creationVideoUrl, route => route.fulfill({
+        headers: { 'access-control-allow-origin': '*' },
         path: path.join(root, 'tests', 'fixtures', 'creation-review.webm'),
         contentType: 'video/webm',
     }));
@@ -403,6 +404,222 @@ async function capture(page, name) {
     await page.screenshot({ path: path.join(screenshots, `${name}.png`), animations: 'disabled' });
 }
 
+test('layered export preserves key transparency, camera cuts, motion paths and timed captions', { timeout: 45000 }, async t => {
+    const { page, errors } = await fixture(t, { finished: true, creation: true, reducedMotion: 'no-preference' });
+    const mediaPage = await page.context().newPage();
+    await mediaPage.route(origin + '/test-media.mjs', route => route.fulfill({
+        path: path.join(root, 'node_modules/mediabunny/dist/bundles/mediabunny.min.mjs'), contentType: 'text/javascript',
+    }));
+    await mediaPage.route(origin + '/video-fixture', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await mediaPage.goto(origin + '/video-fixture');
+    const samples = await mediaPage.evaluate(async () => {
+        const media = await import('/test-media.mjs');
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 180;
+        const ctx = canvas.getContext('2d');
+        async function fixture(kind) {
+            const output = new media.Output({ format: new media.WebMOutputFormat(), target: new media.BufferTarget() });
+            const video = new media.CanvasSource(canvas, { codec: 'vp9', bitrate: 600000 });
+            const audio = new media.AudioBufferSource({ codec: 'opus', bitrate: 64000 });
+            output.addVideoTrack(video);
+            output.addAudioTrack(audio);
+            await output.start();
+            const sound = new AudioBuffer({ length: 96000, sampleRate: 48000 });
+            const samples = sound.getChannelData(0);
+            for (let i = 0; i < samples.length; i++) {
+                const t = i + (kind === 'angle' ? 9600 : 0);
+                samples[i] = (.02 + .3 * Math.abs(Math.sin(t*t*.000000006)) ** 5) * Math.sin(t/10);
+            }
+            await audio.add(sound);
+            audio.close();
+            for (let i = 0; i < 30; i++) {
+                ctx.fillStyle = { main: '#1111cc', angle: '#eeee22', overlay: '#00ff00' }[kind];
+                ctx.fillRect(0, 0, 320, 180);
+                if (kind === 'main') {
+                    ctx.fillStyle = 'white';
+                    ctx.fillRect(156 + 2*i, 86, 9, 9);
+                    ctx.fillRect(254 - 2*i, 34, 14, 14);
+                }
+                if (kind === 'overlay') {
+                    ctx.fillStyle = 'red';
+                    ctx.fillRect(0, 0, 40, 40);
+                }
+                await video.add(i/15, 1/15);
+            }
+            video.close();
+            await output.finalize();
+            return new File([output.target.buffer], kind + '.webm', { type: 'video/webm' });
+        }
+        const files = {};
+        for (const name of ['main','overlay','angle']) files[name] = Array.from(new Uint8Array(await (await fixture(name)).arrayBuffer()));
+        return files;
+    });
+    await page.bringToFront();
+    await page.goto(origin);
+    await signIn(page);
+    const body = Buffer.from(samples.main);
+    await page.route(creationVideoUrl, route => route.fulfill({ body, contentType: 'video/webm', headers: { 'access-control-allow-origin': '*' } }));
+    await page.route(backendOrigin + '/api/mic/dictate', route => {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204 });
+        const payload = route.request().postDataJSON();
+        assert.equal(route.request().headers().authorization, 'Bearer ' + token);
+        assert.ok(payload.timed && payload.format === 'wav' && Buffer.from(payload.audio, 'base64').toString('ascii', 0, 4) === 'RIFF');
+        return route.fulfill({ json: { segments: [{ start: .1, end: .6, text: 'Sample speech' }] } });
+    });
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByText('Saved trailer', { exact: true }).click();
+    await page.getByRole('button', { name: 'Content', exact: true }).click();
+    const launch = page.getByRole('complementary', { name: 'Conversation content' }).getByRole('button', { name: 'Edit video' }).first();
+    const click = key => page.click('[data-action="' + key + '"]');
+    const tool = key => page.click('[data-tool="' + key + '"]');
+    const job = async () => {
+        await page.waitForFunction(() => document.querySelector('.ve-progress').hidden);
+        return page.$eval('.ve-message', el => el.textContent);
+    };
+    const seek = time => page.$eval('.ve-track input', (el, value) => {
+        el.value = value;
+        el.dispatchEvent(new Event('input'));
+    }, time);
+    const add = async (kind, name) => {
+        const [picker] = await Promise.all([page.waitForEvent('filechooser'), tool(kind)]);
+        await picker.setFiles({ name: name + '.webm', mimeType: 'video/webm', buffer: Buffer.from(samples[name]) });
+        await page.waitForFunction(() => !document.querySelector('.ve-head input[aria-busy]'));
+        assert.equal(await page.$eval('.ve-message', el => el.textContent), '');
+    };
+    const open = async () => {
+        await launch.click();
+        await page.getByLabel('Edited video preview').waitFor();
+    };
+    await open();
+    await click('Motion');
+    const bounds = await (await page.$('.ve-stage canvas')).boundingBox();
+    const scale = Math.min(bounds.width/320,bounds.height/180);
+    const point = (x,y) => [bounds.x+bounds.width/2+(x-160)*scale,bounds.y+bounds.height/2+(y-90)*scale];
+    await page.mouse.click(...point(160,90));
+    await tool('boxMode');
+    await page.mouse.move(...point(249,29));
+    await page.mouse.down();
+    await page.mouse.move(...point(274,54), { steps: 5 });
+    await page.waitForSelector('.ve-lens', { state: 'visible' });
+    await page.mouse.up();
+    assert.equal(await page.locator('.ve-markers span').count(), 2);
+    await tool('follow');
+    assert.match(await job(), /2 attached/);
+    await click('Text');
+    await tool('transcribe');
+    assert.match(await job(), /captions added/);
+    assert.equal(await page.$eval('.ve-fields textarea', el => el.value), 'Sample speech');
+    await click('Tracks');
+    await add('sound', 'main');
+    await add('overlay', 'overlay');
+    assert.ok(await page.$('[data-tool="key"]'), JSON.stringify([errors, await page.$eval('.video-editor', el => el.innerText)]));
+    await tool('key');
+    assert.equal(await page.locator('.ve-layers button').count(), 2);
+    await seek(.5);
+    await click('split');
+    assert.equal(await page.locator('.ve-layers button').count(), 3);
+    assert.equal(await page.locator('.ve-clips button').count(), 1);
+    await click('undo');
+    await click('Cameras');
+    await add('angle', 'angle');
+    assert.match(await page.$eval('.ve-alignment', el => el.textContent), /Synced/);
+    await tool('sync');
+    assert.match(await job(), /1 of 1 cameras aligned/);
+    assert.ok(Math.abs(await page.$eval('[aria-label="Camera 2 offset (s)"]', el => el.valueAsNumber) - .2) < .02);
+    await seek(1);
+    await page.focus('.video-editor');
+    await page.keyboard.press('2');
+    await page.waitForSelector('[data-angle="1"][aria-pressed=true]');
+    await seek(1.7);
+    await page.focus('.video-editor');
+    await page.keyboard.press('1');
+    await page.waitForSelector('[data-angle="0"][aria-pressed=true]');
+    await capture(page, 'video-editor-angles');
+    await page.keyboard.press('Escape');
+    await open();
+    assert.equal(await page.locator('.ve-layers button').count(), 4);
+    assert.equal(await page.locator('.ve-layers [data-kind=camera]').count(), 2);
+    assert.equal(await page.locator('.ve-cues button').count(), 3);
+    const [download] = await Promise.all([page.waitForEvent('download'), click('export')]);
+    await mediaPage.bringToFront();
+    const frames = await mediaPage.evaluate(async bytes => {
+        const media = await import('/test-media.mjs');
+        const input = new media.Input({ source: new media.BlobSource(new Blob([new Uint8Array(bytes)])), formats: media.ALL_FORMATS });
+        const sink = new media.CanvasSink(await input.getPrimaryVideoTrack());
+        const pixels = [];
+        for (const time of [.25, 1.5, 1.85]) {
+            const ctx = (await sink.getCanvas(time)).canvas.getContext('2d');
+            const pixel = (x,y) => Array.from(ctx.getImageData(x,y,1,1).data);
+            // The tracked white title should move with the square even after a camera cut.
+            const strip = ctx.getImageData(0, 65, 320, 20).data;
+            const letters = [];
+            for (let i = 0; i < strip.length; i += 4) {
+                if (Math.min(strip[i], strip[i + 1], strip[i + 2]) > 175) letters.push(i / 4 % 320);
+            }
+            const second = ctx.getImageData(0, 13, 320, 20).data;
+            const object = [];
+            for (let i = 0; i < second.length; i += 4) {
+                if (Math.min(second[i], second[i+1], second[i+2]) > 175) object.push(i / 4 % 320);
+            }
+            const center = xs => xs.reduce((sum, x) => sum+x, 0) / xs.length;
+            pixels.push([pixel(10,10), pixel(240,130), center(letters), center(object)]);
+        }
+        input.dispose();
+        return pixels;
+    }, Array.from(fs.readFileSync(await download.path())));
+    assert.ok(frames.every(([red]) => red[0] > 210 && red[1] < 45), JSON.stringify(frames));
+    assert.ok(frames[0][1][2] > 150 && frames[1][1][1] > 185, JSON.stringify(frames));
+    assert.ok(frames[2][1][2] > 150 && frames[2][1][1] < 100, JSON.stringify(frames));
+    assert.ok(frames[1][2] - frames[0][2] > 25, JSON.stringify(frames));
+    assert.ok(frames[0][3] - frames[1][3] > 25, JSON.stringify(frames));
+    assert.deepEqual(errors, []);
+});
+
+test('Video editor shares cuts between saved Content and AI review and exports a playable file', async t => {
+    const { page, errors } = await fixture(t, { finished: true, creation: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByText('Saved trailer', { exact: true }).click();
+    await page.getByRole('button', { name: 'Open in Creation Workspace' }).click();
+    const review = page.locator('.creation-review');
+    await review.getByLabel('Frame note').fill('Keep this note');
+    await review.getByRole('button', { name: 'Edit video' }).click();
+    const editor = page.getByRole('dialog', { name: 'Video editor' });
+    const clips = editor.locator('.ve-clips button');
+    await editor.getByLabel('Edited video preview').waitFor();
+    await editor.getByRole('button', { name: 'Duplicate clip' }).click();
+    assert.equal(await clips.count(), 2);
+    await page.keyboard.press('Control+z');
+    assert.equal(await clips.count(), 1);
+    await page.keyboard.press('Control+Shift+z');
+    assert.equal(await clips.count(), 2);
+    await capture(page, 'video-editor-wide');
+    await page.setViewportSize({ width: 820, height: 900 });
+    await capture(page, 'video-editor-tablet');
+    assert.equal(await editor.evaluate(el => el.scrollWidth > el.clientWidth), false);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const [download] = await Promise.all([page.waitForEvent('download'), editor.getByLabel('Export video').click()]);
+    const bytes = fs.readFileSync(await download.path());
+    const duration = await page.evaluate(async encoded => {
+        const video = document.createElement('video');
+        video.src = 'data:video/' + (encoded.mp4 ? 'mp4' : 'webm') + ';base64,' + encoded.data;
+        await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = reject; });
+        return video.duration;
+    }, { data: bytes.toString('base64'), mp4: download.suggestedFilename().endsWith('.mp4') });
+    assert.ok(duration > 1.5 * await review.locator('video').evaluate(video => video.duration));
+    await page.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+    assert.equal(await review.getByLabel('Frame note').inputValue(), 'Keep this note');
+    await page.getByRole('button', { name: 'View session content', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Conversation content' }).getByText('Final cut.webm', { exact: true }).locator('..').getByRole('button', { name: 'Edit video' }).click();
+    await editor.getByLabel('Edited video preview').waitFor();
+    assert.equal(await clips.count(), 2);
+    await editor.getByRole('button', { name: /Back$/ }).click();
+    assert.deepEqual(errors, []);
+});
+
 test('Creation Workspace sends video jobs and reviews frames on desktop', async t => {
     const { page, calls, errors } = await fixture(t, { width: 1536, height: 864, finished: true, creation: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
@@ -615,6 +832,13 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     await library.getByRole('button', { name: 'First cut.webm' }).tap();
     await library.getByRole('button', { name: 'Final cut.webm' }).waitFor();
     await preview.getByRole('button', { name: 'Draw' }).waitFor();
+    await preview.getByRole('button', { name: 'Edit video' }).tap();
+    const editor = page.getByRole('dialog', { name: 'Video editor' });
+    await editor.getByLabel('Edited video preview').waitFor();
+    await editor.getByRole('button', { name: 'Motion', exact: true }).tap();
+    await capture(page, 'video-editor-phone');
+    assert.equal(await editor.evaluate(el => el.scrollWidth > el.clientWidth), false);
+    await editor.getByRole('button', { name: /AI review/ }).tap();
     const savedVideo = preview.getByLabel('First cut.webm', { exact: true });
     assert.equal(await savedVideo.evaluate(video => video.videoWidth), 96);
     assert.equal(await viewer.locator('.mobile-creation-panel').evaluate(panel => panel.scrollWidth > panel.clientWidth + 1), false);
