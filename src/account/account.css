@@ -202,6 +202,7 @@
 .account-stats { display: flex; flex-wrap: wrap; gap: 16px 28px; margin: 16px 0 0; }
 .account-stats dt { color: var(--account-muted); font-size: 12px; }
 .account-stats dd { color: var(--account-text); margin: 3px 0 0; font-weight: 600; }
+.account-periods + .account-periods { margin-top: 10px; }
 .account-periods { display: flex; flex-wrap: wrap; gap: 7px; }
 .account-periods button { color: var(--account-text); border: 1px solid var(--account-border); border-radius: 7px; background: transparent; padding: 6px 10px; cursor: pointer; }
 .account-periods button[aria-pressed="true"] { background: var(--account-hover); }
