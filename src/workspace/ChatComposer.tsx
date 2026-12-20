@@ -6,6 +6,7 @@ import { ToolsSubmenu } from './ToolSettings';
 import { ComposerAttachments } from './ComposerAttachments';
 import { MobileComposerMenu } from './MobileComposerMenu';
 import { ComposerVoiceBeam, DictationWave, SmartVoiceRing } from './ComposerVoice';
+import { useContextUploads } from './useContextUploads';
 import { useComposerVoice } from './useDictation';
 import { usePhoneComposer } from './usePhoneComposer';
 import { attachmentError, fileKey, isVideo, maxAttachments } from './attachment-files';
@@ -71,6 +72,7 @@ export function ChatComposer({
   useEffect(() => { if (creationDesktop) setPlan(false); }, [creationDesktop]);
   const plan = allowPlan && planEnabled;
   const [ultra, setUltra] = useState(initialUltra);
+  const { restoring, notice, clearNotice } = useContextUploads(request, context, files, setFiles, ultra);
   const [memory, setMemory] = useState(initialMemory);
   const [showTools, setShowTools] = useState(false);
   const [submenu, setSubmenu] = useState(false);
@@ -200,7 +202,7 @@ export function ChatComposer({
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSend || stage !== 'ready' || voiceStatus || submission.current) return;
+    if (restoring || !canSend || stage !== 'ready' || voiceStatus || submission.current) return;
     if (ultra && files.some(isVideo)) {
       setError('Remove video attachments to send with Ultra Think.');
       return;
@@ -214,6 +216,7 @@ export function ChatComposer({
     try {
       await onSend(outgoing);
       if (submission.current !== transaction) return;
+      clearNotice();
       setFiles(current => current.filter(file => !outgoing.files.includes(file)));
       if (surface === 'home') {
         setPlan(false);
@@ -289,6 +292,9 @@ export function ChatComposer({
           }
         }}
         onPaste={event => { if (event.clipboardData.files.length) addFiles(event.clipboardData.files); }} />
+      {(restoring || notice) && <p className="chat-composer-error" role="status">
+        {restoring ? 'Restoring previous uploads…' : notice}
+      </p>}
       {error && <p className="chat-composer-error" role="alert">{error}</p>}
       <p className="app-sr-only" role="status">{voiceStatus && (
         voiceStatus.phase === 'starting' ? 'Opening microphone…' : voiceStatus.phase === 'transcribing' ? 'Finishing transcription…' : 'Listening…'
@@ -337,7 +343,7 @@ export function ChatComposer({
             <button type="button" className="home-send-button chat-composer-stop" aria-label={stage === 'stopping' ? 'Stopping response' : 'Stop response'}
               title={stage === 'stopping' ? 'Stopping…' : 'Stop response'} disabled={stage === 'stopping'} onClick={onStop}><span aria-hidden="true" /></button>
           ) : canSend && !smart ? (
-            <button type="submit" className="home-send-button" aria-label="Send message" title="Send message" disabled={pending || Boolean(voiceStatus)}><HomeIcon name="send" /></button>
+            <button type="submit" className="home-send-button" aria-label="Send message" title="Send message" disabled={restoring || pending || Boolean(voiceStatus)}><HomeIcon name="send" /></button>
           ) : (
             <button type="button" className="home-send-button composer-smart-voice" aria-pressed={smart?.phase === 'listening'}
               data-voice-active={Boolean(smart && smart.phase !== 'starting')}
