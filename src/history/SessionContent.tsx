@@ -72,7 +72,8 @@ export function SessionContent(props: Props) {
     </li>)}</ul>
     {loading ? <p role="status">Loading content…</p> : error ? <p role="alert">{error}{' '}
       <button type="button" onClick={() => setPage({ ...page })}>Retry</button></p> : <>
-      {!visible.length && <p>No {terminal ? 'terminal outputs' : 'files'} {next ? 'in loaded results' : 'in this conversation'}.</p>}
+      {!items.length && next === undefined ? <p>No files or terminal outputs in this conversation.</p>
+        : !visible.length && <p>No {terminal ? 'terminal outputs' : 'files'} {next ? 'in loaded results' : 'in this conversation'}.</p>}
       {next !== undefined && <button type="button" onClick={() => setPage({ ...page, offset: next })}>Load more content</button>}
     </>}
   </div>;
