@@ -1,3 +1,4 @@
+import { SessionContent } from './SessionContent';
 import { ChatVideo } from '../creation/VideoEditButton';
 import { TurnFailure } from '../workspace/TurnFailure';
 import { memo, useContext, useEffect, useRef, useState } from 'react';
@@ -13,11 +14,11 @@ import { OutputImage } from '../workspace/OutputPreview';
 import { useConversation, type SelectedChat } from '../workspace/useConversation';
 import { ToolPreferences } from '../workspace/ToolSettings';
 import { ComposerAttachments } from '../workspace/ComposerAttachments';
-import { ContentFile, TurnFiles } from '../workspace/ArtifactCard';
+import { TurnFiles } from '../workspace/ArtifactCard';
 import { QuestionForm } from '../workspace/QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from '../workspace/ReplyActions';
 import { HistoryReply } from './HistoryReply';
-import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistoryFile, type HistorySession, type HistoryTranscript } from './history-data';
+import { historyError, parseHistoryTranscript, type HistorySession, type HistoryTranscript } from './history-data';
 
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T };
 const noContext: readonly SelectedChat[] = [];
@@ -37,25 +38,11 @@ interface HistoryReaderProps {
 }
 
 function HistoryContent({ sessionId, request, theme, onClose }: { sessionId: string; request: ApiRequest; theme: 'dark' | 'light'; onClose: () => void }) {
-  const [content, setContent] = useState<LoadState<HistoryFile[]>>({ kind: 'loading' });
-  const [retry, setRetry] = useState(0);
   const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     close.current?.focus();
   }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    void request(`/api/sessions/${encodeURIComponent(sessionId)}/content`, { signal })
-      .then(parseHistoryFiles)
-      .then(value => { if (!signal.aborted) setContent({ kind: 'ready', value }); })
-      .catch((error: unknown) => {
-        if (!signal.aborted) setContent({ kind: 'error', message: historyError(error, 'Could not load this conversation’s files.') });
-      });
-    return () => controller.abort();
-  }, [request, retry, sessionId]);
 
   return (
     <aside className="history-content-sidebar" aria-label="Conversation content" onKeyDown={event => {
@@ -68,25 +55,7 @@ function HistoryContent({ sessionId, request, theme, onClose }: { sessionId: str
         <h3>Content</h3>
         <button ref={close} className="history-icon" type="button" aria-label="Close session content" onClick={onClose}>×</button>
       </header>
-      {content.kind === 'loading' && <p role="status">Loading content…</p>}
-      {content.kind === 'error' && (
-        <div className="history-state" role="alert">
-          <p>{content.message}</p>
-          <button className="history-button" type="button" onClick={() => {
-            setContent({ kind: 'loading' });
-            setRetry(value => value + 1);
-          }}>Try again</button>
-        </div>
-      )}
-      {content.kind === 'ready' && (content.value.length > 0 ? (
-        <ul>
-          {content.value.map(file => (
-            <li key={file.id}>
-              <ContentFile conversationId={sessionId} file={file} request={request} theme={theme} />
-            </li>
-          ))}
-        </ul>
-      ) : <p>No files or terminal outputs in this conversation.</p>)}
+      <SessionContent key={sessionId} id={sessionId} request={request} theme={theme} />
     </aside>
   );
 }
