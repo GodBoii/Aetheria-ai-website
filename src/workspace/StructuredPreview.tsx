@@ -52,9 +52,20 @@ export function PreviewTable({ rows, title, header = false }: { rows: readonly s
   </div>;
 }
 
-export function StructuredPreview({ kind, source, title }: { kind: StructuredKind; source: string; title: string }) {
+export function StructuredPreview({ kind, source, title, renderDiagram }: {
+  kind: StructuredKind; source: string; title: string; renderDiagram?: (text: string) => React.ReactNode;
+}) {
   if (kind === 'markdown') return <div className="output-document">
     <Markdown skipHtml remarkPlugins={[remarkGfm]} components={{
+      pre: ({ children, node }) => {
+        const code = node?.children[0];
+        if (renderDiagram && code?.type === 'element' && code.tagName === 'code'
+          && String(code.properties.className) === 'language-mermaid') {
+          const text = code.children[0];
+          if (text?.type === 'text') return renderDiagram(text.value);
+        }
+        return <pre>{children}</pre>;
+      },
       a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
       img: ({ alt, src }) => {
         if (!src?.startsWith('https://')) return <span>{alt}</span>;
