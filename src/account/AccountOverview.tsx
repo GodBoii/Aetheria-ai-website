@@ -25,20 +25,27 @@ function displayValue(value: unknown) {
 
 function dayRows(payload: unknown, days: number) {
   if (!isRecord(payload) || !Array.isArray(payload.rows)) throw new Error('Daily usage is unavailable.');
-  const usedByDay = new Map<string, number>();
+  const usedByDay = new Map<string, { input: number; output: number; tokens: number }>();
   const today = new Date();
   for (const row of payload.rows) {
     if (!isRecord(row) || typeof row.day_key !== 'string') continue;
     const key = row.day_key.replace(/^"|"$/g, '');
-    usedByDay.set(key, (usedByDay.get(key) ?? 0) + (tokenCount(row.total_tokens) || tokenCount(row.input_tokens) + tokenCount(row.output_tokens)));
+    const day = usedByDay.get(key) ?? { tokens: 0, input: 0, output: 0 };
+    const input = tokenCount(row.input_tokens);
+    const output = tokenCount(row.output_tokens);
+    day.input += input;
+    day.output += output;
+    day.tokens += tokenCount(row.total_tokens) || input + output;
+    usedByDay.set(key, day);
   }
   return Array.from({ length: days }, (_, index) => {
     const key = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + index + 1 - days)).toISOString().slice(0, 10);
-    return { day: key, tokens: usedByDay.get(key) ?? 0 };
+    return { day: key, ...(usedByDay.get(key) ?? { tokens: 0, input: 0, output: 0 }) };
   });
 }
 
 function UsageChart({ request, revision }: { request: ApiRequest; revision: number }) {
+  const [metric, setMetric] = useState<'tokens' | 'input' | 'output'>('tokens');
   const [days, setDays] = useState(7);
   const [rows, setRows] = useState<AsyncValue<ReturnType<typeof dayRows>>>({ kind: 'loading' });
   useEffect(() => {
@@ -53,8 +60,8 @@ function UsageChart({ request, revision }: { request: ApiRequest; revision: numb
     return () => controller.abort();
   }, [request, days, revision]);
 
-  const peak = rows.kind === 'ready' ? Math.max(0, ...rows.data.map(day => day.tokens)) : 0;
-  const total = rows.kind === 'ready' ? rows.data.reduce((sum, day) => sum + day.tokens, 0) : 0;
+  const peak = rows.kind === 'ready' ? Math.max(0, ...rows.data.map(day => day[metric])) : 0;
+  const total = rows.kind === 'ready' ? rows.data.reduce((sum, day) => sum + day[metric], 0) : 0;
   return (
     <div className="account-usage-chart">
       <div className="account-periods" role="group" aria-label="Usage period">
@@ -66,8 +73,14 @@ function UsageChart({ request, revision }: { request: ApiRequest; revision: numb
       {rows.kind === 'error' && <p className="account-error" role="alert">{rows.message}</p>}
       {rows.kind === 'ready' && (
         <>
-          <div className="account-bars" role="img" aria-label={`Daily usage over ${days} days, total ${counts.format(total)} tokens`}>
-            {rows.data.map(({ day, tokens }) => <span key={day} title={`${day} · ${counts.format(tokens)} tokens`}
+          <div className="account-periods" role="group" aria-label="Token series">
+            {(['tokens', 'input', 'output'] as const).map(key => <button type="button" key={key}
+              aria-pressed={key === metric} onClick={() => setMetric(key)}>
+              {key === 'tokens' ? 'Total' : key === 'input' ? 'Input' : 'Output'}
+            </button>)}
+          </div>
+          <div className="account-bars" role="img" aria-label={`Daily ${metric} usage over ${days} days, total ${counts.format(total)} tokens`}>
+            {rows.data.map(({ day, [metric]: tokens }) => <span key={day} title={`${day} · ${counts.format(tokens)} tokens`}
               style={{ height: `${Math.max(1, tokens / Math.max(1, peak) * 100)}%` }} />)}
           </div>
           <dl className="account-stats">
@@ -79,7 +92,7 @@ function UsageChart({ request, revision }: { request: ApiRequest; revision: numb
             <summary>View daily numbers</summary>
             <table>
               <thead><tr><th scope="col">Date (UTC)</th><th scope="col">Tokens</th></tr></thead>
-              <tbody>{rows.data.map(({ day, tokens }) => <tr key={day}><td>{day}</td><td>{counts.format(tokens)}</td></tr>)}</tbody>
+              <tbody>{rows.data.map(({ day, [metric]: tokens }) => <tr key={day}><td>{day}</td><td>{counts.format(tokens)}</td></tr>)}</tbody>
             </table>
           </details>
         </>
