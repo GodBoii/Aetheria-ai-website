@@ -1,4 +1,4 @@
-import { clamp, dimensions, trackedPosition, duration, frame, lengthOf, indexTimeline, newClip, split } from './video-timeline.mjs';
+import { clamp, dimensions, duration, frame, lengthOf, indexTimeline, newClip, split } from './video-timeline.mjs';
 import { openMedia, mix, encode } from './video-render.mjs';
 import { draftStore, validProject } from './video-draft.mjs';
 import { markup, inspector, panels, icon } from './video-controls.mjs';
@@ -11,7 +11,7 @@ import { mountTargets, motionSelection } from './video-targets.mjs';
 import { applyAlignment, syncAngles } from './video-sync.mjs';
 import { trackTargets, transcribeClip } from './video-analysis.mjs';
 
-const clock = seconds => Math.floor(seconds / 60) + ':' + (seconds % 60).toFixed(2).padStart(5, '0');
+import { clock, rulerStep, snapTime, viewport, visibleObjects, hitTest, outline } from './video-workspace.mjs';
 
 export async function mountEditor(root, { blob, scope, name, save, signal, request }) {
     const assets = new Map();
@@ -59,6 +59,11 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     const undo = [];
     const redo = [];
     let time = 0;
+    const scroll = $('.ve-scroll');
+    const guides = $('.ve-guides');
+    const selection = $('.ve-selection');
+    let selectedTitle;
+    for (const key of ['grid', 'focus', 'snap']) button(key).ariaPressed = String(key === 'snap');
     let panel = 'Clip';
     let playing = false;
     let audio;
@@ -100,6 +105,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         stopMix?.();
         stopMix = null;
         button('play').innerHTML = icon('play');
+        decorate();
     }
     signal.addEventListener('abort', () => {
         cancelAnimationFrame(dragFrame);
@@ -112,7 +118,22 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     }, { once: true });
     window.addEventListener('pagehide', flushSave, { signal });
 
+    const objects = () => visibleObjects(ctx, assets, project, time, current());
+    function selectedObject() {
+        if (panel === 'Text') return selectedTitle;
+        if (panel === 'Tracks') return selectedTrack(project, options);
+        if (panel === 'Frame') return current().clip;
+    }
+    function decorate() {
+        const view = viewport(canvas);
+        if (button('grid').ariaPressed === 'true') outline(guides, view, { x: .5, y: .5, w: 1, h: 1 });
+        else guides.hidden = true;
+        const target = selectedObject();
+        outline(selection, view, !playing && target && objects().find(o => o.target === target));
+    }
+
     function paint() {
+        decorate();
         const { clip, sourceTime } = current();
         monitor.paint(project, time, clip, sourceTime, panel, options.motion);
     }
@@ -130,7 +151,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
             if (refreshFields) fields();
         }
         monitor.paint(project, time, clip, sourceTime, panel, options.motion);
-        const scroll = $('.ve-scroll');
+        decorate();
         const x = time / total() * track.clientWidth;
         if (!drag && (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth)) {
             scroll.scrollLeft = x - scroll.clientWidth / 3;
@@ -199,8 +220,9 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
 
     function fields() {
         const { clip } = current();
-        canvas.classList.toggle('movable', ['Frame','Text','Tracks','Motion'].includes(panel));
-        canvas.title = panel === 'Frame' ? 'Drag to reframe' : panel === 'Text' ? 'Drag a visible title' : '';
+        canvas.classList.toggle('movable', panel !== 'Cameras');
+        canvas.title = panel === 'Motion' ? 'Place tracking target' : panel === 'Cameras' ? '' :
+            'Drag the picture, a title or an overlay to move it';
         const changed = root.dataset.panel !== panel;
         root.dataset.panel = panel;
         for (const p of panels) {
@@ -243,6 +265,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
                 cue.style.top = row * 25 + 'px';
                 cue.onclick = () => {
                     jump((start + end) / 2);
+                    selectedTitle = title;
                     action('Text');
                     $('.ve-fields').querySelectorAll('textarea')[i]?.focus();
                 };
@@ -279,10 +302,14 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         while (tiles.length > project.clips.length) tiles.pop().tile.remove();
         track.style.width = Number(zoom.value) * 100 + '%';
         const trackWidth = track.clientWidth;
-        const ticks = Math.max(3, Math.floor(trackWidth / 80));
-        $('.ve-ruler').replaceChildren(...Array.from({ length: ticks }, (_, i) => {
+        const step = rulerStep(total(), trackWidth);
+        const ticks = Math.max(1, Math.ceil(total() / step));
+        const ruler = $('.ve-ruler');
+        ruler.style.backgroundSize = step / total() * 20 + '% 5px';
+        ruler.replaceChildren(...Array.from({ length: ticks }, (_, i) => {
             const label = document.createElement('span');
-            label.textContent = clock(i * total() / ticks);
+            label.style.left = i * step / total() * 100 + '%';
+            label.textContent = clock(i * step);
             return label;
         }));
         seek.max = total();
@@ -306,7 +333,9 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
                 tile.style.width = fraction * 100 + '%';
                 tile.title = `${i + 1} · ${asset.name} · ${clock(lengthOf(clip))}`;
                 tile.setAttribute('aria-label', tile.title);
-                tile.querySelector('span').textContent = (i + 1) + (clip.titles.length ? ' · T' : '');
+                const grip = tile.querySelector('span');
+                grip.title = 'Drag to reorder clip';
+                grip.textContent = `${i + 1}   ${asset.name}   ·   ${clock(lengthOf(clip))}`;
             }
             const count = clamp(Math.round(trackWidth * fraction / 88), 1, 128);
             if (entry.asset === asset && entry.from === clip.in && entry.to === clip.out && entry.count === count) continue;
@@ -423,7 +452,8 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     }
     root.addEventListener('change', () => { lastControl = null; flushSave(); });
     const resize = new ResizeObserver(() => { if (root.clientWidth && !drag) { highlight(false); timeline(true); position(false); } });
-    resize.observe($('.ve-scroll'));
+    resize.observe(scroll);
+    resize.observe(canvas);
     resize.observe($('.ve-panels'));
     signal.addEventListener('abort', () => resize.disconnect(), { once: true });
 
@@ -552,6 +582,18 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         if (key === 'cancel') return exporting?.abort();
         if (exporting || importing || drag || button(key)?.disabled) return;
         message.textContent = '';
+        if (['grid', 'focus', 'snap'].includes(key)) {
+            const active = button(key).ariaPressed !== 'true';
+            button(key).ariaPressed = String(active);
+            if (key === 'focus') root.classList.toggle('ve-focus', active);
+            decorate();
+            return;
+        }
+        if (key === 'fit') {
+            zoom.value = 1;
+            zoom.oninput();
+            return;
+        }
         if (key === 'play') return void play();
         if (key.startsWith('cut:')) {
             const cameras = [null, ...project.tracks.filter(t => t.kind === 'camera')];
@@ -743,6 +785,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
                 const at = Math.max(clip.in, Math.min(clip.out - frame, sourceTime));
                 clip.titles.unshift({ text: 'Your title', start: at, end: Math.min(at + 3 * clip.speed, clip.out),
                     color: '#ffffff', x: 50, y: 80, size: 7 });
+                selectedTitle = clip.titles[0];
                 time = start + (at - clip.in) / clip.speed;
             }
             if (key.startsWith('removeTitle:')) clip.titles.splice(Number(key.split(':')[1]), 1);
@@ -759,6 +802,11 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         if (btn) action(btn.dataset.action);
     };
     root.onkeydown = event => {
+        if (event.key === 'Escape' && root.classList.contains('ve-focus')) {
+            event.stopPropagation();
+            action('focus');
+            return;
+        }
         if (event.target.matches('input,textarea,select') || event.altKey) return;
         const key = event.key.toLowerCase();
         if (panel === 'Cameras' && /^[1-9]$/.test(key) && !event.ctrlKey && !event.metaKey) {
@@ -767,9 +815,16 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
             action('cut:' + (Number(key) - 1));
             return;
         }
+        if (key === 'delete' && panel === 'Text' && !selection.hidden) {
+            event.preventDefault();
+            event.stopPropagation();
+            const index = current().clip.titles.indexOf(selectedTitle);
+            if (index >= 0) action('removeTitle:' + index);
+            return;
+        }
         const command = event.ctrlKey || event.metaKey
             ? (key === 'z' ? event.shiftKey ? 'redo' : 'undo' : key === 'y' ? 'redo' : null)
-            : ({ ' ': 'play', s: 'split', q: 'trimStart', w: 'trimEnd', delete: 'remove', arrowleft: 'back', arrowright: 'next' })[key];
+            : ({ ' ': 'play', g: 'grid', f: 'focus', '0': 'fit', s: 'split', q: 'trimStart', w: 'trimEnd', delete: 'remove', arrowleft: 'back', arrowright: 'next' })[key];
         if (command) {
             event.preventDefault();
             event.stopPropagation();
@@ -778,38 +833,64 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     };
     $('select').onchange = () => action('ratio');
     seek.oninput = () => jump(seek.valueAsNumber);
-    zoom.oninput = () => {
+    function zoomAt(anchor) {
+        const offset = anchor * track.clientWidth - scroll.scrollLeft;
         zoom.style.setProperty('--value', (zoom.valueAsNumber-1)/11*100+'%');
         timeline(true);
-        position(false);
-    };
+        scroll.scrollLeft = anchor * track.clientWidth - offset;
+    }
+    zoom.oninput = () => zoomAt(time / total());
+    scroll.addEventListener('wheel', event => {
+        if (!(event.ctrlKey || event.metaKey) || drag) return;
+        event.preventDefault();
+        zoom.value = clamp(zoom.valueAsNumber - Math.sign(event.deltaY) * .5, 1, 12);
+        zoomAt(atPointer(event));
+    }, { passive: false, signal });
     const placeTarget = mountTargets(canvas, () => options.motion, () => { fields(); paint(); }, signal);
+    $('.ve-resize').onpointerdown = event => {
+        if (drag || event.button !== 0 || importing || exporting) return;
+        const target = selectedObject();
+        if (!target) return;
+        pause();
+        const box = selection.getBoundingClientRect();
+        canvas.setPointerCapture(event.pointerId);
+        drag = { target, movingText: panel === 'Text', left: event.clientX, top: event.clientY,
+            size: target.size ?? target.scale, endScale: target.endFrame?.scale,
+            radius: Math.max(20, Math.hypot(box.width, box.height) / 2) };
+    };
     canvas.onpointerdown = event => {
         if (drag || event.button !== 0 || !canvas.classList.contains('movable')) return;
         pause();
-        const { clip, sourceTime } = current();
-        const rect = canvas.getBoundingClientRect();
-        const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
-        const width = canvas.width * scale;
-        const height = canvas.height * scale;
-        const x = (event.clientX - rect.left - (rect.width - width) / 2) / width * 100;
-        const y = (event.clientY - rect.top - (rect.height - height) / 2) / height * 100;
         if (panel === 'Motion') return placeTarget(event);
-        const movingText = panel === 'Text';
-        const target = movingText ? clip.titles.findLast(t => {
-            const pos = trackedPosition(t, sourceTime);
-            return t.start <= sourceTime && t.end > sourceTime &&
-                Math.abs(pos.y - y) < t.size * t.text.split('\n').length && Math.abs(pos.x - x) < 48;
-        }) : panel === 'Tracks' ? selectedTrack(project, options) : clip;
-        if (panel === 'Tracks' && (target?.kind !== 'overlay' || sourceAt(target, time) === null)) return;
-        if (!target) return;
+        const rect = canvas.getBoundingClientRect();
+        const view = viewport(canvas);
+        const hit = hitTest(objects(), (event.clientX - rect.left - view.left) / view.width,
+            (event.clientY - rect.top - view.top) / view.height, view);
+        if (!hit) return;
+        const { target } = hit;
+        if (hit.panel === 'Tracks') options.track = target.source;
+        if (hit.panel === 'Text') selectedTitle = target;
+        action(hit.panel);
         canvas.setPointerCapture(event.pointerId);
-        drag = { target, movingText, width, height, x: target.x, y: target.y, left: event.clientX, top: event.clientY };
+        drag = { target, movingText: panel === 'Text', width: view.width, height: view.height,
+            x: target.x, y: target.y, left: event.clientX, top: event.clientY };
     };
     canvas.onpointermove = event => {
         if (!drag || !canvas.hasPointerCapture(event.pointerId)) return;
+        if (!drag.changed && Math.hypot(event.clientX - drag.left, event.clientY - drag.top) < 3) return;
         if (!drag.changed) checkpoint();
         drag.changed = true;
+        if (drag.radius) {
+            const delta = (event.clientX - drag.left + event.clientY - drag.top) / Math.SQRT2;
+            const factor = 1 + delta / drag.radius;
+            if (drag.movingText) drag.target.size = clamp(Math.round(drag.size * factor), 2, 25);
+            else {
+                const minScale = drag.target.kind === 'overlay' ? .05 : .25;
+                drag.target.scale = clamp(drag.size * factor, minScale, 4);
+                if (drag.target.endFrame) drag.target.endFrame.scale = clamp(drag.endScale * factor, .25, 4);
+            }
+            return scheduleDrag();
+        }
         const min = drag.movingText ? 0 : -100;
         const dx = (event.clientX - drag.left) / drag.width * 100;
         const dy = (event.clientY - drag.top) / drag.height * 100;
@@ -825,22 +906,71 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     canvas.onlostpointercapture = () => {
         flushDrag();
         if (drag?.changed) { fields(); persist(); }
+        if (drag?.movingText) {
+            const index = current().clip.titles.indexOf(drag.target);
+            $('.ve-fields').querySelectorAll('textarea')[index]?.scrollIntoView({ block: 'nearest' });
+        }
         drag = null;
     };
     const atPointer = e => clamp((e.clientX - track.getBoundingClientRect().left) / track.clientWidth, 0, 1);
+    const readout = document.createElement('div');
+    readout.className = 've-readout';
+    readout.hidden = true;
+    track.append(readout);
+    function showTime(at, label = clock(at)) {
+        readout.hidden = false;
+        readout.textContent = label;
+        readout.style.left = clamp(at / total() * track.clientWidth, 50, track.clientWidth - 50) + 'px';
+    }
+    const snapping = e => button('snap').ariaPressed === 'true' && !e.altKey;
+    function scrubTime(e) {
+        const at = atPointer(e) * total();
+        if (!snapping(e)) return at;
+        const { index, start } = timing.locate(at);
+        return snapTime(at, [start, timing.start(index + 1)], total() * 6 / track.clientWidth);
+    }
+    track.onpointerleave = () => { if (!drag) readout.hidden = true; };
     track.onpointerdown = e => {
         const tile = e.target.closest('[data-index]');
-        if (!tile || drag || e.button !== 0) return;
+        if ((!tile && e.target !== seek) || drag || e.button !== 0 || importing || exporting) return;
+        e.preventDefault();
         pause();
+        root.focus({ preventScroll: true });
         track.setPointerCapture(e.pointerId);
-        const index = Number(tile.dataset.index);
-        drag = { index, edge: e.target.dataset.edge, x: e.clientX, total: total(), clip: { ...project.clips[index] } };
-        if (!drag.edge) jump(atPointer(e) * total());
+        const index = tile ? Number(tile.dataset.index) : current().index;
+        const reorder = !!tile && e.target.tagName === 'SPAN' && project.clips.length > 1;
+        drag = { index, reorder, edge: e.target.dataset.edge, x: e.clientX, total: total(), time,
+            start: timing.start(index), clip: { ...project.clips[index] } };
+        if (tile && panel === 'Tracks') actionForMainClip();
+        if (reorder) jump(timing.start(index));
+        else if (!drag.edge) jump(scrubTime(e));
     };
+    function actionForMainClip() {
+        panel = 'Clip';
+        fields();
+        layers();
+    }
     track.onpointermove = e => {
-        if (!drag || !track.hasPointerCapture(e.pointerId)) return;
+        if (!drag) {
+            if (e.target === seek || e.target.closest('[data-index]')) showTime(scrubTime(e));
+            else readout.hidden = true;
+            return;
+        }
+        if (!track.hasPointerCapture(e.pointerId)) return;
+        if (drag.reorder) {
+            if (Math.abs(e.clientX - drag.x) < 4 && drag.dest === undefined) return;
+            const at = atPointer(e) * total();
+            const { index, start, clip } = timing.locate(at);
+            const insertion = index + Number(at >= start + lengthOf(clip) / 2);
+            drag.dest = insertion - Number(insertion > drag.index);
+            tiles[drag.index].tile.classList.add('ve-lifted');
+            track.style.setProperty('--insert', timing.start(insertion) / total() * 100 + '%');
+            showTime(timing.start(insertion), 'Move to ' + (drag.dest + 1));
+            return;
+        }
         if (!drag.edge) {
-            time = atPointer(e) * total();
+            time = scrubTime(e);
+            showTime(time);
             return scheduleDrag();
         }
         if (!drag.changed) {
@@ -849,18 +979,37 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
             drag.changed = true;
         }
         const { index, edge, clip } = drag;
-        const value = clip[edge] + (e.clientX - drag.x) / track.clientWidth * drag.total * clip.speed;
+        let value = clip[edge] + (e.clientX - drag.x) / track.clientWidth * drag.total * clip.speed;
+        const playhead = clip.in + (drag.time - drag.start) * clip.speed;
+        if (snapping(e)) value = snapTime(value, [playhead], drag.total * clip.speed * 7 / track.clientWidth);
         const target = project.clips[index];
         target[edge] = edge === 'in' ? clamp(value, 0, clip.out - frame)
             : clamp(value, clip.in + frame, assets.get(clip.source).end);
         timing = indexTimeline(project.clips);
         time = timing.start(index) + (edge === 'in' ? 0 : Math.max(0, lengthOf(target) - frame));
+        showTime(time, (edge === 'in' ? 'In ' : 'Out ') + clock(target[edge]));
         scheduleDrag();
     };
-    track.onlostpointercapture = () => {
+    track.onpointercancel = () => { if (drag) drag.dest = undefined; };
+    track.onlostpointercapture = e => {
+        if (e.target !== track || !drag) return;
         flushDrag();
-        if (drag?.changed) persist();
+        readout.hidden = true;
+        const { index, dest, changed } = drag;
         drag = null;
+        tiles[index].tile.classList.remove('ve-lifted');
+        track.style.removeProperty('--insert');
+        if (dest !== undefined && dest !== index) {
+            checkpoint();
+            const [clip] = project.clips.splice(index, 1);
+            project.clips.splice(dest, 0, clip);
+            time = duration(project.clips.slice(0, dest));
+            render();
+            persist();
+        } else if (changed) {
+            fields();
+            persist();
+        }
     };
     render();
     return pause;
