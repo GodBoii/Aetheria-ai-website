@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import type { ApiRequest } from '../account-api';
 import { errorText, sizeText, useServiceData } from '../account/services/service-data';
 import { loadFileRows, makeTree, readFile, saveCloudFile, syncCloud, type CloudCursor, type FileContent, type FileRow, type Source, type TreeNode } from './coder-model';
+import { OutputPreview, previewLanguage } from '../workspace/OutputPreview';
 import { watchWorkspace } from '../workspace/transport';
 
 const glyphs = {
@@ -34,20 +35,48 @@ export function CoderError({ message, retry }: { message: string; retry?: () => 
   </div>;
 }
 
-function TreeItems({ nodes, activePath, onPick }: {
+function navigateTree(event: React.KeyboardEvent<HTMLUListElement>) {
+  if (!(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
+  const row = event.target.closest<HTMLElement>('.coder-tree-row');
+  if (!row) return;
+  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('.coder-tree-row')].filter(item => item.getClientRects().length);
+  const index = rows.indexOf(row);
+  const folder = row.parentElement instanceof HTMLDetailsElement ? row.parentElement : undefined;
+  let target: HTMLElement | undefined | null;
+  switch (event.key) {
+    case 'ArrowDown': target = rows[index + 1]; break;
+    case 'ArrowUp': target = rows[index - 1]; break;
+    case 'Home': target = rows[0]; break;
+    case 'End': target = rows.at(-1); break;
+    case 'ArrowRight':
+      if (folder?.open) target = folder.querySelector<HTMLElement>(':scope > ul .coder-tree-row');
+      else if (folder) folder.open = true;
+      break;
+    case 'ArrowLeft':
+      if (folder?.open) folder.open = false;
+      else target = row.closest('li')?.parentElement?.closest('details')?.querySelector('summary');
+      break;
+    default: return;
+  }
+  event.preventDefault();
+  target?.focus();
+}
+
+function TreeItems({ nodes, activePath, onPick, nested }: {
+  nested?: boolean;
   nodes: Map<string, TreeNode>;
   activePath?: string;
   onPick: (path: string) => void;
 }) {
   const entries = Array.from(nodes.values()).sort((a, b) =>
     Number(b.directory) - Number(a.directory) || a.label.localeCompare(b.label, undefined, { numeric: true }));
-  return <ul className="coder-tree">
+  return <ul className="coder-tree" onKeyDown={nested ? undefined : navigateTree}>
     {entries.map(node => <li key={node.path}>
       {node.directory ? <details className="coder-tree-folder">
         <summary className="coder-tree-row" title={node.path}>
           <CoderIcon name="chevron" /><CoderIcon name="folder" /><span>{node.label}</span>
         </summary>
-        <TreeItems nodes={node.children} activePath={activePath} onPick={onPick} />
+        <TreeItems nested nodes={node.children} activePath={activePath} onPick={onPick} />
       </details> : <button type="button" className="coder-tree-row coder-tree-file" title={node.path}
         aria-pressed={activePath === node.path} onClick={() => onPick(node.path)}>
         <CoderIcon name="file" /><span>{node.label}</span>
@@ -147,6 +176,22 @@ function StaticTree({ source, request, selected, onPick, revision }: TreeProps) 
   return <TreeItems nodes={tree} activePath={selected} onPick={onPick} />;
 }
 
+function SourceCode({ text, language }: { text: string; language: string }) {
+  const [result, setResult] = useState<{ text: string; html: string }>();
+  useEffect(() => {
+    if (!language || text.length > 256 * 1024) return;
+    let active = true;
+    void import('highlight.js/lib/common').then(({ default: hljs }) => {
+      if (active && hljs.getLanguage(language)) {
+        setResult({ text, html: hljs.highlight(text, { language, ignoreIllegals: true }).value });
+      }
+    }).catch(() => { if (active) setResult(undefined); });
+    return () => { active = false; };
+  }, [language, text]);
+  return <pre className="coder-code" tabIndex={0}>{result?.text === text
+    ? <code dangerouslySetInnerHTML={{ __html: result.html }} /> : <code>{text}</code>}</pre>;
+}
+
 interface EditorProps {
   source: Source;
   path: string;
@@ -165,6 +210,10 @@ function Editor({ source, path, file, request, onDirty, onUseFile, editing, setE
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const saveRequest = useRef<AbortController | null>(null);
+  const [preview, setPreview] = useState(false);
+  const extension = path.split('.').at(-1)?.toLowerCase() ?? '';
+  const kind = !file.truncated && !file.binary && previewLanguage(extension);
+  const language = /^(mjs|cjs|jsx)$/.test(extension) ? 'js' : extension === 'tsx' ? 'ts' : extension;
   const canEdit = source.kind === 'cloud' && Boolean(revision) && !file.truncated && !file.binary;
 
   useEffect(() => () => saveRequest.current?.abort(), []);
@@ -205,6 +254,8 @@ function Editor({ source, path, file, request, onDirty, onUseFile, editing, setE
 
   return <>
     <div className="coder-preview-controls">
+      {kind && !editing && <button type="button" className="coder-button" aria-pressed={preview}
+        onClick={() => setPreview(!preview)}>{preview ? 'View source' : 'Preview file'}</button>}
       {canEdit && (editing ? <>
         <button type="button" className="coder-button coder-primary" onClick={() => { void save(); }} disabled={busy || content === savedText}>{busy ? 'Saving…' : 'Save'}</button>
         <button type="button" className="coder-button" disabled={busy} onClick={() => {
@@ -224,7 +275,8 @@ function Editor({ source, path, file, request, onDirty, onUseFile, editing, setE
     {file.binary ? <p className="coder-empty">Binary file · {sizeText(file.bytes)}</p> : editing ? (
       <textarea className="coder-editor" aria-label={`Edit ${path}`} value={content} disabled={busy} spellCheck={false}
         onChange={event => { setContent(event.target.value); onDirty(event.target.value !== savedText); }} />
-    ) : <pre className="coder-code"><code>{savedText}</code></pre>}
+    ) : preview && kind ? <OutputPreview kind={kind} source={savedText} title={path} />
+      : <SourceCode text={savedText} language={language} />}
   </>;
 }
 
