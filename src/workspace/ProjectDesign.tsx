@@ -7,6 +7,7 @@ import DesignPreview from './DesignPreview';
 import './design-preview.css';
 
 interface Props {
+  userId: string;
   source: Source;
   request: ApiRequest;
   invalidate?: () => void;
@@ -36,7 +37,7 @@ function Loading({ error, retry, close }: { error?: string; retry: () => void; c
   </dialog>;
 }
 
-function Canvas({ source, request, site, refresh, navigate, onClose, onSubmit, onCopied }: Props & {
+function Canvas({ userId, source, request, site, refresh, navigate, onClose, onSubmit, onCopied }: Props & {
   site: DesignSite; refresh: () => void; navigate: (path: string) => void;
 }) {
   const revision = useRef(site.revision);
@@ -68,7 +69,8 @@ function Canvas({ source, request, site, refresh, navigate, onClose, onSubmit, o
       setBusy(false);
     }
   }
-  return <DesignPreview site={site} refresh={refresh} navigate={navigate} onClose={onClose} onSubmit={onSubmit}
+  return <DesignPreview site={site}
+    sessionKey={JSON.stringify([userId, source.kind, source.kind === 'cloud' ? source.conversationId : source.project.deployment_id, site.path])} refresh={refresh} navigate={navigate} onClose={onClose} onSubmit={onSubmit}
     copy={source.kind === 'deployment'} onSave={source.kind === 'deployment' || revision.current ? save : undefined}
     busy={busy} notice={notice} />;
 }
