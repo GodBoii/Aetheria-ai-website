@@ -1,0 +1,8 @@
+.session-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 12px; }
+.session-content button {
+  font: inherit; color: inherit; border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  padding: 6px 10px; border-radius: 9px; cursor: pointer; background: transparent;
+}
+.session-content button:is([aria-pressed=true], :hover) { background: color-mix(in srgb, currentColor 13%, transparent); }
+.session-filters button:last-child { margin-left: auto; }
+.session-content ul { list-style: none; padding: 0; overflow-wrap: anywhere; }
