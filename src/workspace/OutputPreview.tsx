@@ -115,7 +115,9 @@ export function OutputPreview({ kind, source, title = previewTitle[kind] }: { ki
         : kind === 'mermaid' ? <Diagram source={source} title={title} />
         : kind === 'html' ? <HtmlPreview source={source} title={title} />
         : kind === 'svg' ? <SvgImage source={source} title={title} />
-        : <StructuredPreview kind={kind} source={source} title={title} />}
+        : <StructuredPreview kind={kind} source={source} title={title}
+          renderDiagram={text => text.length <= diagramLimit
+            ? <Diagram source={text} title="Mermaid diagram" /> : <pre>{text}</pre>} />}
     </div>
     </PreviewViewer>
   </div>;
