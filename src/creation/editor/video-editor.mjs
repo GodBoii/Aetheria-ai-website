@@ -803,6 +803,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     };
     root.onkeydown = event => {
         if (event.key === 'Escape' && root.classList.contains('ve-focus')) {
+            event.preventDefault();
             event.stopPropagation();
             action('focus');
             return;
