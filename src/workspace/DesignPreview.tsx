@@ -19,7 +19,11 @@ function pinPosition(pin: Pin, width: number, height: number) {
   const y = above >= 0 ? above - row * 30 : (below + 28 <= height ? below : 0) + row * 30;
   return { left, top: Math.max(0, Math.min(height - 28, y)) };
 }
+type Note = { key: string; text: string; ids: number[] };
+const commentSessions = new Map<string, Note[]>();
+
 interface Props {
+  sessionKey: string;
   copy: boolean;
   site: DesignSite;
   refresh: () => void;
@@ -30,7 +34,7 @@ interface Props {
   busy: boolean;
   notice?: { message: string; error?: boolean };
 }
-export default function DesignPreview({ site, copy, refresh, navigate, onClose, onSubmit, onSave, busy, notice }: Props) {
+export default function DesignPreview({ sessionKey, site, copy, refresh, navigate, onClose, onSubmit, onSave, busy, notice }: Props) {
   const { model, path } = site;
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -54,10 +58,20 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
   const [saved, setSaved] = useState(history[0]);
   const [version, setVersion] = useState(0);
   const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
+  const [grid, setGrid] = useState(true);
+  const [fitMode, setFitMode] = useState<'canvas' | 'width' | 'actual'>('canvas');
+  const settings = useRef<HTMLFormElement>(null);
   const [zoom, setZoom] = useState(100);
   const [message, setMessage] = useState('');
   const [commenting, setCommenting] = useState(false);
-  const [notes, setNotes] = useState<{ key: string; text: string; ids: number[] }[]>([]);
+  const [notes, updateNotes] = useState<Note[]>(() => commentSessions.get(sessionKey) ?? []);
+  function setNotes(next: Note[]) {
+    updateNotes(next);
+    commentSessions.delete(sessionKey);
+    if (next.length) commentSessions.set(sessionKey, next);
+    if (commentSessions.size > 40) commentSessions.delete(commentSessions.keys().next().value!);
+  }
   const [pins, setPins] = useState<Pin[]>([]);
   const noteIndices = useMemo(() => new Map(notes.map((note, index) => [note.key, index])), [notes]);
   const [error, setError] = useState('');
@@ -92,15 +106,23 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
   }, [notes, play, ready]);
 
   const viewport = width || available;
-  const fit = viewport && available ? Math.min(available / viewport, 1) : 1;
+  const fitWidth = viewport && available ? available / viewport : 1;
+  const fit = fitMode === 'actual' ? 1 : fitMode === 'width' ? fitWidth
+    : Math.min(1, fitWidth, height && stageHeight ? stageHeight / height : 1);
+  function fitTo(mode: typeof fitMode) {
+    setFitMode(mode);
+    setZoom(100);
+    stage.current?.scrollTo(0, 0);
+  }
   const scale = zoom / 100 * fit;
-  const focusSelection = useEffectEvent((center: number, w: number, h: number) => {
+  const focusSelection = useEffectEvent((center: number, vertical: number, w: number, h: number) => {
     const canvas = stage.current;
     if (!canvas || !available) return;
     const next = Math.max(25, Math.min(400, Math.floor(85 * Math.min(available / w, canvas.clientHeight / h) / fit)));
     setZoom(next);
     requestAnimationFrame(() => {
       canvas.scrollLeft = center * next / 100 * fit - canvas.clientWidth / 2;
+      if (height) canvas.scrollTop = vertical * next / 100 * fit - canvas.clientHeight / 2;
       port.current?.postMessage({ recenter: true });
     });
   });
@@ -121,10 +143,10 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
     port.current?.postMessage({ mode: value ? 'play' : 'edit' });
     setPlay(value);
   }
-  function changeDevice(size: number) {
+  function changeDevice(size: number, vertical = 0) {
     setWidth(size);
-    setZoom(100);
-    stage.current?.scrollTo(0, 0);
+    setHeight(vertical);
+    fitTo('canvas');
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       frame.current?.animate([{ opacity: .65, transform: 'scale(.985)' }, { opacity: 1, transform: 'scale(1)' }],
         { duration: 250, easing: 'cubic-bezier(.22,1,.36,1)' });
@@ -145,7 +167,7 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
       port.current = channel;
       channel.onmessage = ({ data }) => {
         if (data.type === 'navigate') follow(data.path);
-        if (data.type === 'focus') focusSelection(data.center, data.width, data.height);
+        if (data.type === 'focus') focusSelection(data.center, data.vertical, data.width, data.height);
         if (data.type === 'history') frameHistory(data.redo);
         if (data.type === 'pins') setPins(data.pins);
         if (data.type === 'tree') {
@@ -204,10 +226,10 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
     setVersion(v => v + 1);
   }
   function discard(sending = false) {
-    const pending = !sending && (message.trim() || notes.length);
+    const pending = !sending && message.trim();
     return !busy && ((!dirty && !pending) || window.confirm(sending
       ? 'Discard unsaved design changes and send comments to Coder?'
-      : 'Close and discard unsaved edits and comments?'));
+      : 'Discard unsaved edits and unqueued text? Queued comments will be kept.'));
   }
   function comment() {
     const list = targets.map(node => '- ' + selectors.current.get(node.id) + ' (' + node.label + ')').join('\n');
@@ -246,7 +268,34 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (discard()) onClose(); }}>
     <header>
       <div className="design-identity">
-        <span className="design-mark"><CoderIcon name="design" /></span>
+        <button type="button" className="design-mark" title="Canvas settings" aria-label="Canvas settings"
+          onClick={() => { settings.current?.reset(); settings.current?.togglePopover(); }}><CoderIcon name="design" /></button>
+        <form className="canvas-settings" ref={settings} popover="auto" aria-label="Canvas settings"
+          onSubmit={event => {
+            event.preventDefault();
+            const values = new FormData(event.currentTarget);
+            changeDevice(Number(values.get('width')), Number(values.get('height')));
+            settings.current?.hidePopover();
+          }}>
+          <strong>Viewport in pixels</strong>
+          <div key={[viewport, height, stageHeight, scale].join(':')}>
+            <label>Width<input name="width" required type="number" min={100} max={7680} defaultValue={viewport} /></label>
+            <button type="button" aria-label="Swap width and height" onClick={event => {
+              const form = event.currentTarget.form!;
+              const x = form.querySelector<HTMLInputElement>('[name=width]')!;
+              const y = form.querySelector<HTMLInputElement>('[name=height]')!;
+              [x.value, y.value] = [y.value, x.value];
+            }}>⇄</button>
+            <label>Height<input name="height" required type="number" min={100} max={7680}
+              defaultValue={height || Math.round(stageHeight / scale)} /></label>
+          </div>
+          <button type="submit">Apply size</button>
+          <button type="button" aria-pressed={grid} onClick={() => setGrid(!grid)}>Dot grid</button>
+          {(['canvas', 'width', 'actual'] as const).map(mode => <button key={mode} type="button"
+            aria-pressed={fitMode === mode && zoom === 100} onClick={() => { fitTo(mode); settings.current?.hidePopover(); }}>
+            {mode === 'canvas' ? 'Fit to canvas' : mode === 'width' ? 'Fit width' : 'Actual size (100%)'}
+          </button>)}
+        </form>
         <strong title={path}>Design</strong>
         {site.pages.length > 1
           ? <select aria-label="Website page" value={path} onChange={event => { if (discard()) navigate(event.target.value); }}>
@@ -265,7 +314,7 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
         <Tool icon="close" label="Close" disabled={busy} onClick={() => { if (discard()) onClose(); }} />
       </div>
     </header>
-    <section className="design-workbench" aria-label="Website canvas">
+    <section data-grid={grid} className="design-workbench" aria-label="Website canvas">
       {failure && <div className="design-recovery" role="alert"><span>{failure}</span>
         {!error && <button onClick={() => void save(true)}><DesignIcon name="download" />Download draft</button>}
       </div>}
@@ -274,16 +323,16 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
         <span>{ready ? viewport + ' px' : 'Rendering…'}</span>
       </div>
       <div ref={stage} className="design-stage">
-        <div className="design-sheet" style={{ width: viewport * scale }}>
+        <div className="design-sheet" style={{ width: viewport * scale, height: height ? height * scale : undefined }}>
           <iframe title="Sandboxed project preview" ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer"
-            style={{ width: viewport, height: 100 / scale + '%', zoom: scale }}
+            style={{ width: viewport, height: height || 100 / scale + '%', zoom: scale }}
             srcDoc={site.preview} />
           {!play && pins.map(pin => {
             const index = noteIndices.get(pin.key);
             if (index === undefined) return null;
             const note = notes[index];
             return <button className="design-pin" key={pin.key} title={note.text} aria-label={'View comment ' + (index + 1)}
-              style={pinPosition(pin, viewport * scale, stageHeight)}
+              style={pinPosition(pin, viewport * scale, height ? height * scale : stageHeight)}
               onClick={() => {
                 setCommenting(true);
                 setCollapsed(false);
@@ -307,7 +356,7 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
         <Tool icon="redo" label="Redo" title="Redo (Ctrl/⌘ Shift Z)" disabled={position === history.length - 1 || busy} onClick={() => step(position + 1)} />
         <hr />
         <Tool icon="minus" label="Zoom out" disabled={zoom <= 25} onClick={() => setZoom(Math.max(25, zoom - 25))} />
-        <button className="design-zoom" aria-label="Reset zoom" title="Fit to width" onClick={() => setZoom(100)}>{Math.round(scale * 100)}%</button>
+        <button className="design-zoom" aria-label="Reset zoom" title="Fit to canvas" onClick={() => fitTo('canvas')}>{Math.round(scale * 100)}%</button>
         <Tool icon="plus" label="Zoom in" disabled={zoom >= 400} onClick={() => setZoom(Math.min(400, zoom + 25))} />
       </div>
     </section>
@@ -349,6 +398,7 @@ export default function DesignPreview({ site, copy, refresh, navigate, onClose, 
         if ((!message.trim() && !notes.length) || !discard(true)) return;
         const all = notes.map(note => note.text);
         if (message.trim()) all.push(comment());
+        setNotes([]);
         onSubmit('Update ' + path + '.\n\n' + all.join('\n\n'));
       }}>
         <label>Describe changes<textarea rows={2} maxLength={4000} value={message} onChange={e => setMessage(e.target.value)} /></label>
