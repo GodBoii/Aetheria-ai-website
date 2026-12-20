@@ -165,8 +165,8 @@
       if (!node) return;
       node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       if (data.recenter) return;
-      const { left, width, height } = node.getBoundingClientRect();
-      if (width && height) send({ type: 'focus', center: left + width / 2, width, height });
+      const { left, top, width, height } = node.getBoundingClientRect();
+      if (width && height) send({ type: 'focus', center: left + width / 2, vertical: top + height / 2, width, height });
     }
     if ('hover' in data) {
       hovered?.removeAttribute('data-design-hover');
