@@ -3,7 +3,7 @@ import { TurnFailure } from './TurnFailure';
 import { useThreadScroll } from './useThreadScroll';
 import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiRequest } from '../account-api';
-import { parseHistoryFiles, type HistoryFile } from '../history/history-data';
+import { SessionContent } from '../history/SessionContent';
 import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
@@ -15,7 +15,7 @@ import { PreviewViewer } from './PreviewViewer';
 import { OutputImage } from './OutputPreview';
 import type { ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
-import { ContentFile, TurnFiles } from './ArtifactCard';
+import { TurnFiles } from './ArtifactCard';
 import { ReasoningDisclosure } from './ReasoningDisclosure';
 import { QuestionForm } from './QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
@@ -86,30 +86,10 @@ function SecondaryDialog({ title, children, onClose }: {
 }
 
 function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id: string; theme: 'dark' | 'light'; onClose: () => void }) {
-  const [state, setState] = useState<{ kind: 'loading' } | { kind: 'ready'; files: HistoryFile[] } | { kind: 'error'; message: string }>({ kind: 'loading' });
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    setState({ kind: 'loading' });
-    void request(`/api/sessions/${encodeURIComponent(id)}/content`, { signal }).then(result => {
-      if (!signal.aborted) setState({ kind: 'ready', files: parseHistoryFiles(result) });
-    }).catch(error => {
-      if (!signal.aborted) setState({ kind: 'error', message: error instanceof Error ? error.message : 'Could not load conversation content.' });
-    });
-    return () => controller.abort();
-  }, [id, request, retry]);
-  return (
-    <SecondaryDialog title="Conversation content" onClose={onClose}>
-      {state.kind === 'loading' && <p role="status">Loading content…</p>}
-      {state.kind === 'error' && <><p className="conversation-error" role="alert">{state.message}</p><button type="button" onClick={() => setRetry(retry + 1)}>Retry</button></>}
-      {state.kind === 'ready' && (state.files.length ? (
-        <ul className="conversation-files">{state.files.map(file => <li key={file.id}>
-          <ContentFile conversationId={id} file={file} request={request} theme={theme} />
-        </li>)}</ul>
-      ) : <p>No files in this conversation.</p>)}
-    </SecondaryDialog>
-  );
+  return <SecondaryDialog title="Conversation content" onClose={onClose}>
+    <SessionContent key={id} id={id} request={request} theme={theme} />
+  </SecondaryDialog>;
+
 }
 
 export function ConversationWindow({
