@@ -18,6 +18,10 @@ const icons = {
     copy: 'M8 8h12v13H8ZM4 16V3h12', remove: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
     add: 'M12 4v16M4 12h16', export: 'M12 15V3M7 8l5-5 5 5M4 14v6h16v-6',
     left: 'M14 5l-7 7 7 7', right: 'M10 5l7 7-7 7',
+    grid: 'M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18',
+    focus: 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
+    fit: 'M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3',
+    snap: 'M4 4h5v9a3 3 0 0 0 6 0V4h5v9a8 8 0 0 1-16 0ZM4 8h5m6 0h5',
     zoom: 'M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0Zm-2 5 6 6M7 10h6M10 7v6',
 };
 export const icon = key => `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[key]}"/></svg>`;
@@ -37,14 +41,21 @@ export const markup = `
             ${panels.map(p => button(p, p, p)).join('')}
         </nav>
         <div class="ve-monitor">
-            <div class="ve-stage"><canvas aria-label="Edited video preview"></canvas><div class="ve-markers" hidden></div></div>
+            <div class="ve-stage">
+                <canvas aria-label="Edited video preview"></canvas>
+                <div class="ve-guides" hidden></div>
+                <div class="ve-selection" hidden>
+                    <span class="ve-resize" title="Drag to scale from center" aria-hidden="true"></span>
+                </div>
+                <div class="ve-markers" hidden></div></div>
             <div class="ve-row ve-player">
                 <output></output>
-                <div class="ve-transport">${button('back','Back 1/30 second (←)')}${button('play','Play or pause (Space)')}${button('next','Forward 1/30 second (→)')}</div>
+                <div class="ve-transport">${button('back','Back 1/30 second (Left arrow)')}${button('play','Play or pause (Space)')}${button('next','Forward 1/30 second (Right arrow)')}</div>
+                <div class="ve-view">${button('grid','Composition guides (G)')}${button('focus','Focus preview (F)')}
                 <select aria-label="Canvas aspect ratio">
                     <option value="0">Original</option><option value="${16/9}">16:9</option>
                     <option value="${9/16}">9:16</option><option value="1">1:1</option><option value="0.8">4:5</option>
-                </select>
+                </select></div>
             </div>
         </div>
         <div class="ve-settings">
@@ -56,7 +67,9 @@ export const markup = `
         <strong>Timeline</strong>
         ${button('split','Split at playhead (S)', 'Split')}${button('copy','Duplicate clip')}
         ${button('remove','Ripple delete (Delete)')}${button('left','Move clip earlier')}${button('right','Move clip later')}
+        ${button('snap','Snap to cuts and playhead (hold Alt to bypass)')}
         <label>${icon('zoom')}<input aria-label="Timeline zoom" type="range" min="1" max="12" step=".25" value="1"></label>
+        ${button('fit','Fit timeline (0)', '<span>Fit</span>')}
     </div>
     <div class="ve-scroll">
         <div class="ve-track">
