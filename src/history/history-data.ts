@@ -35,6 +35,8 @@ export interface HistoryTranscript {
 }
 
 export interface HistoryFile {
+  deferredId?: string;
+  computerOutput?: boolean;
   id: string;
   artifactId?: string;
   mimeType?: string;
@@ -162,7 +164,9 @@ export function parseHistoryFiles(value: unknown): HistoryFile[] {
       ...webLink('Standard output', item.stdout_url),
       ...webLink('Standard error', item.stderr_url),
     ];
-    return [{ id: `${type}-${id}`, name, links, mimeType: text(metadata?.mime_type), ...(type === 'artifact' ? { artifactId: id } : {}) }];
+    return [{ id: `${type}-${id}`, name, links,
+      deferredId: item.links_deferred === true ? text(item.id) : undefined,
+      computerOutput: metadata?.kind === 'computer_tool_output', mimeType: text(metadata?.mime_type), ...(type === 'artifact' ? { artifactId: id } : {}) }];
   });
 }
 
