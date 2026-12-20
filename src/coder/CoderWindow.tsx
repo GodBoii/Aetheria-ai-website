@@ -457,7 +457,7 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
       </section>}
     </div>
     {design && source && <Suspense fallback={<p role="status">Opening Design…</p>}>
-      <Design source={source} request={fileRequest} invalidate={cache?.clear}
+      <Design userId={userId} source={source} request={fileRequest} invalidate={cache?.clear}
         onClose={() => { setDesign(false); if (!cache) setRevision(v => v + 1); }}
         onCopied={id => {
           setWorkspaceId(id);
