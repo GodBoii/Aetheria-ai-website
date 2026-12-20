@@ -589,6 +589,14 @@ test('Video editor shares cuts between saved Content and AI review and exports a
     const editor = page.getByRole('dialog', { name: 'Video editor' });
     const clips = editor.locator('.ve-clips button');
     await editor.getByLabel('Edited video preview').waitFor();
+    await editor.locator('[data-action=grid]').click();
+    await editor.locator('.ve-guides').waitFor();
+    await editor.locator('[data-action=focus]').click();
+    assert.equal(await editor.locator('.ve-settings').isVisible(), false);
+    await editor.locator('[data-action=focus]').click();
+    await editor.locator('[data-action=snap]').click();
+    assert.equal(await editor.locator('[data-action=snap]').getAttribute('aria-pressed'), 'false');
+    await editor.locator('[data-action=fit]').click();
     await editor.getByRole('button', { name: 'Duplicate clip' }).click();
     assert.equal(await clips.count(), 2);
     await page.keyboard.press('Control+z');
@@ -3143,6 +3151,15 @@ test('Design opens a deployed multi-file project directly and edits script-gener
     await page.waitForFunction(() => parseFloat(document.querySelector('.design-stage iframe').style.zoom) > 1);
     assert.equal(await target.evaluate(node => node.ownerDocument.defaultView.innerWidth), initialWidth);
     await button('Reset zoom').click();
+    await button('Canvas settings').click();
+    await page.getByRole('spinbutton', { name: 'Width', exact: true }).fill('820');
+    await page.getByRole('spinbutton', { name: 'Height', exact: true }).fill('460');
+    await button('Swap width and height').click();
+    await button('Dot grid').click();
+    await button('Apply size').click();
+    assert.equal(await page.locator('.design-workbench').getAttribute('data-grid'), 'false');
+    assert.deepEqual(await page.locator('.design-stage iframe').evaluate(el => [el.style.width, el.style.height]), ['460px', '820px']);
+    await button('Fit canvas').click();
     await button('Back to layers').click();
     await button('Phone · 390').click();
     await page.waitForFunction(() => document.querySelector('.design-stage iframe').style.width === '390px');
@@ -3308,6 +3325,9 @@ test('Coder design preview selects an element and keeps project binding in the R
     await page.getByLabel('Describe changes').fill('Use a smaller heading');
     await page.getByRole('button', { name: 'Add comment' }).click();
     const pin = page.getByRole('button', { name: 'View comment 1' });
+    await pin.waitFor();
+    await page.getByRole('dialog', { name: 'Design preview' }).getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Design', exact: true }).click();
     await pin.click();
     await page.getByText('1 selected · Project preview').waitFor();
     await page.getByLabel('Describe changes').fill('Keep the heading left aligned');
@@ -3634,7 +3654,7 @@ test('PowerPoint opens from saved replies and Content, edits and exports a copy'
     await page.route(backendOrigin + '/api/sessions/saved-chat/history*', route => route.fulfill({ json: { runs: [
         { run_id: 'deck', content: '[PowerPoint](<' + file + '?expired#deck=' + id + '>)' },
     ] } }));
-    await page.route(backendOrigin + '/api/sessions/saved-chat/content', route => route.fulfill({ json: { content: [
+    await page.route(backendOrigin + '/api/sessions/saved-chat/content*', route => route.fulfill({ json: { content: [
         { content_type: 'artifact', reference_id: id, metadata: { filename: 'Report.pptx' } },
     ] } }));
     await page.route(backendOrigin + '/api/sandbox/artifacts/' + id, route => route.fulfill({ json: { artifact: { download_url: file } } }));
@@ -4265,5 +4285,107 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     assert.equal(sent.config.enable_google_email, false);
     assert.equal(sent.config.enable_google_drive, false);
     assert.equal(sent.config.enable_google_sheets, false);
+    assert.deepEqual(errors, []);
+});
+
+test('Session pages separate logs and restore only selected uploads', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    const file = 'https://preview.example.test/context.txt';
+    const upload = { id: 'row1', content_type: 'upload', reference_id: 'upload1', metadata: { filename: 'context.txt' } };
+    let reads = 0;
+    await page.route(file, route => route.fulfill({ body: 'Shared notes', contentType: 'text/plain' }));
+    await page.route(backendOrigin + '/api/sessions/saved-chat/content*', route => {
+        const params = new URL(route.request().url()).searchParams;
+        if (params.get('item_id') === 'row1') return route.fulfill({ json: { content: [{ ...upload, signed_url: file }] } });
+        assert.equal(params.get('metadata_only'), 'true');
+        if (params.get('offset') === '1') return route.fulfill({ json: { content: [
+            { content_type: 'execution', reference_id: 'log', metadata: { command: 'npm test' } },
+        ], next_offset: null } });
+        reads++;
+        return route.fulfill({ json: { content: [{ ...upload, links_deferred: true }], next_offset: 1 } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('View chat history').click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    await button('Content').click();
+    await button('Show links').click();
+    await page.getByRole('link', { name: 'Open file' }).waitFor();
+    await button('Load more content').click();
+    await button('Terminal').click();
+    await page.getByText('npm test', { exact: true }).waitFor();
+    await button('Refresh').click();
+    await button('Files').click();
+    await button('Show links').waitFor();
+    assert.equal(reads, 2);
+    await button('Close session content').click();
+    await page.keyboard.press('Escape');
+    await button('More options for Saved conversation').click();
+    await button('Select for context').click();
+    await button('Use Selected').click();
+    await button('Preview context.txt').waitFor();
+    await button('Remove Saved conversation from context').click();
+    await button('Preview context.txt').waitFor({ state: 'detached' });
+    assert.deepEqual(errors, []);
+});
+
+test('Coder navigates folders and renders highlighted and formatted files', async t => {
+    const { page, errors } = await fixture(t, { finished: true, serviceWorkers: 'allow' });
+    await page.route(backendOrigin + '/api/**', route => {
+        const url = new URL(route.request().url());
+        if (url.pathname.endsWith('/files')) return route.fulfill({ json: { files: [{ path: 'src/app.js' }, { path: 'README.md' }, { path: 'page.html' }, { path: 'icon.svg' }] } });
+        if (url.pathname.endsWith('/file-content')) return route.fulfill({ json: { content:
+            url.searchParams.get('path').endsWith('.html') ? '<h1>Isolated page</h1>' :
+            url.searchParams.get('path').endsWith('.svg') ? '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>' :
+            url.searchParams.get('path').endsWith('.js') ? 'const hello = 123;' : '# Documentation\n\n```mermaid\ngraph TD\nA --> B\n```' } });
+        return route.fallback();
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Coder Workspace').click();
+    await button('Open deployed project…').click();
+    await button('Demo project').click();
+    await page.locator('summary.coder-tree-row').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await button('app.js').evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await page.locator('.coder-code .hljs-keyword').waitFor();
+    await button('README.md').click();
+    await button('Preview file').click();
+    await page.getByRole('heading', { name: 'Documentation' }).waitFor();
+    await page.getByRole('img', { name: 'Mermaid diagram' }).waitFor();
+    await button('View source').click();
+    await page.locator('.coder-code').waitFor();
+    await button('page.html').click();
+    await button('Preview file').click();
+    await page.frameLocator('.coder-preview iframe').getByText('Isolated page').waitFor();
+    assert.equal(await page.locator('.coder-preview iframe').getAttribute('sandbox'), 'allow-scripts');
+    await button('icon.svg').click();
+    await button('Preview file').click();
+    await page.locator('.coder-preview img[src^="blob:"]').waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('Usage chart switches between total, input and output without another request', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    let reads = 0;
+    await page.route(backendOrigin + '/api/usage/daily*', route => {
+        reads++;
+        return route.fulfill({ json: { rows: [{ day_key: new Date().toISOString().slice(0, 10), input_tokens: 15, output_tokens: 9 }] } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Profile').click();
+    await button('Toggle graph view').click();
+    await page.getByRole('img', { name: /total 24 tokens/ }).waitFor();
+    await button('Input').click();
+    await page.getByRole('img', { name: /total 15 tokens/ }).waitFor();
+    await button('Output').click();
+    await page.getByRole('img', { name: /total 9 tokens/ }).waitFor();
+    assert.equal(reads, 1);
     assert.deepEqual(errors, []);
 });
