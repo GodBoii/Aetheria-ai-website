@@ -396,3 +396,9 @@ button.coder-item:hover { background: var(--coder-hover); }
   .coder-tree:not(.coder-tree .coder-tree) > li > details > .coder-tree-row { animation: none; }
   .coder-tree-folder > summary svg:first-child { transition: none; }
 }
+
+.coder-preview .output-preview { min-height: 0; flex: 1; overflow: auto; }
+.coder-code :is(.hljs-keyword,.hljs-tag,.hljs-literal,.hljs-selector-tag) { color: light-dark(#9136a9,#d7a3ff); }
+.coder-code :is(.hljs-string,.hljs-attr,.hljs-regexp) { color: light-dark(#006852,#89e4bb); }
+.coder-code :is(.hljs-number,.hljs-title,.hljs-name,.hljs-built_in) { color: light-dark(#9b4800,#ffbf81); }
+.coder-code .hljs-comment { color: var(--coder-muted); font-style: italic; }
