@@ -166,7 +166,9 @@ export function ConversationWindow({
   }
 
   function restoreDraft(input: TurnRequest) {
-    setDraft(current => current || input.prompt);
+    setDraft(current => current && current !== input.prompt
+      ? [current, input.prompt].filter(Boolean).join('\n\n')
+      : input.prompt);
     setRetryTemplateId(input.templateId);
     if (input.files.length) setFailedFiles(input.files);
   }
