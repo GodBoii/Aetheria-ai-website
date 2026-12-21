@@ -62,7 +62,7 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage, brows
   }
 
   return (
-    <footer className="history-reply" inert={inactive} data-update-blocked={Boolean(draft || canSend || busy) || undefined}>
+    <footer className="history-reply" inert={inactive} data-has-draft={Boolean(draft || files.length) || undefined} data-update-blocked={Boolean(draft || canSend || busy) || undefined}>
       {browserFrames.length > 0 && <BrowserActivity frames={browserFrames} />}
       <form className="history-reply-pill" data-expanded={expanded} aria-label="Continue conversation"
         onSubmit={event => {
