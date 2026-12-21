@@ -1049,7 +1049,7 @@ def user_files_upload():
 def user_files_list():
     """
     List persistent user vault files.
-    Query params: limit, search, file_type
+    Query params: limit, offset, search, file_type
     """
     user, error = get_user_from_token(request)
     if error:
@@ -1060,13 +1060,15 @@ def user_files_list():
         search = (request.args.get("search") or "").strip()
         file_type = (request.args.get("file_type") or "all").strip().lower()
         
-        cache_key = f"cache:user_files:{user.id}:{limit}:{search}:{file_type}"
+        offset = max(0, min(request.args.get("offset", default=0, type=int), 2**63 - 1))
+        cache_key = f"cache:user_files:{user.id}:{limit}:{offset}:{search}:{file_type}"
         cached_data = CacheManager.get(cache_key)
         if cached_data:
             return jsonify(cached_data), 200
             
         rows = list_user_files(
             user_id=str(user.id),
+            offset=offset,
             limit=limit,
             search=search,
             file_type=file_type,
@@ -2125,7 +2127,7 @@ def project_workspace_file_content():
 
     body = request.json or {}
     conversation_id = str(body.get("conversation_id") or "").strip()
-    rel_path = str(body.get("path") or "").strip().replace("\\", "/")
+    rel_path = str(body.get("path") or "").replace("\\", "/")
     if not conversation_id:
         return jsonify({"error": "conversation_id is required"}), 400
     if not rel_path:
