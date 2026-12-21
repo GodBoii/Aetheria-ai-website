@@ -14,7 +14,7 @@ function merge(first: ToolPreview, next: ToolPreview): ToolPreview | undefined {
   if (first.kind === 'search' && next.kind === 'search') {
     return { kind: 'search', links: [...new Set([...first.links, ...next.links])] };
   }
-  if (first.kind === 'results' && next.kind === 'results' && first.group === next.group) {
+  if (first.kind === 'results' && next.kind === 'results' && first.group === next.group && first.group !== 'mail-actions') {
     const rows = new Map([...first.rows, ...next.rows].map(row => [row.href || JSON.stringify([row.title, row.detail]), row]));
     return { ...first, rows: [...rows.values()].slice(0, 80) };
   }
