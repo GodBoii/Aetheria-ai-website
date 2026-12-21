@@ -53,6 +53,8 @@ class VaultContract(unittest.TestCase):
             db.execute("insert into user_file_vault values(?, ?, ?, ?, 1, '[]', ?)",
                        (index, "other" if index == 5 else "owner", f"item{index}", mime, index))
 
+        db.execute("update user_file_vault set file_name = 'École.txt' where id in (1, 5)")
+
         def execute(query, params, want_rows):
             cursor = db.execute(query, params)
             return {"cols": [col[0] for col in cursor.description],
@@ -61,7 +63,9 @@ class VaultContract(unittest.TestCase):
         with patch.multiple(self.vault, _execute_hrana=execute, ensure_user_file_tables=lambda: None,
                             _ensure_vault_state=lambda: {"db_name": "test"}):
             for query, expected in [("document", ["2", "1", "0"]), ("image", ["3"]),
-                                    ("document&limit=1", ["2"]), ("document&search=item0", ["0"])]:
+                                    ("document&limit=1", ["2"]), ("document&limit=1&offset=1", ["1"]),
+                                    ("all&search=école", ["1"]), ("all&search=e%CC%81COLE", ["1"]),
+                                    ("document&search=item0", ["0"])]:
                 response = self.client.get("/api/user-files?file_type=" + query)
                 self.assertEqual([row["id"] for row in response.json["files"]], expected)
 
