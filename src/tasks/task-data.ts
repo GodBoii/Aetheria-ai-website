@@ -145,8 +145,8 @@ export function parseTask(value: unknown): Task | null {
   };
 }
 
-export function describeStatus(status: TaskStatus) {
-  return statusLabels[status];
+export function describeStatus(task: Task) {
+  return interrupted(task) ? 'Interrupted' : statusLabels[task.status];
 }
 
 export function describeRepeat(task: Task) {
@@ -276,10 +276,23 @@ export async function saveTask(userId: string, id: string, draft: TaskDraft, sig
   return checkedMutation(data, error, 'Could not create the task.');
 }
 
+export function interrupted(task: Task) {
+  return task.status === 'cancelled' && task.metadata.interrupted === true;
+}
+
 export async function toggleTaskStatus(userId: string, task: Task, signal: AbortSignal) {
-  const status = task.status === 'completed' ? 'pending' : 'completed';
+  if (task.status === 'in_progress') {
+    const { data, error } = await supabase.from('tasks').update({
+      status: 'cancelled', metadata: { ...task.metadata, interrupted: true },
+    }).eq('id', task.id).eq('user_id', userId).eq('status', 'in_progress')
+      .is('metadata->>scheduled_run', null).select(columns).abortSignal(signal).maybeSingle();
+    return checkedMutation(data, error, 'Could not mark the task interrupted.');
+  }
+  const retry = interrupted(task);
+  const status = retry || task.status === 'completed' ? 'pending' : 'completed';
   const { data, error } = await supabase.from('tasks').update({
     status,
+    ...(retry && { metadata: { ...task.metadata, interrupted: false } }),
     completed_at: status === 'completed' ? new Date().toISOString() : null,
   }).eq('id', task.id).eq('user_id', userId).eq('status', task.status)
     .select(columns).abortSignal(signal).maybeSingle();
