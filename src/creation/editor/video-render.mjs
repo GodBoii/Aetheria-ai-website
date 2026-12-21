@@ -2,7 +2,7 @@ import {
     Input, BlobSource, ALL_FORMATS, CanvasSink, Output, BufferTarget, Mp4OutputFormat,
     WebMOutputFormat, CanvasSource, AudioBufferSource, canEncodeAudio, canEncodeVideo,
 } from 'mediabunny';
-import { dimensions, duration, lengthOf, fades, clamp } from './video-timeline.mjs';
+import { dimensions, duration, lengthOf, fades, fadeAt, clamp } from './video-timeline.mjs';
 import { cameraAt, composite, sourceAt } from './video-tracks.mjs';
 
 export async function openMedia(blob, name, audioOnly, signal) {
@@ -87,7 +87,8 @@ export async function openMedia(blob, name, audioOnly, signal) {
 export function mix(context, project, assets, offset, until = Infinity) {
     const nodes = [];
     const origin = context.currentTime;
-    function schedule(buffer, start, from, seconds, speed, volume, [up, down]) {
+    function schedule(buffer, start, from, seconds, speed, volume, envelope) {
+        const [up, down, , end = 0, peak = 1] = envelope;
         if (!buffer || !volume || start >= until || start + seconds <= offset || seconds <= 0) return;
         const skipped = Math.max(0, offset - start);
         const when = origin + Math.max(0, start - offset);
@@ -96,12 +97,12 @@ export function mix(context, project, assets, offset, until = Infinity) {
         node.playbackRate.value = speed;
         const gain = context.createGain();
         node.connect(gain).connect(context.destination);
-        const initial = Math.min(1, up ? skipped / up : 1, down ? (seconds - skipped) / down : 1);
+        const initial = fadeAt(envelope, seconds, skipped);
         gain.gain.setValueAtTime(volume * initial, when);
-        if (up > skipped) gain.gain.linearRampToValueAtTime(volume, when + up - skipped);
+        if (up > skipped) gain.gain.linearRampToValueAtTime(volume * peak, when + up - skipped);
         if (down) {
-            if (seconds - down > skipped) gain.gain.setValueAtTime(volume, when + seconds - down - skipped);
-            gain.gain.linearRampToValueAtTime(0, when + seconds - skipped);
+            if (seconds - down > skipped) gain.gain.setValueAtTime(volume * peak, when + seconds - down - skipped);
+            gain.gain.linearRampToValueAtTime(volume * end, when + seconds - skipped);
         }
         node.start(when, from + skipped * speed);
         node.stop(when + seconds - skipped);
