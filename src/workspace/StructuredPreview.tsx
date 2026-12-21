@@ -76,7 +76,14 @@ export function StructuredPreview({ kind, source, title, renderDiagram }: {
   </div>;
   if (kind === 'json') {
     try {
-      const data: unknown = JSON.parse(source.replace(/^\uFEFF/, ''));
+      const raw = source.replace(/^\uFEFF/, '');
+      // Preserve numeric tokens that cannot survive a JavaScript number round trip.
+      const data: unknown = JSON.parse(raw);
+      for (const token of raw.matchAll(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+        if (!token[0].startsWith('"') && String(Number(token[0])) !== token[0]) {
+          return <pre tabIndex={0}>{raw}</pre>;
+        }
+      }
       return <pre tabIndex={0}>{JSON.stringify(data, null, 2)}</pre>;
     } catch {
       return <p role="status">This JSON could not be parsed. Open Code to view its source.</p>;
