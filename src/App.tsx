@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { AuthScreen } from './auth/AuthScreen';
-import { signIn, signInWithGoogle, signOut, signUp, supabase } from './auth/session';
+import { cancelRecovery, recoveryLink, signIn, signInWithGoogle, signOut, signUp, supabase } from './auth/session';
 import { accountRequest } from './account-api';
 import type { OnboardingPreferences } from './onboarding/model';
 
@@ -34,6 +34,8 @@ function readCallbackError() {
 
 export function App() {
   const [session, setSession] = useState<Session | null>();
+  const [checkingLink, setCheckingLink] = useState(!!recoveryLink);
+  const [recoveryUser, setRecoveryUser] = useState<string>();
   const [notice, setNotice] = useState(readCallbackError);
 
   useEffect(() => {
@@ -42,10 +44,23 @@ export function App() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === 'INITIAL_SESSION') return;
       receivedEvent = true;
+      if (event === 'PASSWORD_RECOVERY') setRecoveryUser(nextSession?.user.id);
+      if (!nextSession) setRecoveryUser(undefined);
       if (nextSession) setNotice(undefined);
       setSession(nextSession);
     });
-    void supabase.auth.getSession().then(({ data, error }) => {
+    async function initialSession() {
+      if (recoveryLink) {
+        const recovered = await recoveryLink.catch(() => null);
+        if (mounted) {
+          if (recovered) setRecoveryUser(recovered);
+          else setNotice('This reset link is invalid or expired. Request a new link and open it in the same browser.');
+          setCheckingLink(false);
+        }
+      }
+      return supabase.auth.getSession();
+    }
+    void initialSession().then(({ data, error }) => {
       if (!mounted || receivedEvent) return;
       if (error) setNotice(previous => previous ?? error.message);
       setSession(data.session);
@@ -60,9 +75,13 @@ export function App() {
     };
   }, []);
 
-  if (session === undefined) return <AppLoading label="Checking your session…" />;
-  if (!session) {
-    return <AuthScreen signIn={signIn} signUp={signUp} signInWithGoogle={signInWithGoogle} notice={notice} />;
+  if (checkingLink || session === undefined) return <AppLoading label="Checking your session…" />;
+  const recovering = session && session.user.id === recoveryUser;
+  if (!session || recovering) {
+    return <AuthScreen key={recovering ? 'reset' : 'login'} signIn={signIn} signUp={signUp}
+      signInWithGoogle={signInWithGoogle} notice={notice}
+      onPasswordUpdated={recovering ? () => setRecoveryUser(undefined) : undefined}
+      cancelRecovery={recovering ? cancelRecovery : undefined} />;
   }
 
   return <Account key={session.user.id} user={session.user} />;
