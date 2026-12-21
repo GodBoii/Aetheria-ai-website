@@ -12,7 +12,7 @@ const siteTypes: Readonly<Record<string, string>> = {
   pdf: 'application/pdf', txt: 'text/plain', xml: 'application/xml', wasm: 'application/wasm',
 };
 
-const excludedPart = /^(?:\.(?!well-known$)|(?:node_modules|vendor|venv|__pycache__|coverage|secrets?|credentials|package(?:-lock)?|tsconfig|yarn\.lock|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:$|\.))|[<>:"|?*]|[. ]$/i;
+const excludedPart = /^(?:\.(?!well-known$)|(?:node_modules|venv|__pycache__|coverage|secrets?|credentials|package(?:-lock)?|tsconfig|yarn\.lock|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:$|\.))|[<>:"|?*]|[. ]$/i;
 const ignoredForDetection = /(^|\/)(?:dist|build|out|docs?|examples?|tests?|__tests__|templates?)(\/|$)/i;
 const sourceProject = /\.(?:[jt]sx|ts|vue|svelte|astro|py|rs|go|java|cs|rb|php)$|(?:^|\/)(?:vite\.config\.|next\.config\.|nuxt\.config\.|astro\.config\.|svelte\.config\.|angular\.json$|Dockerfile$|Cargo\.toml$|go\.mod$|Gemfile$)/i;
 
@@ -26,10 +26,12 @@ export interface SitePlan {
 export type SiteFile = { path: string; content_type: string; content_base64: string };
 type DraftUpload = { deploymentId: string; version: unknown; prefix: unknown };
 
-export function planStaticSite(rows: readonly FileRow[], purpose: 'deploy' | 'design' = 'deploy'): SitePlan {
-  const paths = [...new Set(rows.filter(row => !row.directory && !row.path.split('/').some(part => excludedPart.test(part) && part !== 'package.json'))
+export function planStaticSite(rows: readonly FileRow[], purpose: 'deploy' | 'design' = 'deploy', root = ''): SitePlan {
+  const paths = [...new Set(rows.filter(row => !row.directory && row.path.startsWith(root)
+    && (!/(^|\/)vendor\//i.test(row.path) || /\.(css|woff2?|ttf|otf|png|jpe?g|gif|webp|svg)$/i.test(row.path))
+    && !row.path.split('/').some(part => excludedPart.test(part) && part !== 'package.json'))
     .map(row => row.path))];
-  const sourcePaths = paths.filter(path => !ignoredForDetection.test(path));
+  const sourcePaths = paths.filter(path => !ignoredForDetection.test(path.slice(root.length)));
   if (purpose === 'deploy' && sourcePaths.some(path => sourceProject.test(path))) {
     throw new Error('This project needs a build or server. Select its exported static site folder to deploy it.');
   }
@@ -69,9 +71,16 @@ async function fullFile(path: string, source: Source, request: ApiRequest, signa
   return encoded;
 }
 
-export async function prepareSite(source: EditableSource, request: ApiRequest, signal: AbortSignal) {
+export async function prepareSite(source: EditableSource, request: ApiRequest, signal: AbortSignal,
+  root = '', onFolders?: (folders: string[]) => void) {
   const rows = await loadFileRows(source, request, signal);
-  const plan = planStaticSite(rows);
+  signal.throwIfAborted();
+  const folders = rows.filter(row => !row.directory && /\/index\.html?$/i.test(row.path)
+    && !row.path.split('/').some(part => excludedPart.test(part)))
+    .map(row => row.path.slice(0, row.path.lastIndexOf('/') + 1));
+  onFolders?.([...new Set(folders)].sort());
+  if (root && !folders.includes(root)) throw new Error('This build folder no longer has an index page.');
+  const plan = planStaticSite(rows, 'deploy', root);
   if (plan.manifests.length > 8) throw new Error('Select a single exported static site folder.');
   for (const path of plan.manifests) {
     const file = await readFile(source, path, request, signal);
