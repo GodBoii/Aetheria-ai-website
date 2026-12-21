@@ -170,6 +170,19 @@ export async function downloadSite(files: readonly SiteFile[], name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
+// URLs can contain commas (including data URLs). Descriptors end at the next separator.
+function* imageCandidates(value: string) {
+  const token = /[,\s]*([^\s]+)/gy;
+  let match;
+  while ((match = token.exec(value))) {
+    const url = match[1].replace(/,+$/, '');
+    const start = token.lastIndex;
+    const end = url === match[1] ? value.indexOf(',', start) : start;
+    token.lastIndex = end === -1 ? value.length : end;
+    if (url) yield { url, descriptor: value.slice(start, token.lastIndex).trim() };
+  }
+}
+
 export function checkSite(files: readonly SiteFile[]) {
   const byPath = new Map(files.map(file => [file.path, file]));
   const pages = new Map<string, DocumentFragment>();
@@ -230,6 +243,9 @@ export function checkSite(files: readonly SiteFile[]) {
     for (const asset of page.querySelectorAll('[src], [poster], link[rel~="stylesheet"], link[rel~="icon"], link[rel~="modulepreload"], link[rel~="manifest"]')) {
       for (const attribute of ['src', 'poster', 'href']) checkReference(path, asset.getAttribute(attribute) ?? '', base);
     }
+    for (const asset of page.querySelectorAll('img[srcset], source[srcset]')) {
+      for (const { url } of imageCandidates(asset.getAttribute('srcset') ?? '')) checkReference(path, url, base);
+    }
     for (const anchor of page.querySelectorAll('a[href], area[href]')) checkReference(path, anchor.getAttribute('href') ?? '', base, true);
     for (const image of page.querySelectorAll('img:not([alt])')) add(path, `Image is missing alt text ${image.getAttribute('src') ?? ''}`.trim());
     for (const style of page.querySelectorAll('style, [style]')) checkCss(path, style.getAttribute('style') ?? style.textContent ?? '', base);
@@ -279,7 +295,16 @@ export function renderSitePreview(files: readonly SiteFile[]) {
   policy.content = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
   parsed.head.prepend(policy);
   for (const element of parsed.querySelectorAll('[src], [poster], [srcset], [href], [style], style')) {
-    element.removeAttribute('srcset');
+    const srcset = element.getAttribute('srcset');
+    if (srcset !== null) {
+      const candidates = [];
+      for (const { url, descriptor } of imageCandidates(srcset)) {
+        const data = assetUrl(url, entry.path);
+        if (data) candidates.push(descriptor ? data + ' ' + descriptor : data);
+      }
+      if (candidates.length) element.setAttribute('srcset', candidates.join(', '));
+      else element.removeAttribute('srcset');
+    }
     for (const attribute of ['src', 'poster', 'href']) {
       const reference = element.getAttribute(attribute);
       if (reference === null) continue;
