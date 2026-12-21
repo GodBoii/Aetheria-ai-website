@@ -35,7 +35,16 @@ export function attachmentInfo(file: Pick<File, 'name' | 'type'>) {
 
 export function isVideo(file: Pick<File, 'name' | 'type'>) { return attachmentInfo(file).kind === 'video'; }
 
-export function fileKey(file: File) { return JSON.stringify([file.name, file.size, file.lastModified]); }
+const fileIds = new WeakMap<File, string>();
+
+export function fileKey(file: File) {
+  let id = fileIds.get(file);
+  if (!id) {
+    id = crypto.randomUUID();
+    fileIds.set(file, id);
+  }
+  return id;
+}
 
 export function attachmentError(file: File, ultra: boolean): string | undefined {
   const info = attachmentInfo(file);
