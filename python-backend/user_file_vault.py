@@ -310,7 +310,23 @@ def _list_rows(*, user_id: str, limit: int, search: str = "", file_type: str = "
         params.append(f"%{search.lower()}%")
 
     normalized_type = str(file_type or "all").strip().lower()
-    if normalized_type and normalized_type != "all":
+    if normalized_type == "document":
+        # Filter before LIMIT so recent media cannot crowd older documents out.
+        query += """
+            and (
+                lower(trim(mime_type)) like 'text/%'
+                or lower(trim(substr(mime_type, 1, instr(mime_type || ';', ';') - 1))) in (
+                    'application/pdf', 'application/rtf', 'application/msword',
+                    'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                    'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.spreadsheet',
+                    'application/vnd.oasis.opendocument.presentation'
+                )
+            )
+        """
+    elif normalized_type and normalized_type != "all":
         query += " and lower(substr(coalesce(mime_type,''),1,instr(coalesce(mime_type,''),'/')-1)) = ?"
         params.append(normalized_type)
 
