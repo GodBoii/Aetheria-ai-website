@@ -103,7 +103,7 @@ function VideoReview({ video, note, request, conversationId, active, canStage, o
   return <div className="creation-review">
     {source && <VideoEditButton request={request} back={video.readOnly ? 'Preview' : 'AI review'}
       onOpen={() => player.current?.pause()} source={video.file
-        ? { kind: 'local', id: video.id, name: video.title, file: video.file }
+        ? { kind: 'local', conversationId, id: video.id, name: video.title, file: video.file }
         : { kind: 'upload', id: video.id, name: video.title, url: source, conversationId }} />}
     {error ? <div className="creation-video-status" role="alert">
       <p>{error}</p>
