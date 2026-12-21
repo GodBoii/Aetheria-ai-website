@@ -208,7 +208,7 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
           </div>
           <div className="coder-deploy-actions">
             {project?.deployment_id && <button type="button" className="coder-button" onClick={compare} disabled={busy || Boolean(uploaded)}>Compare with deployment</button>}
-            <button type="submit" className="coder-button coder-primary" disabled={busy || !siteName.trim() || (result?.kind === 'compare' && result.clean)}>
+            <button type="submit" className="coder-button coder-primary" disabled={busy || !siteName.trim() || (project?.deployment_status === 'active' && result?.kind === 'compare' && result.clean)}>
               {uploaded ? 'Retry activation' : project ? 'Publish update' : 'Publish site'}
             </button>
           </div>
