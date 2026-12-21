@@ -689,8 +689,14 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
             if (!store) { message.textContent = 'Draft storage unavailable.'; return; }
             clearTimeout(pendingSave);
             pendingSave = null;
-            revision++;
-            store.clear().then(() => { status.textContent = 'Draft deleted'; }, error => { message.textContent = error.message; });
+            const clearing = ++revision;
+            store.clear().then(() => {
+                if (revision === clearing) status.textContent = 'Draft deleted';
+            }, error => {
+                if (revision !== clearing) return;
+                status.textContent = 'Delete failed';
+                message.textContent = error.message;
+            });
             return;
         }
         const { clips } = project;
