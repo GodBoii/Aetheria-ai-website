@@ -38,7 +38,7 @@ function elements(node: Document | Element, name: string, limit?: number) {
 }
 
 function textRuns(node: Element) {
-  return elements(node, 't').map(element => element.textContent ?? '').join('');
+  return elements(node, 't').filter(element => element.parentElement?.localName !== 'rPh').map(element => element.textContent ?? '').join('');
 }
 
 function paragraphs(node: Document) {
