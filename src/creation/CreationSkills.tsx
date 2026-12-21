@@ -112,8 +112,8 @@ export function CreationSkills({ request, conversationId, headingId, onClose }: 
           }
         });
       }}>
-        <label className="creation-field">Name<input name="name" value={skillName} onChange={event => setSkillName(event.target.value)} required maxLength={80} /></label>
-        <label className="creation-field">Instructions<textarea name="instructions" value={instructions} onChange={event => setInstructions(event.target.value)} rows={7} required maxLength={16000} /></label>
+        <label className="creation-field">Name<input name="name" disabled={saving} value={skillName} onChange={event => setSkillName(event.target.value)} required maxLength={80} /></label>
+        <label className="creation-field">Instructions<textarea name="instructions" disabled={saving} value={instructions} onChange={event => setInstructions(event.target.value)} rows={7} required maxLength={16000} /></label>
       </form>}
     </div>
     {view.kind !== 'list' && <footer className="creation-skill-footer">
