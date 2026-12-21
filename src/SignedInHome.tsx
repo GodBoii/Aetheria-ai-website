@@ -347,6 +347,14 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
               conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding} />
           ) : (
             <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
+              onDeleted={id => {
+                const removed = conversations.find(chat => chat.id === id);
+                if (removed && removed.key === visibleChat) returnHome();
+                if (removed && removed.key === creationReturn.current) creationReturn.current = null;
+                setConversations(current => current.filter(chat => chat.id !== id).map(chat => ({
+                  ...chat, selected: chat.selected.filter(item => item.id !== id),
+                })));
+              }}
               onUseContext={sessions => {
                 if (visibleChat) {
                   selectChats(visibleChat, sessions);
