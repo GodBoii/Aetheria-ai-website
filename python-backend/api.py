@@ -985,13 +985,35 @@ def user_files_register():
 def user_files_upload():
     """
     Upload a file directly into Turso-backed file vault.
-    body: { fileName, mimeType?, contentBase64, sizeBytes?, tags? }
+    Accept one multipart file or the legacy JSON/base64 payload.
     """
     user, error = get_user_from_token(request)
     if error:
         return jsonify({"error": error[0]}), error[1]
 
-    body = request.json or {}
+    if request.mimetype == "multipart/form-data":
+        max_bytes = 50 * 1024 * 1024
+        request.max_content_length = max_bytes + 64 * 1024
+        request.max_form_parts = 5
+        files = request.files.getlist("file")
+        if len(files) != 1 or len(request.files) != 1:
+            return jsonify({"ok": False, "error": "Upload one file per request"}), 400
+        file = files[0]
+        raw = file.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            return jsonify({"ok": False, "error": "File exceeds 50 MB"}), 413
+        body = {
+            "fileName": file.filename,
+            "mimeType": file.mimetype,
+            "contentBase64": base64.b64encode(raw).decode("ascii"),
+            "sizeBytes": len(raw),
+        }
+        del raw
+    else:
+        body = request.get_json()
+        if not isinstance(body, dict):
+            return jsonify({"ok": False, "error": "Expected a JSON object"}), 400
+
     file_name = body.get("fileName")
     content_base64 = body.get("contentBase64")
     if not file_name:
