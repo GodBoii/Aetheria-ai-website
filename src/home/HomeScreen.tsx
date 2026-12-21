@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatComposer } from '../workspace/ChatComposer';
+import { mountWorkspace } from '../workspace/client-workspace.mjs';
 import type { ApiRequest } from '../account-api';
 import { startAuthParticles } from '../auth/authParticles';
 import { presentationTemplates } from './homeData';
@@ -16,6 +17,7 @@ export type HomeRequest =
   | { kind: 'panel'; panel: WorkspacePanel; origin?: WaveOrigin };
 
 interface HomeScreenProps {
+  userId: string;
   request: ApiRequest;
   composerActive: boolean;
   displayName: string;
@@ -76,10 +78,27 @@ export function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, '
 }
 
 export function HomeScreen({
-  request, composerActive, displayName, avatarUrl, start, animatedIcons = false, theme, onToggleTheme, onOpenWorkspace,
+  userId, request, composerActive, displayName, avatarUrl, start, animatedIcons = false, theme, onToggleTheme, onOpenWorkspace,
   prompt, onDraftChange: setPrompt,
 }: HomeScreenProps) {
   const [templateId, setTemplateId] = useState<string>();
+  const privateView = useRef<(() => void) | null>(null);
+  useEffect(() => () => privateView.current?.(), [userId]);
+  function openPrivate() {
+    if (privateView.current) return;
+    privateView.current = mountWorkspace({
+      account: userId,
+      dark: theme === 'dark',
+      closed: () => { privateView.current = null; },
+      async cloud(body, signal) {
+        const result = await request('/api/private/turn', { method: 'POST', body, signal, timeoutMs: 60000 });
+        if (!result || typeof result !== 'object' || !('reply' in result) || typeof result.reply !== 'string') {
+          throw new Error('Private processing unavailable');
+        }
+        return result.reply;
+      },
+    });
+  }
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const space = useRef<HTMLDivElement>(null);
   const starfield = useRef<HTMLCanvasElement>(null);
@@ -122,6 +141,7 @@ export function HomeScreen({
           <div className="home-welcome-copy">
             <h1>Hello {greeting}</h1>
             <p>What can I do for you?</p>
+            <button type="button" className="private-launch" onClick={openPrivate}>Private workspace</button>
           </div>
         </header>
         <ChatComposer request={request} active={composerActive} surface="home" theme={theme} draft={prompt} onDraftChange={setPrompt} inputRef={promptInput}
