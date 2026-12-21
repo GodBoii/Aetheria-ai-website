@@ -173,6 +173,15 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
   const [selection, setSelectedFile] = useState<{ path: string; removed: boolean; version: number }>();
   const selectedFile = selection?.path;
   const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState<string>();
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
