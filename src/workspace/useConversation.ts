@@ -48,6 +48,8 @@ type Run = {
   id: string;
   requestId?: string;
   sent: boolean;
+  questionRevision: number;
+  answered: Set<string>;
   confirming?: boolean;
   uncertain?: boolean;
   payload?: Record<string, unknown>;
@@ -206,9 +208,18 @@ export function useConversation({ request, conversationId, restore, resume, cont
     });
   }
 
-  function finishRun(id: string) {
+  function finishRun(id: string, completed = false) {
     flushStream();
     if (active.current?.id !== id) return;
+    if (completed && !active.current.requestId && (!visibleRef.current || document.hidden)) {
+      const settings = readBrowserDevicePreferences();
+      if (settings.runCompleteNotifications !== false && settings.nativeNotifications !== false
+        && 'Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+        void navigator.serviceWorker.getRegistration().then(registration => registration?.showNotification('Aetheria AI', {
+          body: 'Your response is ready.', icon: '/assets/icon.png', tag: `aetheria-${conversationId}`,
+        })).catch(() => {});
+      }
+    }
     active.current = null;
     setBrowserFrames([]);
     setConfirmingId(undefined);
@@ -377,14 +388,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           fetchReplay({ conversationId, messageId: id });
           return;
         }
-        finishRun(id);
-        const settings = readBrowserDevicePreferences();
-        if ((!visibleRef.current || document.hidden) && settings.runCompleteNotifications !== false && settings.nativeNotifications !== false
-          && 'Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
-          void navigator.serviceWorker.getRegistration().then(registration => registration?.showNotification('Aetheria AI', {
-            body: 'Your response is ready.', icon: '/assets/icon.png', tag: `aetheria-${conversationId}`,
-          })).catch(() => {});
-        }
+        finishRun(id, true);
       }
     }
     function activity(channel: 'agent_step' | 'reasoning_step' | 'computer_tool_result_preview', value: unknown) {
@@ -454,13 +458,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
         interruptedRun = undefined;
         setNotice('');
       }
-      finishRun(id);
+      finishRun(id, value.status === 'completed');
     }
     async function reconcileLocal() {
       const run = active.current;
       if (!run?.sent || run.confirming || fetchingResults.has(run.id) || wire.current !== transport) return;
       const { id } = run;
       fetchingResults.add(id);
+      const revision = run.questionRevision;
       try {
         const path = `/api/conversations/${encodeURIComponent(conversationId)}/view?messageId=${encodeURIComponent(id)}`;
         const view = readRunningChatView(await request(path, { signal: replayController.signal, timeoutMs: 6000 }),
@@ -469,8 +474,9 @@ export function useConversation({ request, conversationId, restore, resume, cont
         run.uncertain = false;
         setNotice('');
         if (view.status === 'running' || view.status === 'waiting_for_input') {
+          if (revision !== run.questionRevision) return;
           if (view.status === 'waiting_for_input') {
-            const question = view.requests.map(parseQuestions).find(item => item?.messageId === id);
+            const question = view.requests.map(parseQuestions).find(item => item?.messageId === id && !run.answered.has(item.requestId));
             if (question) setQuestions(question);
           } else setQuestions(null);
           return;
@@ -479,7 +485,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         updateTurn(id, turn => ({ ...turn, answer: run.requestId ? turn.answer : view.answer || turn.answer,
           activity: view.activity?.length ? view.activity : turn.activity, error: view.error, retryable: view.retryable, retryId: view.retryId, retryPlan: view.retryPlan }));
         if (run.requestId && view.status === 'completed' && view.answer) setPlan({ run, text: view.answer });
-        finishRun(id);
+        finishRun(id, view.status === 'completed');
       } catch (error) {
         if (active.current !== run || wire.current !== transport) return;
         const status = isRecord(error) ? error.status : undefined;
@@ -623,7 +629,11 @@ export function useConversation({ request, conversationId, restore, resume, cont
     socket.on('user_question', (value: unknown) => {
       if (isRecord(value) && value.conversationId === conversationId) {
         const parsed = parseQuestions(value);
-        if (parsed && active.current?.id === parsed.messageId) setQuestions(parsed);
+        const run = active.current;
+        if (parsed && run?.id === parsed.messageId && !run.answered.has(parsed.requestId)) {
+          run.questionRevision++;
+          setQuestions(parsed);
+        }
       }
     });
     void transport.start().catch(error => {
@@ -669,6 +679,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
       controller: new AbortController(),
       request: input,
       sent: false,
+      questionRevision: 0,
+      answered: new Set(),
       attachments: retry?.attachments ?? approved?.attachments ?? [],
       context: approved?.context ?? context,
       config: approved?.config ?? { ...defaults, ...tools, use_memory: input.memory, enable_computer_control: false },
@@ -807,7 +819,12 @@ export function useConversation({ request, conversationId, restore, resume, cont
         if (value.success !== true) done(new Error(hasText(value.error) ? value.error : 'Could not submit answers.'));
         else {
           if (selection?.id === current.messageId && remote.current === selection) selection.answered = requestId;
-          setQuestions(null);
+          const run = active.current;
+          if (run?.id === current.messageId) {
+            run.questionRevision++;
+            run.answered.add(requestId);
+          }
+          setQuestions(previous => previous?.requestId === requestId ? null : previous);
           done();
         }
       }
