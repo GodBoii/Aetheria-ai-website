@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { HomeScreen, WindowControls, type HomeRequest } from './home/HomeScreen';
 import { RunningChatsProvider } from './home/RunningChats';
@@ -20,7 +20,25 @@ import { useCreationDesktop } from './creation/useCreationDesktop';
 const loadConversation = () => import('./workspace/ConversationWindow');
 const ConversationWindow = lazy(() => loadConversation().then(module => ({ default: module.ConversationWindow })));
 const AccountWindow = lazy(() => import('./account/AccountWindow').then(module => ({ default: module.AccountWindow })));
-const HistoryWindow = lazy(() => import('./history/HistoryWindow').then(module => ({ default: module.HistoryWindow })));
+const loadHistory = () => lazy(() => import('./history/HistoryWindow').then(module => ({ default: module.HistoryWindow })));
+
+class HistoryBoundary extends Component<{ children: (window: ReturnType<typeof loadHistory>) => ReactNode; close: () => void }> {
+  state = { failed: false, window: loadHistory() };
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  render() {
+    if (!this.state.failed) return (
+      <Suspense fallback={<div className="app-overlay-status" role="status">Opening chats…</div>}>
+        {this.props.children(this.state.window)}
+      </Suspense>
+    );
+    return <dialog ref={node => { node?.showModal(); }} onCancel={this.props.close} aria-label="Chats">
+      <p role="alert">Could not open Chats.</p>
+      <button onClick={() => this.setState({ failed: false, window: loadHistory() })}>Retry</button>
+      <button onClick={this.props.close}>Close</button>
+    </dialog>;
+  }
+}
 const TasksWindow = lazy(() => import('./tasks/TasksWindow').then(module => ({ default: module.TasksWindow })));
 const CoderWindow = lazy(() => import('./coder/CoderWindow').then(module => ({ default: module.CoderWindow })));
 import { ToolPreferences } from './workspace/ToolSettings';
@@ -72,7 +90,11 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const [closingWave, setClosingWave] = useState<WaveOrigin>();
   const conversationVisible = visibleChat !== null;
   const [overlay, setOverlay] = useState<Overlay | null>(startsInTasks ? { kind: 'tasks' } : null);
-  const [tools, setTools] = useState<ToolValues>({});
+  const browserKey = 'aetheria.cloudBrowser.' + user.id;
+  const [tools, setTools] = useState<ToolValues>(() => {
+    try { return localStorage.getItem(browserKey) === 'false' ? { enable_browser: false } : {}; }
+    catch { return { enable_browser: false }; }
+  });
   const homeFocus = useRef<HTMLElement | null>(null);
   const home = useRef<HTMLDivElement>(null);
   const overlayFocus = useRef<HTMLElement | null>(null);
@@ -86,7 +108,11 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       if (event.key !== ',' || (!event.ctrlKey && !event.metaKey) || event.altKey || event.repeat) return;
       if (overlay && overlay.kind !== 'account') return;
       event.preventDefault();
-      if (overlay) closeOverlay();
+      if (overlay) {
+        const account = document.querySelector<HTMLDialogElement>('dialog.account-window[open]');
+        if (account) account.requestClose();
+        else closeOverlay();
+      }
       else {
         overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const dock = conversationVisible ? document.querySelector('.conversation-workspace:not([hidden])') : home.current;
@@ -152,7 +178,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     const previous = fresh ? undefined : conversations.filter(chat => chat.creation).at(-1);
     const conversationId = id ?? previous?.id;
     openConversation({ id: conversationId, creation: true, restore: id !== undefined });
-    if (desktop && !conversationVisible && !id && homeDraft) setHomeDraftSeed({ prompt: homeDraft });
+    if (desktop && !conversationVisible && !conversationId && homeDraft) setHomeDraftSeed({ prompt: homeDraft });
     setCreationOpening({ origin });
   }
 
@@ -160,7 +186,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     const fromAnotherChat = creationReturn.current !== visibleChat;
     if (!keepConversation) {
       setVisibleChat(fromAnotherChat ? creationReturn.current : null);
-      if (draft !== undefined) setHomeDraft(draft);
+      if (draft !== undefined && (homeDraftSeed || !homeDraft)) setHomeDraft(draft);
     }
     setCreationOpening(undefined);
     setHomeDraftSeed(undefined);
@@ -232,7 +258,8 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       const source = overlayFocus.current;
       source?.focus();
       if (source?.closest('.home-dock') && document.activeElement !== source) {
-        home.current?.querySelector<HTMLButtonElement>('.home-dock-toggle')?.focus();
+        const surface = document.querySelector('.conversation-workspace:not([hidden])') ?? home.current;
+        surface?.querySelector<HTMLButtonElement>('.home-dock-toggle')?.focus();
       }
     });
   }
@@ -255,6 +282,10 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   return (
     <ToolPreferences.Provider value={{ values: tools, toggle: (key, enabled) => {
       const keys = typeof key === 'string' ? [key] : key;
+      if (keys.includes('enable_browser')) {
+        try { localStorage.setItem(browserKey, String(enabled)); }
+        catch { window.alert('This browser could not save your choice. It applies to this session only.'); }
+      }
       setTools(previous => ({ ...previous, ...Object.fromEntries(keys.map(key => [key, enabled])) }));
     } }}>
       <RunningChatsProvider request={request} currentId={conversations.find(chat => chat.key === visibleChat)?.id} onOpen={openRunningChat}>
@@ -313,13 +344,13 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
             <CoderWindow request={request} userId={user.id} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
               conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding} />
           ) : (
-            <HistoryWindow request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
+            <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
               onUseContext={sessions => {
                 if (visibleChat) {
                   selectChats(visibleChat, sessions);
                   closeOverlay();
                 } else openConversation({}, sessions);
-              }} />
+              }} />}</HistoryBoundary>
           )}
         </Suspense>
       )}
