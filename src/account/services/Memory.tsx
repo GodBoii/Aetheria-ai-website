@@ -38,6 +38,11 @@ function parseText(value: string): unknown {
   }
 }
 
+function topicField(topics: unknown) {
+  return Array.isArray(topics) && topics.every(topic => typeof topic === 'string')
+    ? topics.join(', ') : contentText(topics).replace(/\n\s*/g, ' ');
+}
+
 function parseTopics(value: string): string | object | null {
   if (!value) return null;
   const decoded = parseText(value);
@@ -73,8 +78,7 @@ function MemoryForm({ editor, onSave, onCancel, pending }: {
       <label>Team ID <small>(Optional)</small><input name="team" defaultValue={row?.team} spellCheck={false} /></label>
     </div>
     <label>Topics <small>(Optional)</small>
-      <input name="topics" defaultValue={Array.isArray(row?.topics) && row.topics.every(topic => typeof topic === 'string')
-        ? row.topics.join(', ') : contentText(row?.topics).replace(/\n\s*/g, ' ')} placeholder="preferences, profile, work" />
+      <input name="topics" defaultValue={topicField(row?.topics)} placeholder="preferences, profile, work" />
       <small>Separate topics with commas.</small>
     </label>
     <div className="service-actions">
@@ -152,7 +156,8 @@ export function Memory({ request }: { request: ApiRequest }) {
       input: value('input') || null,
       agent_id: value('agent') || null,
       team_id: value('team') || null,
-      topics: parseTopics(value('topics')),
+      topics: editor.kind === 'edit' && data.get('topics') === topicField(editor.row.topics)
+        ? editor.row.topics : parseTopics(value('topics')),
     };
     const path = editor.kind === 'edit' ? `/api/memories/${encodeURIComponent(editor.row.id)}` : '/api/memories';
     setPending(true);
