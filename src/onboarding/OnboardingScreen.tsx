@@ -160,17 +160,17 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
     }
   }, [request])
 
-  const loadSetup = useCallback(async (signal: AbortSignal) => {
+  const loadSetup = useCallback(async (signal: AbortSignal, renewConsent = false) => {
     try {
       const setup = parseSetup(await request('/api/onboarding', { signal }))
       if (signal.aborted) return
-      setPreferences(setup.preferences)
+      if (!renewConsent) setPreferences(setup.preferences)
       setAgreed(false)
       if (setup.finished && setup.terms.acceptedAt) {
         onReady(setup.preferences)
         return
       }
-      const step = setup.terms.acceptedAt ? 'plan' : setup.finished ? 'terms' : 'goals'
+      const step = setup.terms.acceptedAt ? 'plan' : renewConsent || setup.finished ? 'terms' : 'goals'
       setScreen({ kind: 'setup', setup, step })
       if (step === 'plan') void loadSubscription(signal)
     } catch {
@@ -230,7 +230,7 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
       await action(signal)
     } catch (cause) {
       if (signal.aborted) return
-      if (isRecord(cause) && cause.code === 'terms_changed') await loadSetup(signal)
+      if (isRecord(cause) && cause.code === 'terms_changed') await loadSetup(signal, true)
       else setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : fallback)
     } finally {
       pendingAction.current = false
