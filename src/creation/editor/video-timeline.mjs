@@ -50,8 +50,9 @@ export function split(clips, time) {
     const { index, clip, sourceTime } = locate(clips, time);
     if (Math.min(sourceTime - clip.in, clip.out - sourceTime) < frame - 1e-8) return false;
     const middle = clip.endFrame ? framing(clip, sourceTime) : null;
-    clips.splice(index, 1, { ...clip, endFrame: middle, out: sourceTime, fadeOut: 0 },
-        { ...structuredClone(clip), ...middle, in: sourceTime, fadeIn: 0 });
+    const [left, right] = splitFades(clip, sourceTime);
+    clips.splice(index, 1, { ...clip, endFrame: middle, out: sourceTime, ...left },
+        { ...structuredClone(clip), ...middle, in: sourceTime, ...right });
     return true;
 }
 
@@ -71,7 +72,31 @@ export function dimensions(ratio, width, height, limit) {
 
 export function fades(clip) {
     const factor = Math.min(1, lengthOf(clip) / (clip.fadeIn + clip.fadeOut || 1));
-    return [clip.fadeIn * factor, clip.fadeOut * factor];
+    const level = (value, fallback) => Number.isFinite(value) ? clamp(value, 0, 1) : fallback;
+    return [clip.fadeIn * factor, clip.fadeOut * factor, level(clip.fadeStart, 0),
+        level(clip.fadeEnd, 0), level(clip.fadePeak, 1)];
+}
+
+export function fadeAt([up, down, start = 0, end = 0, peak = 1], seconds, elapsed) {
+    if (up && elapsed < up) return start + (peak - start) * clamp(elapsed / up, 0, 1);
+    if (down && elapsed > seconds - down) return end + (peak - end) * clamp((seconds - elapsed) / down, 0, 1);
+    return peak;
+}
+
+// Slice the normalized envelope in playback seconds. A piece entirely inside
+// a ramp can have a peak below one, even after multiple cuts.
+export function splitFades(clip, sourceTime) {
+    const seconds = lengthOf(clip);
+    const cut = (sourceTime - clip.in) / clip.speed;
+    const envelope = fades(clip);
+    const [up, down, start, end, peak] = envelope;
+    const level = fadeAt(envelope, seconds, cut);
+    return [
+        { fadeIn: Math.min(up, cut), fadeOut: Math.max(0, cut - (seconds - down)),
+            fadeStart: start, fadeEnd: cut > seconds - down ? level : 0, fadePeak: cut < up ? level : peak },
+        { fadeIn: Math.max(0, up - cut), fadeOut: Math.min(down, seconds - cut),
+            fadeStart: cut < up ? level : 0, fadeEnd: end, fadePeak: cut > seconds - down ? level : peak },
+    ];
 }
 
 // Both the monitor and encoder draw through this compositor.
@@ -83,14 +108,12 @@ export function draw(ctx, image, clip, sourceTime, overlay = false) {
     const fit = clip.fit === 'Fill' ? Math.max : Math.min;
     const transform = framing(clip, sourceTime);
     const scale = fit(w / (sideways ? height : width), h / (sideways ? width : height)) * transform.scale;
-    const [fadeIn, fadeOut] = fades(clip);
     if (!overlay) {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, w, h);
     }
     ctx.save();
-    ctx.globalAlpha = (clip.opacity ?? 1) * clamp(Math.min(1, fadeIn ? (sourceTime - clip.in) / clip.speed / fadeIn : 1,
-        fadeOut ? (clip.out - sourceTime) / clip.speed / fadeOut : 1), 0, 1);
+    ctx.globalAlpha = (clip.opacity ?? 1) * fadeAt(fades(clip), lengthOf(clip), (sourceTime - clip.in) / clip.speed);
     ctx.translate(w * (.5 + transform.x / 100), h * (.5 + transform.y / 100));
     ctx.scale(clip.mirror ? -1 : 1, 1);
     ctx.rotate(clip.rotation * Math.PI / 180);
