@@ -366,12 +366,16 @@ def _get_convex_lifetime_usage(user_id: str) -> Optional[dict[str, Any]]:
 def get_daily_usage_for_user(user_id: str, day_key: Optional[str] = None, limit: int = 30) -> list[dict[str, Any]]:
     service = get_convex_usage_service()
     if not service.is_enabled():
-        return []
+        raise RuntimeError("Daily usage service is unavailable")
     try:
+        # Convex returns [] for a successful empty list and None without a client.
+        list_available = False
         rows: list[dict[str, Any]] = []
         try:
             daily_response = service.get_daily_usage_for_user(user_id=str(user_id), day_key=day_key, limit=limit)
-            rows = daily_response if isinstance(daily_response, list) else []
+            if isinstance(daily_response, list):
+                list_available = True
+                rows = daily_response
         except Exception as exc:
             logger.warning(
                 "[ConvexUsage] Primary usage_daily fetch failed for user=%s day_key=%s limit=%s err=%s",
@@ -396,7 +400,9 @@ def get_daily_usage_for_user(user_id: str, day_key: Optional[str] = None, limit:
         events: list[dict[str, Any]] = []
         try:
             event_response = service.get_usage_events_for_user(user_id=str(user_id), limit=event_limit)
-            events = event_response if isinstance(event_response, list) else []
+            if isinstance(event_response, list):
+                list_available = True
+                events = event_response
         except Exception as exc:
             logger.warning(
                 "[ConvexUsage] usage_events fallback fetch failed for user=%s limit=%s err=%s",
@@ -490,6 +496,7 @@ def get_daily_usage_for_user(user_id: str, day_key: Optional[str] = None, limit:
             candidate_day_keys = _build_recent_day_keys(normalized_limit)
 
         windows_rows: list[dict[str, Any]] = []
+        windows_read = 0
         for dk in candidate_day_keys:
             window_key = f"free:{dk}"
             try:
@@ -506,6 +513,7 @@ def get_daily_usage_for_user(user_id: str, day_key: Optional[str] = None, limit:
 
             if not isinstance(win, dict):
                 continue
+            windows_read += 1
             input_tokens = _to_int(win.get("input_tokens"))
             output_tokens = _to_int(win.get("output_tokens"))
             total_tokens = _to_int(win.get("total_tokens")) or (input_tokens + output_tokens)
@@ -527,6 +535,10 @@ def get_daily_usage_for_user(user_id: str, day_key: Optional[str] = None, limit:
                 }
             )
 
+        # A missing window is a zero-valued record. A failed read is unknown.
+        if not list_available and windows_read != len(candidate_day_keys):
+            raise RuntimeError("Daily usage could not be loaded for the requested period")
+
         windows_rows = sorted(
             windows_rows,
             key=lambda row: str(row.get("day_key") or ""),
@@ -541,8 +553,8 @@ def get_daily_usage_for_user(user_id: str, day_key: Optional[str] = None, limit:
         )
         return windows_rows
     except Exception as exc:
-        logger.warning("[ConvexUsage] Failed to fetch daily usage for user %s: %s", user_id, exc)
-        return []
+        logger.warning("[ConvexUsage] Daily usage unavailable error_type=%s", type(exc).__name__)
+        raise
 
 
 def get_daily_usage_by_date(day_key: str, limit: int = 500) -> list[dict[str, Any]]:
