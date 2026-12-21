@@ -42,7 +42,14 @@ function textRuns(node: Element) {
 }
 
 function paragraphs(node: Document) {
-  return elements(node, 'p', maxParagraphs).map(textRuns).filter(text => text.trim());
+  return elements(node, 'p', maxParagraphs).map(paragraph =>
+    elements(paragraph, '*').map(part => {
+      if (part.localName === 't') return part.textContent;
+      if (part.localName === 'br' || part.localName === 'cr') return '\n';
+      if (part.localName === 'tab' && part.parentElement?.localName === 'r') return '\t';
+      return '';
+    }).join('')
+  ).filter(text => text.trim());
 }
 
 function orderedParts(archive: Archive, manifestPath: string, relationshipPath: string, element: string, partPattern: RegExp) {
