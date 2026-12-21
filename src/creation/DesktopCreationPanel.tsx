@@ -263,8 +263,8 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
               }
             });
           }}>
-            <label className="creation-field">Name<input name="name" value={skillName} onChange={event => setSkillName(event.target.value)} maxLength={80} required /></label>
-            <label className="creation-field">Instructions <small>Markdown</small><textarea name="instructions" value={instructions} onChange={event => setInstructions(event.target.value)} maxLength={16000} rows={12} required /></label>
+            <label className="creation-field">Name<input name="name" disabled={pending === 'saving'} value={skillName} onChange={event => setSkillName(event.target.value)} maxLength={80} required /></label>
+            <label className="creation-field">Instructions <small>Markdown</small><textarea name="instructions" disabled={pending === 'saving'} value={instructions} onChange={event => setInstructions(event.target.value)} maxLength={16000} rows={12} required /></label>
             <button type="submit" disabled={pending === 'saving'}>Save skill</button>
           </form> : <MessageMarkdown text={reader.instructions} />}
         </section>}
