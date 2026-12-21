@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { duration, framing, indexTimeline, locate, newClip, split, trackedPosition } from '../src/creation/editor/video-timeline.mjs';
 import { estimateSegments, attachCaptions, parseCaptions, subtitles } from '../src/creation/editor/video-captions.mjs';
 
+test('subtitle export preserves internal blank lines across multiple cues', () => {
+    const clips = [newClip('original', 6)];
+    const cues = [{ start: 0, end: 2, text: 'First\n\nSecond --> third' }, { start: 3, end: 5, text: 'Last' }];
+    attachCaptions(clips, cues);
+    assert.deepEqual(parseCaptions(subtitles(clips).replaceAll('\n', '\r\n')), cues);
+});
+
 test('indexed playback agrees with edit lookup at cuts and after retiming', () => {
     const clips = Array.from({ length: 300 }, (_, i) => ({
         ...newClip(String(i), 1 + i / 10), in: .1, speed: 1 + i % 4,
