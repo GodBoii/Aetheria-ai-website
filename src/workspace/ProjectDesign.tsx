@@ -18,11 +18,12 @@ interface Props {
 
 export default function ProjectDesign(props: Props) {
   const { source, request, onClose } = props;
+  const [device, setDevice] = useState({ width: 0, height: 0 });
   const [page, setPage] = useState<string>();
   const load = useCallback((signal: AbortSignal) => loadDesign(source, request, signal, page), [source, request, page]);
   const { state, refresh } = useServiceData(load);
   function reload() { props.invalidate?.(); refresh(); }
-  if (state.kind === 'ready') return <Canvas key={state.value.token} {...props} site={state.value} refresh={reload} navigate={setPage} />;
+  if (state.kind === 'ready') return <Canvas key={state.value.token} {...props} device={device} setDevice={setDevice} site={state.value} refresh={reload} navigate={setPage} />;
   return <Loading error={state.kind === 'error' ? state.message : undefined} retry={reload} close={onClose} />;
 }
 
@@ -37,7 +38,9 @@ function Loading({ error, retry, close }: { error?: string; retry: () => void; c
   </dialog>;
 }
 
-function Canvas({ userId, source, request, site, refresh, navigate, onClose, onSubmit, onCopied }: Props & {
+function Canvas({ device, setDevice, userId, source, request, site, refresh, navigate, onClose, onSubmit, onCopied }: Props & {
+  device: { width: number; height: number };
+  setDevice: (device: { width: number; height: number }) => void;
   site: DesignSite; refresh: () => void; navigate: (path: string) => void;
 }) {
   const revision = useRef(site.revision);
@@ -69,7 +72,7 @@ function Canvas({ userId, source, request, site, refresh, navigate, onClose, onS
       setBusy(false);
     }
   }
-  return <DesignPreview site={site}
+  return <DesignPreview device={device} setDevice={setDevice} site={site}
     sessionKey={JSON.stringify([userId, source.kind, source.kind === 'cloud' ? source.conversationId : source.project.deployment_id, site.path])} refresh={refresh} navigate={navigate} onClose={onClose} onSubmit={onSubmit}
     copy={source.kind === 'deployment'} onSave={source.kind === 'deployment' || revision.current ? save : undefined}
     busy={busy} notice={notice} />;
