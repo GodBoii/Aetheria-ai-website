@@ -64,6 +64,16 @@ function parseFiles(result: unknown) {
   return { files, used: sizeText(storage?.used_bytes), quota: sizeText(storage?.quota_bytes) || '500 MB' };
 }
 
+const documentMimes = new Set([
+  'application/pdf', 'application/rtf', 'application/msword',
+  'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.spreadsheet',
+  'application/vnd.oasis.opendocument.presentation',
+]);
+
 function filePath(file: VaultFile) {
   return `/api/user-files/${encodeURIComponent(file.id)}`;
 }
@@ -224,7 +234,15 @@ export function Files({ request }: { request: ApiRequest }) {
 
   const load = useCallback(async (signal: AbortSignal) => {
     const params = new URLSearchParams({ limit: '200', search, file_type: type });
-    return parseFiles(await request(`/api/user-files?${params}`, { signal }));
+    const page = parseFiles(await request(`/api/user-files?${params}`, { signal }));
+    if (type !== 'document' || page.files.length) return page;
+
+    // Older shared servers only recognize MIME families. Search their largest available page.
+    params.set('file_type', 'all');
+    params.set('limit', '500');
+    const all = parseFiles(await request(`/api/user-files?${params}`, { signal }));
+    const files = all.files.filter(({ mime }) => mime.startsWith('text/') || documentMimes.has(mime));
+    return { ...all, files: files.slice(0, 200) };
   }, [request, search, type]);
   const { state, refresh } = useServiceData(load);
 
