@@ -23,6 +23,8 @@ type Note = { key: string; text: string; ids: number[] };
 const commentSessions = new Map<string, Note[]>();
 
 interface Props {
+  device: { width: number; height: number };
+  setDevice: (device: { width: number; height: number }) => void;
   sessionKey: string;
   copy: boolean;
   site: DesignSite;
@@ -34,7 +36,7 @@ interface Props {
   busy: boolean;
   notice?: { message: string; error?: boolean };
 }
-export default function DesignPreview({ sessionKey, site, copy, refresh, navigate, onClose, onSubmit, onSave, busy, notice }: Props) {
+export default function DesignPreview({ device, setDevice, sessionKey, site, copy, refresh, navigate, onClose, onSubmit, onSave, busy, notice }: Props) {
   const { model, path } = site;
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -57,8 +59,7 @@ export default function DesignPreview({ sessionKey, site, copy, refresh, navigat
   const [position, setPosition] = useState(0);
   const [saved, setSaved] = useState(history[0]);
   const [version, setVersion] = useState(0);
-  const [width, setWidth] = useState(0);
-  const [height, setHeight] = useState(0);
+  const { width, height } = device;
   const [grid, setGrid] = useState(true);
   const [fitMode, setFitMode] = useState<'canvas' | 'width' | 'actual'>('canvas');
   const settings = useRef<HTMLFormElement>(null);
@@ -144,8 +145,7 @@ export default function DesignPreview({ sessionKey, site, copy, refresh, navigat
     setPlay(value);
   }
   function changeDevice(size: number, vertical = 0) {
-    setWidth(size);
-    setHeight(vertical);
+    setDevice({ width: size, height: vertical });
     fitTo('canvas');
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       frame.current?.animate([{ opacity: .65, transform: 'scale(.985)' }, { opacity: 1, transform: 'scale(1)' }],
