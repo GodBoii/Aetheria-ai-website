@@ -1,11 +1,24 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { describeRepeat, describeStatus, describeTime, describeTool, type Task } from './task-data';
+import { describeRepeat, describeStatus, describeTool, type Task } from './task-data';
 import { TaskIcon } from './TaskIcon';
 import { TaskModal } from './TaskModal';
 
+function taskTime(task: Task, value: string | null) {
+  if (!value) return '';
+  const options = { dateStyle: 'medium', timeStyle: 'short' } as const;
+  const date = new Date(value);
+  const timeZone = task.timezone || 'UTC';
+  try {
+    return `${date.toLocaleString(undefined, { ...options, timeZone })} (${timeZone})`;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return `${date.toLocaleString(undefined, { ...options, timeZone: 'UTC' })} (UTC)`;
+  }
+}
+
 function scheduleText(task: Task) {
-  return [describeTime(task.deadline), describeRepeat(task)].filter(Boolean).join(' · ');
+  return [taskTime(task, task.deadline), describeRepeat(task)].filter(Boolean).join(' · ');
 }
 
 function downloadOutput(task: Task) {
@@ -15,7 +28,7 @@ function downloadOutput(task: Task) {
   const schedule = scheduleText(task);
   if (schedule) details.push(`Schedule: ${schedule}`);
   if (task.tools.length) details.push(`Tools: ${task.tools.map(describeTool).join(', ')}`);
-  if (task.completedAt) details.push(`Completed: ${describeTime(task.completedAt)}`);
+  if (task.completedAt) details.push(`Completed: ${taskTime(task, task.completedAt)}`);
   details.push('', '---', '', task.output);
 
   const url = URL.createObjectURL(new Blob([details.join('\n')], { type: 'text/markdown;charset=utf-8' }));
@@ -40,14 +53,14 @@ export function TaskDetails({ task, busy, error, onClose, onEdit, onShowOutput, 
     { label: 'Status', content: <span className="task-react-status" data-status={task.status}>{describeStatus(task.status)}</span> },
     { label: 'Priority', content: task.priority },
     { label: 'Description', content: task.description },
-    { label: 'Schedule', content: describeTime(task.deadline) },
+    { label: 'Schedule', content: taskTime(task, task.deadline) },
     { label: 'Repeat', content: describeRepeat(task) },
     { label: 'Tools', content: task.tools.map(describeTool).join(', ') },
     { label: 'Instructions', content: task.instructions },
     { label: 'Tags', content: task.tags.join(', ') },
     { label: 'Timezone', content: task.timezone },
-    { label: 'Created', content: describeTime(task.createdAt) },
-    { label: 'Completed', content: describeTime(task.completedAt) },
+    { label: 'Created', content: taskTime(task, task.createdAt) },
+    { label: 'Completed', content: taskTime(task, task.completedAt) },
   ];
   const running = task.status === 'in_progress';
   const locked = running || busy;
