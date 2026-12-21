@@ -84,7 +84,7 @@ async function fileBlob(file: VaultFile, request: ApiRequest, signal?: AbortSign
   return value;
 }
 
-type FilePreview = { kind: 'text'; text: string } | { kind: 'image' | 'video' | 'audio' | 'pdf'; blob: Blob };
+type FilePreview = { kind: 'text'; text: string; truncated: boolean } | { kind: 'image' | 'video' | 'audio' | 'pdf'; blob: Blob };
 
 async function pdfThumbnail(blob: Blob, signal: AbortSignal) {
   const [{ getDocument, GlobalWorkerOptions }, { default: workerUrl }, data] = await Promise.all([
@@ -198,7 +198,10 @@ function Preview({ file, request, onClose, onDownload }: {
     const result = object(await request(`${filePath(file)}/content?max_chars=40000`, { signal }));
     const data = object(result?.file);
     const text = data?.content ?? data?.text;
-    return { kind: 'text', text: typeof text === 'string' && text ? text : 'Preview unavailable. Download this file to open it.' };
+    return {
+      kind: 'text', truncated: data?.truncated === true || (data?.truncated == null && typeof text === 'string' && text.length >= 40000),
+      text: typeof text === 'string' && text ? text : 'Preview unavailable. Download this file to open it.',
+    };
   }, [file, request]);
   const { state, refresh } = useServiceData(load);
   return <ServiceDialog title={file.name} onClose={onClose} wide>
@@ -206,7 +209,10 @@ function Preview({ file, request, onClose, onDownload }: {
     {state.kind === 'loading' && <p className="service-empty" role="status">Loading preview…</p>}
     {state.kind === 'error' && <ServiceError message={state.message} retry={refresh} />}
     {state.kind === 'ready' && (state.value.kind === 'text'
-      ? <pre className="service-text-preview">{state.value.text}</pre>
+      ? <>
+        {state.value.truncated && <p className="service-notice" role="status">This preview shows only the beginning of the file. Download it to read the rest.</p>}
+        <pre className="service-text-preview">{state.value.text}</pre>
+      </>
       : <PreviewMedia preview={state.value} name={file.name} />)}
     <div className="service-actions service-dialog-actions">
       <button className="service-button" type="button" onClick={onDownload}><ServiceIcon name="download" />Download</button>
