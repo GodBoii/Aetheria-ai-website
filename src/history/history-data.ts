@@ -35,6 +35,8 @@ export interface HistoryTranscript {
 }
 
 export interface HistoryFile {
+  messageId?: string;
+  generated?: boolean;
   deferredId?: string;
   computerOutput?: boolean;
   id: string;
@@ -165,6 +167,7 @@ export function parseHistoryFiles(value: unknown): HistoryFile[] {
       ...webLink('Standard error', item.stderr_url),
     ];
     return [{ id: `${type}-${id}`, name, links,
+      messageId: text(item.message_id), generated: metadata?.is_generated === true,
       deferredId: item.links_deferred === true ? text(item.id) : undefined,
       computerOutput: metadata?.kind === 'computer_tool_output', mimeType: text(metadata?.mime_type), ...(type === 'artifact' ? { artifactId: id } : {}) }];
   });
