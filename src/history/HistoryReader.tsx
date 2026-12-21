@@ -15,10 +15,11 @@ import { useConversation, type SelectedChat } from '../workspace/useConversation
 import { ToolPreferences } from '../workspace/ToolSettings';
 import { ComposerAttachments } from '../workspace/ComposerAttachments';
 import { TurnFiles } from '../workspace/ArtifactCard';
+import { PlanReviewForm } from '../workspace/PlanReviewForm';
 import { QuestionForm } from '../workspace/QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from '../workspace/ReplyActions';
 import { HistoryReply } from './HistoryReply';
-import { historyError, parseHistoryTranscript, type HistorySession, type HistoryTranscript } from './history-data';
+import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistorySession, type HistoryTranscript } from './history-data';
 
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T };
 const noContext: readonly SelectedChat[] = [];
@@ -128,6 +129,22 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
       before = page.beforeTurn;
     }
     return pages.reverse().flatMap(page => page.turns.map(({ question, answer }) => ({ prompt: question, answer, files: [] })));
+  }, async items => {
+    const image = /^```image[ \t]*\r?\n([\w-]+)\s*```[ \t]*$/gm;
+    if (!items.some(item => item.answer.match(image))) return items;
+    const files = parseHistoryFiles(await request('/api/sessions/' + encodeURIComponent(sessionId) + '/content'));
+    return items.map(item => {
+      const media = [...item.media ?? []];
+      const answer = item.answer.replace(image, (_, id: string) => {
+        if (media.some(entry => entry.artifactId === id)) return '';
+        const file = files.find(entry => entry.id === 'upload-' + id);
+        const src = file?.links.find(link => link.label === 'Open file' && link.href.startsWith('https://'))?.href;
+        if (!src) return 'Generated image unavailable.';
+        media.push({ src, title: 'Generated image', kind: 'image', artifactId: id });
+        return '';
+      });
+      return { ...item, answer, media };
+    });
   });
 
   useEffect(() => {
@@ -223,7 +240,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                   <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={active}
                     status={!active ? undefined : run.state === 'stopping' ? 'Stopping response…'
                       : run.confirming ? 'Confirming delivery…' : undefined} />
-                  {run.plan?.run.id === turn.id && <MessageMarkdown text={run.plan.text} session={{ id: sessionId, request }} />}
+                  {run.plan?.run.id === turn.id && <PlanReviewForm key={run.plan.run.id} run={run} onError={setEarlierError} />}
                   {turn.answer && <MessageMarkdown text={turn.answer} complete={!active} media={turn.media} session={{ id: sessionId, request }} />}
                   {turn.media.map(({ src, title, kind, artifactId }) => (
                     kind === 'video' ? <ChatVideo key={src} id={artifactId} title={title} url={src} conversationId={sessionId} request={request} />
