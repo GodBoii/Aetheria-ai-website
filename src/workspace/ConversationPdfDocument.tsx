@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { previewLanguage, renderDiagramImage } from './OutputPreview';
-import type { ExportTurn } from './export-conversation';
+import type { ExportTurn, SavedAttachment } from './export-conversation';
 import styles from './conversation-pdf.css?raw';
 
 type Attachment = { name: string; type: string; image?: string };
@@ -125,14 +125,14 @@ async function prepareResponseMedia(template: HTMLTemplateElement) {
   }
 }
 
-export async function buildConversationPdfHtml(title: string, turns: readonly ExportTurn[], scope: 'conversation' | 'response') {
+export async function buildConversationPdfHtml(title: string, turns: readonly ExportTurn[], scope: 'conversation' | 'response', uploads: SavedAttachment[] = []) {
   const name = title.trim() || 'Aetheria conversation';
   const now = new Date();
   let count = 0;
   const messages = [];
   for (const turn of turns) {
-    if (scope === 'conversation' && (turn.prompt || turn.files.length)) {
-      const files = await prepareAttachments(turn.files);
+    if (scope === 'conversation' && (turn.prompt || turn.files.length || turn.savedFiles?.length)) {
+      const files = [...await prepareAttachments(turn.files), ...turn.savedFiles ?? []];
       messages.push(<article className="turn turn-user" aria-label="Your message" key={count++}>
         <header className="turn-header"><span className="speaker">You</span></header>
         {turn.prompt && <div className="user-body" dir="auto">{turn.prompt}</div>}
@@ -175,7 +175,7 @@ export async function buildConversationPdfHtml(title: string, turns: readonly Ex
         </div>
       </div>
     </header>
-    <main>{messages}</main>
+    <main>{messages}{scope === 'conversation' && <Attachments files={uploads} />}</main>
   </>);
   await prepareResponseMedia(template);
   for (const image of template.content.querySelectorAll('img[loading="lazy"]')) image.removeAttribute('loading');
