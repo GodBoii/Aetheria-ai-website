@@ -90,7 +90,10 @@ export function BrowserActivity({ frames }: { frames: readonly string[] }) {
         <button className="home-icon-button" type="button" aria-label="Next screenshot"
           disabled={index === latest} onClick={() => step(1)}><HomeIcon name="right" /></button>
         {selected === null ? <span className="browser-live">Live</span>
-          : <button className="home-icon-button browser-live" type="button" onClick={() => setSelected(null)}>Go live</button>}
+          : <button className="home-icon-button browser-live" type="button" onClick={() => {
+              setSelected(null);
+              dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();
+            }}>Go live</button>}
       </div>
     </dialog>}
   </div>;
