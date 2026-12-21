@@ -17,6 +17,7 @@ import type { ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
 import { TurnFiles } from './ArtifactCard';
 import { ReasoningDisclosure } from './ReasoningDisclosure';
+import { PlanReviewForm } from './PlanReviewForm';
 import { QuestionForm } from './QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
 import type { RunningChat } from './running-chat-data';
@@ -398,19 +399,7 @@ export function ConversationWindow({
           {run.questions && <QuestionForm key={run.questions.requestId} value={run.questions}
             onSubmit={answers => run.questions ? run.submitAnswers(run.questions, answers) : Promise.resolve()}
             onStop={() => void run.stop()} />}
-          {run.plan && <form className="conversation-panel" key={run.plan.run.id} onSubmit={event => {
-            event.preventDefault();
-            const body = new FormData(event.currentTarget).get('plan');
-            const plan = run.plan;
-            if (!plan || typeof body !== 'string' || !body.trim()) return;
-            void run.send({ ...plan.run.request, plan: false, prompt: body.trim() }, { approved: plan.run })
-              .catch(error => setLocalError(error instanceof Error ? error.message : 'Could not submit the plan.'));
-          }}>
-            <h2>Review plan</h2>
-            <textarea aria-label="Edit plan" name="plan" defaultValue={run.plan.text} rows={10} required />
-            <div className="conversation-actions"><button type="button" onClick={run.dismissPlan}>Cancel</button>
-              <button type="submit" disabled={run.state !== 'ready'}>Submit plan</button></div>
-          </form>}
+          {run.plan && <PlanReviewForm key={run.plan.run.id} run={run} onError={setLocalError} />}
         </div>
         </Activity>
       </div>
