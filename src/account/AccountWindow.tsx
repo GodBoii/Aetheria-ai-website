@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { HomeIcon, type HomeIconName } from '../home/HomeIcon';
 import type { DeviceSettings } from '../onboarding/deviceSettings';
@@ -69,6 +69,10 @@ export function AccountWindow({
   const [active, setActive] = useState<Section>('account');
   const [phone, setPhone] = useState(() => matchMedia(phoneViewport).matches);
   const [sectionsOpen, setSectionsOpen] = useState(false);
+  function leaveFiles() {
+    return !content.current?.querySelector('[data-vault-uploading]') ||
+      window.confirm('Stop the current upload and skip any remaining files?');
+  }
   const [paymentActive, setPaymentActive] = useState(false);
   const browsing = phone && sectionsOpen;
 
@@ -140,6 +144,7 @@ export function AccountWindow({
     return (
       <button key={id} type="button" className="account-nav-item" aria-current={active === id ? 'page' : undefined}
         aria-controls="account-section" onClick={() => {
+          if (id !== active && !leaveFiles()) return;
           if (phone) {
             nextFocus.current = 'content';
             setSectionsOpen(false);
@@ -163,9 +168,9 @@ export function AccountWindow({
       onCancel={event => {
         event.preventDefault();
         if (browsing) toggleSections();
-        else onClose();
+        else if (leaveFiles()) onClose();
       }}
-      onClick={event => { if (event.target === event.currentTarget && !paymentActive) onClose(); }}>
+      onClick={event => { if (event.target === event.currentTarget && !paymentActive && leaveFiles()) onClose(); }}>
       <div className="account-frame">
         <header className="account-window-header">
           {phone && (
@@ -175,7 +180,7 @@ export function AccountWindow({
             </button>
           )}
           <h2 id="account-window-title">Account</h2>
-          <button type="button" className="account-icon" aria-label="Close Account" onClick={onClose}><HomeIcon name="close" /></button>
+          <button type="button" className="account-icon" aria-label="Close Account" onClick={() => { if (leaveFiles()) onClose(); }}><HomeIcon name="close" /></button>
         </header>
         <div className={phone ? 'account-layout t-page-slide' : 'account-layout'}
           data-page={phone ? (browsing ? '1' : '2') : undefined}>
@@ -192,15 +197,13 @@ export function AccountWindow({
           <main ref={content} className={phone ? 'account-content t-page' : 'account-content'} id="account-section"
             data-page-id={phone ? '2' : undefined} data-section={active} inert={browsing}
             tabIndex={phone ? -1 : undefined}>
-            <Fragment key={active}>
-              {active === 'account' && <AccountOverview theme={theme} user={user} request={request} onSignOut={onSignOut} onPaymentActive={setPaymentActive} />}
-              {active === 'personalization' && (
-                <Personalization preferences={preferences} request={request} onSaved={onPreferencesSaved} />
-              )}
-              {device && <DevicePanels section={device} settings={deviceSettings} theme={theme} onChange={onSettingsChanged} onTheme={onThemeChanged} />}
-              {services && <AccountServices section={services} request={request} userId={user.id} onStartCoding={onStartCoding} />}
-              <AccountSections section={information} request={request} />
-            </Fragment>
+            {active === 'account' && <AccountOverview theme={theme} user={user} request={request} onSignOut={onSignOut} onPaymentActive={setPaymentActive} />}
+            {active === 'personalization' && (
+              <Personalization preferences={preferences} request={request} onSaved={onPreferencesSaved} />
+            )}
+            {device && <DevicePanels section={device} settings={deviceSettings} theme={theme} onChange={onSettingsChanged} onTheme={onThemeChanged} />}
+            {services && <AccountServices section={services} request={request} userId={user.id} onStartCoding={onStartCoding} />}
+            <AccountSections section={information} request={request} />
           </main>
         </div>
       </div>
