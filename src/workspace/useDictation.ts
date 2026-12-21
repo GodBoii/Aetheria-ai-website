@@ -260,7 +260,7 @@ export function useComposerVoice({ request, active, onText, onError }: {
         setStatus({ mode: 'smart', phase: 'transcribing' });
         void audioWav(new Blob(chunks, { type: mimeType })).then(audio => {
           signal.throwIfAborted();
-          return request('/api/mic/transcribe', { method: 'POST', body: { audio, format: 'wav', language: 'en' }, signal });
+          return request('/api/mic/transcribe', { method: 'POST', body: { audio, format: 'wav', language: /^[a-z]{2}(?=-|$)/.exec(navigator.language.toLowerCase())?.[0] ?? '' }, signal });
         }).then(result => {
           if (signal.aborted) return;
           const text = isRecord(result) ? result.text ?? result.raw_text : null;
