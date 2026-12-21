@@ -242,7 +242,7 @@ function Editor({ source, path, file, request, onDirty, onUseFile, editing, setE
   }
 
   function download() {
-    const blob = new Blob([savedText], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -264,7 +264,7 @@ function Editor({ source, path, file, request, onDirty, onUseFile, editing, setE
         }}>Close editor</button>
       </> : <button type="button" className="coder-button" onClick={() => setEditing(true)}>Edit file</button>)}
       {!file.binary && !file.truncated && <button type="button" className="coder-button" onClick={download}>
-        <CoderIcon name="download" />Download
+        <CoderIcon name="download" />{content === savedText ? 'Download' : 'Download draft'}
       </button>}
       {!file.binary && !file.truncated && <button type="button" className="coder-button" onClick={() => onUseFile({ path, content: savedText })}>
         <CoderIcon name="chat" />Use in chat
