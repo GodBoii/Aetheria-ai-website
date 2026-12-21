@@ -32,6 +32,8 @@ export default function PdfAttachmentPreview({ file }: { file: File }) {
     const output = canvas.current;
     if (!document || !output) return;
     let closed = false;
+    setError('');
+    setPaintedPage(0);
     let render: RenderTask | undefined;
     void document.getPage(page).then(pdfPage => {
       if (closed) return;
@@ -49,7 +51,7 @@ export default function PdfAttachmentPreview({ file }: { file: File }) {
     };
   }, [document, page]);
 
-  if (error) return <p role="alert">{error}</p>;
+  if (!document && error) return <p role="alert">{error}</p>;
   if (!document) return <p role="status">Opening PDF…</p>;
   return (
     <>
@@ -60,7 +62,8 @@ export default function PdfAttachmentPreview({ file }: { file: File }) {
           <button type="button" aria-label="Next page" disabled={page === document.numPages} onClick={() => setPage(page + 1)}><HomeIcon name="right" /></button>
         </nav>
       )}
-      {paintedPage !== page && <p role="status">Rendering page…</p>}
+      {error && <p role="alert">{error}</p>}
+      {!error && paintedPage !== page && <p role="status">Rendering page…</p>}
       <canvas ref={canvas} key={page} hidden={paintedPage !== page} role="img" aria-label={`Page ${page} of ${file.name}`} />
     </>
   );
