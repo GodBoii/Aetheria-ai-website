@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import { attachmentIcons } from '../home/solid-icons';
-import { attachmentInfo, fileKey } from './attachment-files';
+import { attachmentInfo, fileKey, readAttachmentText } from './attachment-files';
 import { PreviewViewer } from './PreviewViewer';
 import { OutputPreview, previewLanguage, type PreviewKind } from './OutputPreview';
 import './composer-attachments.css';
@@ -61,7 +61,7 @@ function TextPreview({ file, preview }: { file: File; preview?: PreviewKind }) {
   const [result, setResult] = useState<{ text: string } | { error: string }>();
   useEffect(() => {
     let active = true;
-    void file.slice(0, maxTextPreview).text().then(
+    void readAttachmentText(file.slice(0, maxTextPreview)).then(
       text => { if (active) setResult({ text }); },
       () => { if (active) setResult({ error: 'Could not read this file.' }); },
     );
