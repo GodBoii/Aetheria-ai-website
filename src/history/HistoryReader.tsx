@@ -198,7 +198,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         )}
         {details && (
           <div ref={thread}>
-            {details.beforeTurn !== null && <button type="button" disabled={loadingEarlier} onClick={() => void showEarlier()}>
+            {details.beforeTurn !== null && <button type="button" aria-disabled={loadingEarlier} onClick={() => void showEarlier()}>
               {loadingEarlier ? 'Loading earlier messages…' : 'Load earlier messages'}
             </button>}
             {earlierError && <p className="history-error" role="alert">{earlierError}</p>}
