@@ -28,6 +28,7 @@ export async function accountRequest(userId: string, path: string, options: Requ
   const defaultTimeout = multipart || options.binary ? 120_000 : 20_000;
   const timeout = AbortSignal.timeout(Math.min(120_000, Math.max(1000, options.timeoutMs ?? defaultTimeout)));
   const response = await fetch(url, {
+    ...(path === '/api/private/turn' ? { redirect: 'error', credentials: 'omit' } : {}),
     method: options.method ?? 'GET',
     signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
     cache: 'no-store',
