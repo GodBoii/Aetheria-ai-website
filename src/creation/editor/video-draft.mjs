@@ -4,7 +4,7 @@ import { validTracks } from './video-tracks.mjs';
 export async function draftStore(scope, blob) {
     const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
     const digest = new Uint8Array(hash);
-    let key = JSON.stringify([scope, ...digest]);
+    const key = JSON.stringify([scope, ...digest]);
     const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open('creation-video-drafts', 1);
         request.onupgradeneeded = () => request.result.createObjectStore('cuts');
@@ -19,22 +19,44 @@ export async function draftStore(scope, blob) {
             tx.onabort = () => reject(tx.error);
         });
     }
+    // Undefined means no draft. Older drafts have no revision and compare as null.
+    let revision;
+    const version = draft => draft ? draft.revision ?? null : undefined;
+    function save(draft) {
+        const next = draft && crypto.randomUUID();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('cuts', 'readwrite');
+            const store = tx.objectStore('cuts');
+            const current = store.get(key);
+            current.onsuccess = () => {
+                if (version(current.result) !== revision) {
+                    reject(Error('Another editor changed this draft. Export your edits before reopening the video.'));
+                    tx.abort();
+                    return;
+                }
+                if (draft) store.put({ ...draft, revision: next }, key);
+                else store.delete(key);
+            };
+            tx.oncomplete = () => { revision = next; resolve(); };
+            tx.onabort = () => reject(tx.error);
+        });
+    }
     return {
         multipleDrafts: false,
         async read() {
             const draft = await transaction('readonly', store => store.get(key));
+            revision = version(draft);
             if (draft) return draft;
             const [user, kind] = JSON.parse(scope);
-            if (kind !== 'local') return;
+            if (kind !== 'local-chat') return;
 
-            // Older local keys included a random attachment ID. Reuse only an unambiguous
-            // match so saving and deleting still operate on the same record.
+            // Claim a single pre-chat draft once. Never search other chats' scoped keys.
             const keys = await transaction('readonly', store => store.getAllKeys());
             const matches = keys.filter(candidate => {
                 try {
                     const [oldScope, ...bytes] = JSON.parse(candidate);
-                    const [owner, source, id] = JSON.parse(oldScope);
-                    return owner === user && source === 'local' && typeof id === 'string'
+                    const [owner, source] = JSON.parse(oldScope);
+                    return owner === user && source === 'local'
                         && bytes.length === digest.length && digest.every((byte, i) => byte === bytes[i]);
                 } catch {
                     return false;
@@ -42,8 +64,17 @@ export async function draftStore(scope, blob) {
             });
             this.multipleDrafts = matches.length > 1;
             if (matches.length !== 1) return;
-            key = matches[0];
-            return transaction('readonly', store => store.get(key));
+            const migrated = await transaction('readwrite', store => {
+                const previous = store.get(matches[0]);
+                previous.onsuccess = () => {
+                    if (!previous.result) return;
+                    store.add(previous.result, key);
+                    store.delete(matches[0]);
+                };
+                return previous;
+            });
+            revision = version(migrated);
+            return migrated;
         },
         write(project, assets) {
             const ids = new Set(project.clips.map(c => c.source));
@@ -51,9 +82,9 @@ export async function draftStore(scope, blob) {
             if (project.music) ids.add(project.music.source);
             ids.delete('original');
             const files = Array.from(ids, id => [id, assets.get(id).blob]);
-            return transaction('readwrite', store => store.put({ project, files }, key));
+            return save({ project: structuredClone(project), files });
         },
-        clear: () => transaction('readwrite', store => store.delete(key)),
+        clear: () => save(),
         close: () => db.close(),
     };
 }
