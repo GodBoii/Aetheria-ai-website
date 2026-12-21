@@ -32,7 +32,9 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
   const [report, setReport] = useState<ReturnType<typeof checkSite>>();
   const [zipStatus, setZipStatus] = useState<{ kind: 'working' } | { kind: 'failed'; message: string }>();
   const [pending, setPending] = useState<'comparing' | 'publishing'>();
-  const load = useCallback((signal: AbortSignal) => prepareSite(source, request, signal), [source, request]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [root, setRoot] = useState('');
+  const load = useCallback((signal: AbortSignal) => prepareSite(source, request, signal, root, setFolders), [source, request, root]);
   const { state, refresh } = useServiceData(load);
   const draft = state.kind === 'ready' ? state.value : undefined;
   const files = useMemo(() => draft?.files.filter(file => !excluded.has(file.path)) ?? [], [draft, excluded]);
@@ -142,6 +144,18 @@ export function CoderDeployment({ source, newSiteId, name, project, request, onC
           <CoderIcon name="close" />
         </button>
       </header>
+      {(folders.length > 0 || root) && result?.kind !== 'published' && <label>Site folder
+        <select disabled={busy || !!uploaded || state.kind === 'loading'} value={root} onChange={event => {
+          setRoot(event.target.value);
+          setExcluded(new Set());
+          setReport(undefined);
+          setResult(undefined);
+          setZipStatus(undefined);
+        }}>
+          <option value="">Workspace</option>
+          {folders.map(folder => <option key={folder}>{folder}</option>)}
+        </select>
+      </label>}
       {state.kind === 'loading' && <p className="coder-deployment-status" role="status">Preparing website preview…</p>}
       {state.kind === 'error' && <div className="coder-deployment-status"><CoderError message={state.message} retry={refresh} /></div>}
       {result?.kind === 'published' ? <div className="coder-deployment-status">
