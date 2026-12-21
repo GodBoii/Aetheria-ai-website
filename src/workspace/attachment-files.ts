@@ -2,6 +2,13 @@ export const maxAttachments = 20;
 export const maxAttachmentSize = 100 * 1024 * 1024;
 export const maxTextAttachmentSize = 4 * 1024 * 1024;
 
+export async function readAttachmentText(blob: Blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
+    : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
+  return new TextDecoder(encoding).decode(bytes);
+}
+
 const legacyTextTypes: Readonly<Record<string, string>> = {
   js: 'application/x-javascript', jsx: 'application/x-javascript', py: 'application/x-python',
   txt: 'text/plain', html: 'text/html', htm: 'text/html', css: 'text/css',
