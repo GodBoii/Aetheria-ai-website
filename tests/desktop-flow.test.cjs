@@ -863,7 +863,7 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
             cursor.onsuccess = () => {
                 const { key, value } = cursor.result;
                 const [scope, ...hash] = JSON.parse(key);
-                store.put(value, JSON.stringify([JSON.stringify([...JSON.parse(scope), crypto.randomUUID()]), ...hash]));
+                store.put(value, JSON.stringify([JSON.stringify([JSON.parse(scope)[0], 'local', crypto.randomUUID()]), ...hash]));
                 store.delete(key);
             };
             tx.oncomplete = () => { db.close(); resolve(); };
@@ -990,6 +990,14 @@ test('first sign-in shows web settings and persists the account setup', async t 
     await page.getByText('₹60,000 / year').waitFor();
     await page.getByRole('button', { name: 'Continue with Core' }).waitFor();
     await capture(page, 'onboarding-plan-desktop');
+    await page.clock.install();
+    await page.route('https://checkout.razorpay.com/**', () => {});
+    const loading = page.waitForRequest('https://checkout.razorpay.com/**');
+    await page.getByRole('button', { name: 'Choose Max' }).click();
+    await loading;
+    await page.clock.fastForward(16_000);
+    await page.getByText(/Checkout failed to load/).waitFor();
+    assert.ok(await page.getByRole('button', { name: 'Sign out' }).isEnabled());
     await page.getByRole('button', { name: 'Continue with Core' }).click();
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
     await capture(page, 'home-desktop');
@@ -1956,6 +1964,7 @@ test('touch dictation uses only the recognizer and recovers from empty or stalle
 test('smart mic renders the live ring and processing glow before returning a draft', async t => {
     const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'language', { value: 'mr-IN' });
         Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
             const context = new AudioContext();
             const oscillator = context.createOscillator();
@@ -1996,6 +2005,7 @@ test('smart mic renders the live ring and processing glow before returning a dra
     approveTranscription();
     await page.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'Edited smart transcript');
     assert.equal(requestBody.format, 'wav');
+    assert.equal(requestBody.language, 'mr');
     assert.match(requestBody.audio, /^UklGR/);
     assert.equal(await page.getByRole('main', { name: 'Aetheria conversation' }).count(), 0);
     await page.evaluate(() => window.audioContext.close());
@@ -2016,7 +2026,7 @@ test('attachments have desktop cards, preview locally, and stay viewable after s
     await picker.setInputFiles([
         { name: 'icon.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(root, 'assets', 'icon.png')) },
         { name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from(document.output('arraybuffer')) },
-        { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Preview before sending') },
+        { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('\ufeffPreview before sending मुंबई ₹500', 'utf16le') },
     ]);
     const image = home.getByRole('button', { name: 'Preview icon.png' });
     assert.equal(Math.round((await image.boundingBox()).width), 112);
@@ -2052,7 +2062,9 @@ test('attachments have desktop cards, preview locally, and stay viewable after s
     await conversation.getByRole('button', { name: 'Preview notes.txt' }).click();
     await page.getByRole('dialog', { name: 'notes.txt' }).getByText('Preview before sending').waitFor();
     await page.keyboard.press('Escape');
-    assert.equal(calls.find(call => call.event === 'send_message').body.files[0].name, 'notes.txt');
+    const sent = calls.find(call => call.event === 'send_message').body.files[0];
+    assert.equal(sent.name, 'notes.txt');
+    assert.equal(sent.content, 'Preview before sending मुंबई ₹500');
     assert.deepEqual(errors, []);
 });
 
@@ -2492,9 +2504,18 @@ for (const { width, status } of [{ width: 1440, status: 'running' }, { width: 39
         await liveSummary.click();
         await liveThoughts.filter({ hasText: 'Next: aand go go.' }).waitFor();
         assert.equal(await liveThoughts.textContent(), reasoningText[0]);
+        await page.evaluate(() => {
+            window.alerts = [];
+            Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+            Object.defineProperty(window, 'Notification', { value: { permission: 'granted' } });
+            Object.defineProperty(navigator, 'serviceWorker', { value: { getRegistration: async () => ({
+                showNotification: (_, options) => window.alerts.push(options.body),
+            }) } });
+        });
         disconnect.resolve();
 
         await live.getByText('Complete answer.', { exact: true }).waitFor();
+        assert.deepEqual(await page.evaluate(() => { delete document.hidden; return window.alerts; }), ['Your response is ready.']);
         assert.deepEqual(await liveThoughts.allTextContents(), reasoningText);
         assert.equal(await liveThoughts.first().evaluate(node => getComputedStyle(node).whiteSpace), 'pre-wrap');
         const timeline = await live.locator('.reasoning-entries > *').allTextContents();
@@ -2653,8 +2674,15 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await page.keyboard.press('Escape');
     await sharing.waitFor({ state: 'hidden' });
     assert.equal(await share.evaluate(node => document.activeElement === node), true);
+    await page.route(backendOrigin + '/api/sessions/saved-chat/content*', route => route.fulfill({ json: { content: [
+        { content_type: 'upload', reference_id: 'file', message_id: 'saved-run', metadata: { filename: 'original.txt' } },
+        { content_type: 'upload', reference_id: 'old', metadata: { filename: 'earlier.csv' } },
+        { content_type: 'upload', reference_id: 'generated', metadata: { filename: 'generated.png', is_generated: true } },
+    ] } }));
     const pdf = await capturePrintDocument(page, savedActions.getByRole('button', { name: 'Export conversation PDF' }));
     assert.ok(pdf.includes('<title>Saved conversation</title>'));
+    assert.ok(pdf.includes('original.txt') && pdf.includes('earlier.csv'));
+    assert.ok(!pdf.includes('generated.png'));
     assert.ok(pdf.includes('<div class="user-body" dir="auto">hello</div>'));
     assert.ok(pdf.includes('<p>Saved answer</p>'));
     assert.ok(!pdf.includes('Reading the older profile.'));
@@ -2710,6 +2738,10 @@ test('saved chats show selected tool previews and can continue from the reply pi
     await pill.getByRole('button', { name: 'Attach files' }).click();
     await (await fileChooser).setFiles({ name: 'posts.txt', mimeType: 'text/plain', buffer: Buffer.from('post notes') });
     await pill.getByText('posts.txt', { exact: true }).waitFor();
+    page.once('dialog', dialog => dialog.dismiss());
+    await history.getByRole('button', { name: /Back to chats from/ }).click();
+    assert.equal(await draft.inputValue(), 'How did those posts perform?');
+    assert.ok(await pill.getByText('posts.txt', { exact: true }).isVisible());
     await draft.press('Enter');
     const newTurn = history.locator('.history-turn').filter({ hasText: 'How did those posts perform?' });
     await newTurn.getByText('Reasoning', { exact: true }).waitFor();
@@ -3495,7 +3527,7 @@ test('Coder workspace reviews and publishes static sites on phone, laptop, and d
             });
             const requests = [];
             const files = {
-                'site/index.htm': '<!doctype html><link rel="stylesheet" href="style.css"><h1>Release preview</h1><a href="missing.html">Contact</a><script src="site.js"></script>',
+                'site/index.htm': '<!doctype html><link rel="stylesheet" href="style.css"><h1>Release preview</h1><picture><source srcset="data:image/png;base64,AAAA 1x, wide.png 2x"><img alt="" srcset="small.png 480w"></picture><a href="missing.html">Contact</a><script src="site.js"></script>',
                 'site/style.css': 'h1 { color: rgb(11, 77, 140); }',
                 'site/site.js': "document.querySelector('h1').dataset.ready = 'yes';",
                 'site/notes.txt': 'Optional notes',
@@ -3550,6 +3582,7 @@ test('Coder workspace reviews and publishes static sites on phone, laptop, and d
             const heading = preview.getByRole('heading', { name: 'Release preview' });
             await heading.waitFor();
             assert.equal(await heading.getAttribute('data-ready'), 'yes');
+            assert.equal(await preview.locator('picture source').getAttribute('srcset'), 'data:image/png;base64,AAAA 1x');
             assert.equal(await heading.evaluate(element => getComputedStyle(element).color), 'rgb(11, 77, 140)');
             assert.equal(await review.getByLabel('Subdomain').inputValue(), 'release-demo');
             assert.equal(await review.evaluate(dialog => dialog.scrollWidth > dialog.clientWidth), false);
@@ -3564,6 +3597,9 @@ test('Coder workspace reviews and publishes static sites on phone, laptop, and d
                 await review.getByRole('button', { name: 'Check site', exact: true }).click();
                 const report = review.getByRole('region', { name: 'Site check results' });
                 await report.getByText('index.html Broken internal link missing.html').waitFor();
+                await report.getByText('index.html Missing local asset wide.png').waitFor();
+                await report.getByText('index.html Missing local asset small.png').waitFor();
+                assert.equal(await report.getByText(/AAAA/).count(), 0);
                 const downloaded = page.waitForEvent('download');
                 await review.getByRole('button', { name: 'Download ZIP', exact: true }).click();
                 const archive = await downloaded;
@@ -3694,8 +3730,8 @@ test('Office attachments preview text and cell values with a download fallback',
         { name: 'workbook.xlsx', mimeType: 'application/octet-stream', buffer: zip({
             'xl/workbook.xml': `<workbook ${rel}><sheets><sheet name="Inventory" r:id="sheet"/></sheets></workbook>`,
             'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="sheet" Target="worksheets/sheet2.xml"/></Relationships>',
-            'xl/sharedStrings.xml': '<sst><si><t>Parts</t></si></sst>',
-            'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="C1"><v>24</v></c><c r="D1"><f>SUM(2,3)</f></c><c r="E1"><f>SUM(2,3)</f><v>5</v></c></row></sheetData></worksheet>',
+            'xl/sharedStrings.xml': '<sst><si><t>Parts</t><rPh><t>guide</t></rPh></si></sst>',
+            'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>商品</t><rPh><t>しょうひん</t></rPh></is></c><c r="C1"><v>24</v></c><c r="D1"><f>SUM(2,3)</f></c><c r="E1"><f>SUM(2,3)</f><v>5</v></c></row></sheetData></worksheet>',
         }) },
         { name: 'slides.pptx', mimeType: 'application/octet-stream', buffer: zip({
             'ppt/presentation.xml': `<presentation ${rel}><sldIdLst><sldId r:id="slide"/></sldIdLst></presentation>`,
@@ -3718,7 +3754,7 @@ test('Office attachments preview text and cell values with a download fallback',
         if (name === 'document.docx') assert.equal(await dialog.getByText(/100/).textContent(), '100\t250\nNext\nLast');
         if (name === 'workbook.xlsx') {
             const table = dialog.getByRole('region', { name: 'Inventory' });
-            assert.deepEqual(await table.getByRole('cell').allTextContents(), ['Parts', '', '24', '=SUM(2,3)', '5']);
+            assert.deepEqual(await table.getByRole('cell').allTextContents(), ['Parts', '商品', '24', '=SUM(2,3)', '5']);
             await capture(page, 'workbook-preview-desktop');
         }
         await dialog.getByRole('button', { name: 'Close attachment preview' }).click();
@@ -3785,7 +3821,8 @@ test('PowerPoint opens from saved replies and Content, edits and exports a copy'
         { run_id: 'deck', content: '[PowerPoint](<' + file + '?expired#deck=' + id + '>)' },
     ] } }));
     await page.route(backendOrigin + '/api/sessions/saved-chat/content*', route => route.fulfill({ json: { content: [
-        { content_type: 'artifact', reference_id: id, metadata: { filename: 'Report.pptx' } },
+        { content_type: 'upload', reference_id: id, signed_url: route.request().url().includes('metadata_only') ? file + '?expired' : file,
+            metadata: { filename: 'Report.pptx' } },
     ] } }));
     await page.route(backendOrigin + '/api/sandbox/artifacts/' + id, route => route.fulfill({ json: { artifact: { download_url: file } } }));
     await page.route(file + '*', route => route.request().url().includes('expired')
@@ -4225,6 +4262,9 @@ test('the vault grid shows large images, first PDF pages and text snippets', asy
         if (url.pathname.endsWith('/image/download')) return route.fulfill({ contentType: 'image/png', body: png });
         if (url.pathname.endsWith('/pdf/download')) return route.fulfill({ contentType: 'application/pdf', body: pdfBytes });
         if (url.pathname.endsWith('/text/content')) {
+            if (url.searchParams.get('max_chars') === '40000') {
+                return route.fulfill({ json: { file: { content: 'Beginning only', truncated: true } } });
+            }
             assert.equal(url.searchParams.get('max_chars'), '1000');
             return route.fulfill({ json: { file: { content: 'A vault text snippet.' } } });
         }
@@ -4250,6 +4290,10 @@ test('the vault grid shows large images, first PDF pages and text snippets', asy
     await unreadable.scrollIntoViewIfNeeded();
     await unreadable.locator('.service-file-thumbnail svg').waitFor();
     await capture(page, 'files-grid-previews');
+    await page.getByRole('button', { name: 'Preview notes.txt' }).click();
+    const preview = page.getByRole('dialog', { name: 'notes.txt' });
+    await preview.getByText(/Download it to read the rest/).waitFor();
+    await preview.getByRole('button', { name: 'Close', exact: true }).click();
     await page.setViewportSize({ width: 390, height: 680 });
     const grid = page.locator('.service-file-list');
     assert.equal(await grid.evaluate(node => node.scrollWidth <= node.clientWidth), true);
@@ -4843,7 +4887,7 @@ test('task retries keep refreshed times and repeat edits keep the original timez
     const { page } = await fixture(t, { finished: true, timezoneId: 'America/New_York' });
     const writes = [];
     const task = {
-        id: randomUUID(), text: 'Morning report', status: 'pending', deadline: '2030-01-01T03:30:00Z',
+        id: randomUUID(), text: 'Morning report', task_work: 'Daily findings', status: 'pending', deadline: '2030-01-01T03:30:00Z',
         metadata: { schedule_time: '09:00', schedule_date: '2030-01-01', user_timezone: 'Asia/Kolkata',
             tz_offset_minutes: -330, next_run_at: '2030-01-01T03:30:00Z' },
     };
@@ -4862,6 +4906,12 @@ test('task retries keep refreshed times and repeat edits keep the original timez
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+    await page.getByRole('button', { name: 'View AI output for Morning report' }).click();
+    const report = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    const markdown = fs.readFileSync(await (await report).path(), 'utf8');
+    assert.match(markdown, /Schedule: .*9:00.*Asia\/Kolkata/);
+    await page.getByRole('button', { name: 'Close task output' }).click();
     await page.getByRole('button', { name: 'Open Morning report' }).click();
     const edit = page.getByRole('button', { name: 'Edit', exact: true });
     const save = page.getByRole('button', { name: 'Save Changes', exact: true });
@@ -4926,4 +4976,125 @@ test('Account retains support drafts and source edits preserve comma-containing 
     assert.equal(await page.getByLabel('Give it a title').inputValue(), 'Draft report');
     assert.equal(await page.locator('.account-support textarea').inputValue(), 'Keep this message');
     await page.getByRole('button', { name: 'Remove icon.png' }).waitFor();
+});
+
+test('newer socket questions survive a delayed status response and repeated email actions stay visible', async t => {
+    const sent = Promise.withResolvers();
+    const pending = Promise.withResolvers();
+    const { page } = await fixture(t, { finished: true, onChat: packet => {
+        packet.receipt({});
+        sent.resolve(packet);
+        return true;
+    } });
+    await page.route(backendOrigin + '/api/conversations/*/view?*', route => pending.resolve(route));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Check email activity');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    const { body, emit } = await sent.promise;
+    for (const id of ['one', 'two']) {
+        emit('agent_step', { id: body.id, type: 'tool_end', name: 'send_email', invocation_id: id,
+            tool: { result: 'Email sent successfully to same@example.test. Message ID: ' + id } });
+    }
+    await page.getByText('1 agent · 2 tools', { exact: true }).waitFor();
+    const question = id => ({ id: body.id, conversationId: body.conversationId, requestId: id,
+        questions: [{ id: 'currency', question: 'Currency ' + id, options: [{ label: 'USD' }] }] });
+    emit('user_question', question('one'));
+    await page.getByRole('radio', { name: 'USD' }).check();
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const route = await pending.promise;
+    await page.getByRole('button', { name: 'Submit answers' }).click();
+    await page.getByText('Currency one').waitFor({ state: 'hidden' });
+    emit('user_question', question('two'));
+    await page.getByText('Currency two').waitFor();
+    await route.fulfill({ json: { conversationId: body.conversationId, messageId: body.id,
+        status: 'waiting_for_input', requests: [question('one')] } });
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some(r => r.name.includes('/view?messageId=')));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await page.getByText('Currency two').isVisible());
+    assert.equal(await page.getByText('Currency one').count(), 0);
+});
+
+test('Account refresh bypasses stale Slack status and Escape closes just deployment details', async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.route(backendOrigin + '/api/composio/status?*', route => route.fulfill({ json: {
+        connected: new URL(route.request().url()).searchParams.get('refresh') === 'true',
+    } }));
+    await page.route(backendOrigin + '/api/deploy/projects*', route => route.fulfill({ json: {
+        projects: [{ site_id: 'site', project_name: 'Sample project', deployment_id: 'version' }],
+    } }));
+    await page.route(backendOrigin + '/api/deploy/files*', route => route.fulfill({ json: { files: [] } }));
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Profile').click();
+    await button('Plugins').click();
+    await button('Connect Slack').waitFor();
+    await button('Refresh').click();
+    await button('Disconnect Slack').waitFor();
+    await button('Deployments').click();
+    await button('View details for Sample project').click();
+    const details = page.getByRole('dialog', { name: 'Sample project' });
+    await details.waitFor();
+    await page.keyboard.press('Escape');
+    await details.waitFor({ state: 'hidden' });
+    assert.ok(await button('Close Account').isVisible());
+});
+
+test('local video drafts isolate chats and reject stale writes and deletes', async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.route(origin + '/draft-test/*.mjs', route => route.fulfill({
+        path: path.join(root, 'src/creation/editor', path.basename(route.request().url())), contentType: 'text/javascript',
+    }));
+    await page.goto(origin);
+    const result = await page.evaluate(async () => {
+        const { draftStore } = await import('/draft-test/video-draft.mjs');
+        const open = chat => draftStore(JSON.stringify(['owner', 'local-chat', chat]), new Blob(['footage']));
+        const [first, other, separate] = await Promise.all([open('a'), open('a'), open('b')]);
+        const write = (store, caption) => store.write({ clips: [{ source: 'original' }], tracks: [], caption }, new Map());
+        await Promise.all([first.read(), other.read(), separate.read()]);
+        await write(first, 'corrected');
+        const conflict = await write(other, 'stale').then(() => '', error => error.message);
+        const deletion = await other.clear().then(() => '', error => error.message);
+        await write(separate, 'independent');
+        const captions = [(await first.read()).project.caption, (await separate.read()).project.caption];
+        for (const store of [first, other, separate]) store.close();
+        return { conflict, deletion, captions };
+    });
+    assert.match(result.conflict, /Another editor/);
+    assert.match(result.deletion, /Another editor/);
+    assert.deepEqual(result.captions, ['corrected', 'independent']);
+});
+
+test('deleting the active conversation in History retires its composer', async t => {
+    const sent = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, onChat: ({ body, receipt, emit }) => {
+        receipt({});
+        emit('response', { id: body.id, content: 'Finished reply', done: true });
+        sent.resolve(body.conversationId);
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Remove this conversation');
+    await button('Send message').click();
+    const id = await sent.promise;
+    await page.getByText('Finished reply', { exact: true }).waitFor();
+    await page.route(backendOrigin + '/api/sessions/page*', route => route.fulfill({ json: {
+        sessions: [{ session_id: id, session_title: 'Active conversation' }], next_cursor: null,
+    } }));
+    await page.route(backendOrigin + '/api/sessions/' + id, route => {
+        assert.equal(route.request().method(), 'DELETE');
+        return route.fulfill({ json: { success: true } });
+    });
+    await button('View chat history').click();
+    await button('More options for Active conversation').click();
+    await button('Delete').click();
+    await page.getByRole('dialog', { name: 'Delete chat?' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await button('More options for Active conversation').waitFor({ state: 'detached' });
+    await button('Close Chats').click();
+    await page.getByRole('main', { name: 'Aetheria home' }).waitFor();
+    assert.equal(await page.locator('.conversation-workspace').count(), 0);
+    assert.deepEqual(errors, []);
 });
