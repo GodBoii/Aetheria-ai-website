@@ -579,6 +579,31 @@ test('layered export preserves key transparency, camera cuts, motion paths and t
     assert.deepEqual(errors, []);
 });
 
+test('offline audio keeps its level through fade cuts and seeks', async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    const levels = await page.evaluate(async () => {
+        const { newClip, split } = await import('/src/creation/editor/video-timeline.mjs');
+        const { mix } = await import('/src/creation/editor/video-render.mjs');
+        const clips = [{ ...newClip('a', 8), fadeIn: 4, fadeOut: 4 }];
+        for (const time of [2, 3, 6, 7]) split(clips, time);
+        async function render(offset) {
+            const context = new OfflineAudioContext(1, 8000 * (8 - offset), 8000);
+            const audio = context.createBuffer(1, 64000, 8000);
+            audio.getChannelData(0).fill(1);
+            mix(context, { clips, tracks: [] }, new Map([['a', { audio }]]), offset);
+            const samples = (await context.startRendering()).getChannelData(0);
+            return Array.from({ length: 8 - offset }, (_, i) => samples[8000 * i]);
+        }
+        return [await render(0), await render(1)];
+    });
+    const expected = [0, .25, .5, .75, 1, .75, .5, .25];
+    levels.forEach((samples, offset) => {
+        assert.equal(samples.length, expected.length - offset);
+        samples.forEach((sample, i) => assert.ok(Math.abs(sample - expected[i + offset]) < 1e-6));
+    });
+});
+
 test('Video editor shares cuts between saved Content and AI review and exports a playable file', async t => {
     const { page, errors } = await fixture(t, { finished: true, creation: true });
     await page.goto(origin);
@@ -630,6 +655,29 @@ test('Video editor shares cuts between saved Content and AI review and exports a
     await editor.getByRole('button', { name: /Back$/ }).click();
     assert.deepEqual(errors, []);
 });
+
+async function checkPendingSkill(page, form) {
+    const gate = Promise.withResolvers();
+    const path = backendOrigin + '/api/creation/skills/*';
+    const failSave = async route => {
+        await gate.promise;
+        await route.fulfill({ status: 503, json: { error: 'Save unavailable' } });
+    };
+    await page.route(path, failSave);
+    const fields = form.locator('input[name=name], textarea[name=instructions]');
+    const values = () => fields.evaluateAll(nodes => nodes.map(node => node.value));
+    const before = await values();
+    const save = form.getByRole('button', { name: 'Save skill' });
+    await save.click();
+    try {
+        assert.deepEqual(await fields.evaluateAll(nodes => nodes.map(node => node.disabled)), [true, true]);
+    } finally {
+        gate.resolve();
+    }
+    await form.locator('input[name=name]:enabled').waitFor();
+    assert.deepEqual(await values(), before);
+    await page.unroute(path, failSave);
+}
 
 test('Creation Workspace sends video jobs and reviews frames on desktop', async t => {
     const { page, calls, errors } = await fixture(t, { width: 1536, height: 864, finished: true, creation: true, reducedMotion: 'no-preference' });
@@ -698,6 +746,7 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await preview.getByRole('button', { name: '+ New skill' }).click();
     assert.equal(await reader.getByLabel('Name', { exact: true }).inputValue(), 'Brand pacing');
     assert.equal(await reader.getByLabel(/Instructions/).inputValue(), 'Use long holds on product shots.');
+    await checkPendingSkill(page, reader);
     await reader.getByRole('button', { name: 'Save skill' }).click();
     await reader.getByRole('heading', { name: 'Brand pacing' }).waitFor();
     await reader.getByRole('button', { name: 'Use in this chat' }).click();
@@ -814,6 +863,7 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     await addSkill.tap();
     assert.equal(await sheet.getByLabel('Name', { exact: true }).inputValue(), 'Draft skill');
     assert.equal(await sheet.getByLabel('Instructions').inputValue(), 'Keep these instructions.');
+    await checkPendingSkill(page, sheet);
     await sheet.getByRole('button', { name: 'Back to skills' }).tap();
     assert.equal(await addSkill.evaluate(button => button === document.activeElement), true);
     await sheet.getByRole('button', { name: 'Editing', exact: true }).tap();
@@ -4617,6 +4667,11 @@ test('Usage chart switches between total, input and output without another reque
     await page.getByRole('img', { name: /total 9 tokens/ }).waitFor();
     assert.equal(reads, 1);
     assert.deepEqual(errors, []);
+    await page.route(backendOrigin + '/api/usage/daily*', route =>
+        route.fulfill({ status: 500, json: { ok: false, error: 'failed to load daily usage' } }));
+    await button('30D').click();
+    await page.locator('.account-usage-chart [role=alert]').waitFor();
+    assert.equal(await page.locator('.account-bars').count(), 0);
 });
 
 // Use the production hostname in the browser without connecting to the live app.
@@ -4881,6 +4936,33 @@ test('stopping an upload keeps the unsent text and file in the composer', async 
     assert.equal(await message.inputValue(), 'Unsent text');
     await page.getByRole('button', { name: 'Preview diagram.png' }).waitFor();
     assert.equal(calls.filter(call => call.event === 'send_message').length, 1);
+});
+
+test('a legacy stopped task requires review before explicit retry', async t => {
+    const { page } = await fixture(t, { finished: true });
+    const task = { id: randomUUID(), text: 'Send report', status: 'in_progress', metadata: { repeat: 'daily' } };
+    const writes = [];
+    await page.route(supabaseOrigin + '/rest/v1/tasks*', route => {
+        const request = route.request();
+        if (request.method() === 'PATCH') {
+            writes.push(request.postDataJSON());
+            Object.assign(task, writes.at(-1));
+        }
+        return route.fulfill({ json: [task] });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const click = name => page.getByRole('button', { name, exact: true }).click();
+    await click('Tasks');
+    await click('Open Send report');
+    await click('Mark interrupted');
+    await page.getByText(/Check for actions already taken/).waitFor();
+    assert.equal(writes.length, 1);
+    await click('Retry');
+    await page.getByRole('button', { name: 'Mark complete', exact: true }).waitFor();
+    assert.deepEqual(writes.map(row => row.status), ['cancelled', 'pending']);
+    assert.equal(task.metadata.repeat, 'daily');
+    assert.equal(task.metadata.interrupted, false);
 });
 
 test('task retries keep refreshed times and repeat edits keep the original timezone', async t => {
