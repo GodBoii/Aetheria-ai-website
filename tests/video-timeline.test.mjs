@@ -5,7 +5,7 @@ import { estimateSegments, attachCaptions, parseCaptions, subtitles } from '../s
 
 test('subtitle export preserves internal blank lines across multiple cues', () => {
     const clips = [newClip('original', 6)];
-    const cues = [{ start: 0, end: 2, text: 'First\n\nSecond --> third' }, { start: 3, end: 5, text: 'Last' }];
+    const cues = [{ start: 0, end: 2, text: 'First\n\n2: Draft --> Publish\n\nSecond --> third' }, { start: 3, end: 5, text: 'Last' }];
     attachCaptions(clips, cues);
     assert.deepEqual(parseCaptions(subtitles(clips).replaceAll('\n', '\r\n')), cues);
 });
