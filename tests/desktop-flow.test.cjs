@@ -65,7 +65,7 @@ after(async () => {
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
     performance = 'standard', deviceScaleFactor = 1,
     reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, reasoningReconnect, serviceWorkers = 'block',
-    timezoneId, savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat, onJoin } = {}) {
+    timezoneId, start = 'chat', savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat, onJoin } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch, deviceScaleFactor, timezoneId });
     t.after(() => context.close());
     if (performance) await context.addCookies([{ name: 'aetheria_performance', value: performance, url: origin }]);
@@ -240,7 +240,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         });
     });
     const setup = {
-        preferences: { goals: [], start: 'chat', responseStyle: 'default' },
+        preferences: { goals: [], start, responseStyle: 'default' },
         terms: { version: '1.0.0', url: 'https://aetheriaai.online/terms', privacyUrl: 'https://aetheriaai.online/privacy-policy', acceptedAt: finished ? '2026-10-01T00:00:00Z' : null },
         finished,
         plans: [
@@ -836,6 +836,44 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     await opener.tap();
     await menu.getByRole('button', { name: 'Video Canvas', exact: true }).tap();
     await viewer.getByLabel('creation-review.webm', { exact: true }).waitFor();
+    const localEditor = page.getByRole('dialog', { name: 'Video editor' });
+    const closeEditor = localEditor.getByRole('button', { name: '← Preview', exact: true });
+    await viewer.getByRole('button', { name: 'Edit video' }).tap();
+    await localEditor.getByRole('button', { name: 'Duplicate clip' }).tap();
+    await localEditor.getByText('Saved locally', { exact: true }).waitFor();
+    await closeEditor.tap();
+    await viewer.getByRole('button', { name: 'Close viewer' }).tap();
+    await studio.getByRole('button', { name: 'Remove creation-review.webm' }).tap();
+    await studio.locator('input[type="file"]').setInputFiles(path.join(__dirname, 'fixtures', 'creation-review.webm'));
+    await opener.tap();
+    await menu.getByRole('button', { name: 'Video Canvas', exact: true }).tap();
+    await viewer.getByRole('button', { name: 'Edit video' }).tap();
+    await localEditor.getByLabel('Edited video preview').waitFor();
+    assert.equal(await localEditor.locator('.ve-clips button').count(), 2);
+    await closeEditor.tap();
+    // Simulate the prior release's per-attachment key with the same user and file hash.
+    await page.evaluate(() => new Promise((resolve, reject) => {
+        const open = indexedDB.open('creation-video-drafts');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction('cuts', 'readwrite');
+            const store = tx.objectStore('cuts');
+            const cursor = store.openCursor();
+            cursor.onsuccess = () => {
+                const { key, value } = cursor.result;
+                const [scope, ...hash] = JSON.parse(key);
+                store.put(value, JSON.stringify([JSON.stringify([...JSON.parse(scope), crypto.randomUUID()]), ...hash]));
+                store.delete(key);
+            };
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onabort = () => reject(tx.error);
+        };
+    }));
+    await viewer.getByRole('button', { name: 'Edit video' }).tap();
+    await localEditor.getByLabel('Edited video preview').waitFor();
+    assert.equal(await localEditor.locator('.ve-clips button').count(), 2);
+    await closeEditor.tap();
     await page.waitForFunction(() => document.querySelector('.creation-video-frame video')?.videoWidth === 96);
     assert.equal(await viewer.getByRole('button', { name: 'Draw' }).count(), 0);
     await viewer.getByRole('button', { name: 'Close viewer' }).tap();
@@ -2019,7 +2057,7 @@ test('attachments have desktop cards, preview locally, and stay viewable after s
 });
 
 test('a failed first upload returns the file to the chat composer for retry', async t => {
-    const { page, calls } = await fixture(t, { finished: true });
+    const { page, calls } = await fixture(t, { finished: true, start: 'slides' });
     let attempts = 0;
     await page.route(`${backendOrigin}/api/generate-upload-url`, async route => {
         attempts++;
@@ -2031,6 +2069,7 @@ test('a failed first upload returns the file to the chat composer for retry', as
     await signIn(page);
     const home = page.getByRole('main', { name: 'Aetheria home' });
     const form = home.getByRole('form', { name: 'New conversation' });
+    await home.getByText('Venture Blueprint', { exact: true }).click();
     await form.evaluate(async el => {
         const image = await fetch('/assets/icon.png').then(response => response.blob());
         const dataTransfer = new DataTransfer();
@@ -2048,6 +2087,7 @@ test('a failed first upload returns the file to the chat composer for retry', as
     await composer.getByRole('button', { name: 'Send message' }).click();
     await conversation.getByText('Fixture answer.', { exact: true }).waitFor();
     assert.equal(attempts, 2);
+    assert.match(calls.find(call => call.event === 'send_message').body.message, /template="venture_blueprint"/);
     assert.equal(calls.find(call => call.event === 'send_message').body.files[0].path, 'diagram.png');
 });
 
@@ -2504,8 +2544,8 @@ test('saved history requests earlier turns only when opened', async t => {
         assert.equal(params.get('turn_limit'), '16');
         const before = params.get('before_turn');
         cursors.push(before);
-        return route.fulfill({ json: { before_turn: before ? null : 1, runs: [{
-            run_id: before ? 'older' : 'newer', content: before ? 'Older reply' : 'Newer reply',
+        return route.fulfill({ json: { before_turn: before === '1' ? null : before ? 1 : 2, runs: [{
+            run_id: before || 'newer', content: before === '1' ? 'Oldest reply' : before ? 'Older reply' : 'Newer reply',
         }] } });
     });
     await page.goto(origin);
@@ -2514,9 +2554,11 @@ test('saved history requests earlier turns only when opened', async t => {
     await page.getByRole('button', { name: /^Saved conversation/ }).click();
     await page.getByText('Newer reply', { exact: true }).waitFor();
     assert.deepEqual(cursors, [null]);
-    await page.getByRole('button', { name: 'Load earlier messages' }).click();
+    await page.getByRole('button', { name: 'Load earlier messages' }).press('Enter');
     await page.getByText('Older reply', { exact: true }).waitFor();
-    assert.deepEqual(cursors, [null, '1']);
+    await page.keyboard.press('Enter');
+    await page.getByText('Oldest reply', { exact: true }).waitFor();
+    assert.deepEqual(cursors, [null, '2', '1']);
     assert.equal(await page.getByRole('button', { name: 'Load earlier messages' }).count(), 0);
 });
 
@@ -2699,6 +2741,51 @@ test('saved chats show selected tool previews and can continue from the reply pi
     assert.deepEqual(errors, []);
 });
 
+test('automatic updates wait for both prompt and attachment to clear', {
+    skip: !process.env.TEST_DESKTOP_FLOW_URL && 'Service worker registration requires the production build',
+}, async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.addInitScript(() => {
+        const workers = Object.assign(new EventTarget(), { controller: {}, register: async () => {} });
+        Object.defineProperty(navigator, 'serviceWorker', { value: workers });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('Keep this draft');
+    await page.locator('.home-composer input[type=file]').setInputFiles({
+        name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('Keep this file'),
+    });
+    await page.evaluate(() => {
+        navigator.serviceWorker.controller = {};
+        navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+    });
+    assert.equal(await input.inputValue(), 'Keep this draft');
+    await input.fill('');
+    const reload = page.waitForEvent('framenavigated', frame => frame === page.mainFrame());
+    await page.getByRole('button', { name: 'Remove draft.txt' }).click();
+    await reload;
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+});
+
+test('device changes from two open tabs preserve both preferences', async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    const other = await page.context().newPage();
+    await other.goto(origin);
+    await other.getByRole('button', { name: 'Profile', exact: true }).click();
+    for (const tab of [page, other]) await tab.getByText('Settings', { exact: true }).click();
+    await other.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('button', { name: 'General', exact: true }).click();
+    await page.getByRole('switch', { name: /Automatic web app updates/ }).click();
+    await other.getByRole('switch', { name: /Animated icons/ }).click();
+    const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('aetheria-web-device-settings')));
+    assert.equal(settings.autoCheckUpdates, false);
+    assert.equal(settings.animatedIcons, false);
+});
+
 test('Account opens over home and saves desktop personalization without loading the workspace', async t => {
     const { page, calls, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
@@ -2750,6 +2837,23 @@ test('Account opens over home and saves desktop personalization without loading 
     await page.waitForFunction(() => document.activeElement?.matches('.home-dock-toggle'));
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
     assert.deepEqual(errors, []);
+});
+
+test('weekday tasks created on Friday evening start Monday at local time', async t => {
+    const { page, calls } = await fixture(t, { finished: true, timezoneId: 'America/New_York' });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+    await page.clock.setFixedTime(new Date('2026-03-06T23:00:00Z'));
+    await page.getByRole('button', { name: 'New task' }).click();
+    await page.getByLabel('Task Name', { exact: true }).fill('Weekday report');
+    await page.getByLabel('Repeat', { exact: true }).selectOption('weekdays');
+    await page.getByRole('button', { name: 'Create Task', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Weekday report' }).waitFor();
+    const created = calls.find(call => call.type === 'create-task').body;
+    assert.equal(created.metadata.schedule_date, '2026-03-09');
+    assert.equal(created.deadline, '2026-03-09T13:00:00.000Z');
+    assert.equal(created.metadata.next_run_at, created.deadline);
 });
 
 test('Tasks creates a scheduled task and returns to home', async t => {
@@ -3304,11 +3408,12 @@ test('Coder design edits cloud HTML in place and retains drafts after a conflict
     await page.keyboard.press('Control+y');
     await frame.locator('h1[style]').waitFor();
     await capture(page, 'design-cloud');
-    await button('Save').click();
+    await page.getByLabel('Text color hex').fill('#123456');
+    await page.keyboard.press('Control+s');
     await page.getByText('File saved.', { exact: true }).waitFor();
     assert.equal(writes[0].expected_revision, 'r1');
     assert.equal(writes[0].path, 'index.html');
-    assert.equal(writes[0].content, html.replace('<h1 ', '<h1 style="font-size: 48px;" ').replace('Original', 'Tea &amp; &lt;fruit>'));
+    assert.equal(writes[0].content, html.replace('<h1 ', '<h1 style="font-size: 48px; color: rgb(18, 52, 86);" ').replace('Original', 'Tea &amp; &lt;fruit>'));
     await page.setViewportSize({ width: 390, height: 700 });
     await page.getByLabel('Text content').fill('Still editing');
     await button('Save').click();
@@ -3584,7 +3689,7 @@ test('Office attachments preview text and cell values with a download fallback',
     const rel = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
     const files = [
         { name: 'document.docx', mimeType: 'application/octet-stream', buffer: zip({
-            'word/document.xml': '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Sample document paragraph</w:t></w:r></w:p></w:body></w:document>',
+            'word/document.xml': '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Sample document paragraph</w:t></w:r></w:p><w:p><w:r><w:t>100</w:t><w:tab/><w:t>250</w:t><w:br/><w:t>Next</w:t><w:cr/><w:t>Last</w:t></w:r></w:p></w:body></w:document>',
         }) },
         { name: 'workbook.xlsx', mimeType: 'application/octet-stream', buffer: zip({
             'xl/workbook.xml': `<workbook ${rel}><sheets><sheet name="Inventory" r:id="sheet"/></sheets></workbook>`,
@@ -3610,6 +3715,7 @@ test('Office attachments preview text and cell values with a download fallback',
         const dialog = page.getByRole('dialog', { name });
         await dialog.getByText(visibleText, { exact: !name.startsWith('broken') }).waitFor();
         await dialog.getByRole('link', { name: 'Download' }).waitFor();
+        if (name === 'document.docx') assert.equal(await dialog.getByText(/100/).textContent(), '100\t250\nNext\nLast');
         if (name === 'workbook.xlsx') {
             const table = dialog.getByRole('region', { name: 'Inventory' });
             assert.deepEqual(await table.getByRole('cell').allTextContents(), ['Parts', '', '24', '=SUM(2,3)', '5']);
@@ -4331,6 +4437,36 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     assert.deepEqual(errors, []);
 });
 
+test('adding a second History chat keeps one copy of a shared upload until both are removed', async t => {
+    const { page } = await fixture(t, { finished: true });
+    const sessions = ['First', 'Second'].map(name => ({ session_id: name, session_title: name }));
+    await page.route(backendOrigin + '/api/sessions/page*', route => route.fulfill({ json: { sessions, next_cursor: null } }));
+    const file = 'https://preview.example.test/shared.txt';
+    await page.route(file, route => route.fulfill({ body: 'Shared notes', contentType: 'text/plain' }));
+    await page.route(backendOrigin + '/api/sessions/*/content*', route => route.fulfill({ json: { content: [{
+        content_type: 'upload', reference_id: 'same-upload', signed_url: file, metadata: { filename: 'shared.txt' },
+    }] } }));
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    for (const selection of [['First'], ['First', 'Second']]) {
+        await button('View chat history').click();
+        for (const name of selection) {
+            await button('More options for ' + name).click();
+            await button('Select for context').click();
+        }
+        await button('Use Selected').click();
+        await button('Remove ' + selection.at(-1) + ' from context').waitFor();
+        await page.getByText('Restoring previous uploads…').waitFor({ state: 'hidden' });
+        await button('Preview shared.txt').first().waitFor();
+        assert.equal(await button('Preview shared.txt').count(), 1);
+    }
+    await button('Remove First from context').click();
+    await button('Preview shared.txt').waitFor();
+    await button('Remove Second from context').click();
+    await button('Preview shared.txt').waitFor({ state: 'detached' });
+});
+
 test('Session pages separate logs and restore only selected uploads', async t => {
     const { page, errors } = await fixture(t, { finished: true });
     const file = 'https://preview.example.test/context.txt';
@@ -4374,7 +4510,7 @@ test('Session pages separate logs and restore only selected uploads', async t =>
 });
 
 test('Coder navigates folders and renders highlighted and formatted files', async t => {
-    const { page, errors } = await fixture(t, { finished: true, serviceWorkers: 'allow' });
+    const { page, calls, errors } = await fixture(t, { finished: true, serviceWorkers: 'allow' });
     await page.route(backendOrigin + '/api/**', route => {
         const url = new URL(route.request().url());
         if (url.pathname.endsWith('/files')) return route.fulfill({ json: { files: [{ path: 'src/app.js' }, { path: 'README.md' }, { path: 'page.html' }, { path: 'icon.svg' }] } });
@@ -4409,6 +4545,12 @@ test('Coder navigates folders and renders highlighted and formatted files', asyn
     await button('icon.svg').click();
     await button('Preview file').click();
     await page.locator('.coder-preview img[src^="blob:"]').waitFor();
+    await button('app.js').click();
+    await button('Use in chat').click();
+    await button('Preview src/app.js').waitFor();
+    await button('Send message').click();
+    await page.getByText('Fixture answer.', { exact: true }).waitFor();
+    assert.equal(calls.find(call => call.event === 'send_message').body.files[0].name, 'src/app.js');
     assert.deepEqual(errors, []);
 });
 
