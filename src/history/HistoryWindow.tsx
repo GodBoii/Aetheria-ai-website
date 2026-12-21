@@ -248,7 +248,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
   }, [reader]);
 
   useEffect(() => {
-    if (searchExpanded && !reader) searchBox.current?.focus();
+    if (searchExpanded && !reader && !dialog.current?.querySelector('[data-history-id]:focus')) searchBox.current?.focus();
   }, [searchExpanded, reader]);
 
   const sessions = (page?.sessions ?? []).filter(item => !deleted.has(item.id)).map(item => {
@@ -257,6 +257,13 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
   });
   const selected = sessions.filter(item => selection.has(item.id));
   const term = search.trim().toLocaleLowerCase();
+  useEffect(() => {
+    if (!term || reader || pageState.kind !== 'ready' || !pageState.page.nextCursor) return;
+    const cursor = pageState.page.nextCursor;
+    const timer = window.setTimeout(() => void loadPage(cursor), 150);
+    return () => clearTimeout(timer);
+  }, [term, reader, pageState, loadPage]);
+
   const visibleSessions = sessions.filter(item => !term
     || item.title.toLocaleLowerCase().includes(term) || item.id.toLocaleLowerCase().includes(term)
     || item.project?.toLocaleLowerCase().includes(term));
@@ -369,7 +376,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
                 <button className="history-button" type="button" onClick={() => { void loadPage(page?.nextCursor ?? null); }}>Try again</button>
               </div>
             )}
-            {pageState.kind === 'ready' && visibleSessions.length === 0 && (
+            {pageState.kind === 'ready' && !pageState.page.nextCursor && visibleSessions.length === 0 && (
               <p className="history-state">{term ? 'No matching chats.' : 'No sessions found.'}</p>
             )}
             {pageState.kind === 'ready' && pageState.page.nextCursor && (
