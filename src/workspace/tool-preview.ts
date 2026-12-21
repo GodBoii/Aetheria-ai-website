@@ -87,9 +87,12 @@ export function readToolPreview(name: string, output: unknown, directMetadata: u
       const link = url ? { url, label: 'Open in Google Sheets' } : undefined;
       if (type === 'sheet_table') {
         const columns = Array.isArray(inline.columns) ? inline.columns.slice(0, 40).map(text) : [];
-        const rows = Array.isArray(inline.rows) ? inline.rows.slice(0, 8).map((row: unknown) =>
+        const rows = Array.isArray(inline.rows) ? inline.rows.slice(0, 100).map((row: unknown) =>
           Array.isArray(row) ? row.slice(0, 40).map(text) : [text(row)]) : [];
-        return { kind: 'summary', format: 'sheet', sheetId, title: title || 'Sheets update', summary, lines: [], link, table: { columns, rows } };
+        return { kind: 'summary', format: 'sheet', sheetId, title: title || 'Sheets update',
+          summary: Array.isArray(inline.rows) && inline.rows.length > rows.length
+            ? summary + ' (Showing ' + rows.length + ' of ' + inline.rows.length + ' data rows.)' : summary,
+          lines: [], link, table: { columns, rows } };
       }
       return { kind: 'summary', format: 'sheet', sheetId, title: title || 'Sheets details', summary, link,
         lines: type === 'sheet_list' ? itemLabels(inline.items, 10) : fields(inline, 10) };
