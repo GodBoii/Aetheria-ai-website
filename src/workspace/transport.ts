@@ -3,7 +3,7 @@ import { backendUrl } from '../runtime-config';
 import type { ApiRequest } from '../account-api';
 import { supabase } from '../auth/session';
 import { isRecord } from '../onboarding/model';
-import { attachmentError, attachmentInfo, maxAttachments } from './attachment-files';
+import { attachmentError, attachmentInfo, maxAttachments, readAttachmentText } from './attachment-files';
 
 export interface ChatFile {
   name: string;
@@ -25,7 +25,7 @@ export async function prepareMessageFiles(files: readonly File[], request: ApiRe
     const info = attachmentInfo(file);
     const { type } = info;
     if (info.kind === 'text') {
-      const attachment = { name: file.name, type, content: await file.text(), isText: true };
+      const attachment = { name: file.name, type, content: await readAttachmentText(file), isText: true };
       (info.legacyText ? attachments : inline).push(attachment);
       signal.throwIfAborted();
       continue;
