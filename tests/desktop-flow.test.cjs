@@ -404,6 +404,45 @@ async function capture(page, name) {
     await page.screenshot({ path: path.join(screenshots, `${name}.png`), animations: 'disabled' });
 }
 
+test('Private workspace checks readiness before sending and keeps chat off the persistent socket', async t => {
+    const { page, calls, errors } = await fixture(t, { finished: true });
+    await page.addInitScript(() => {
+        const attach = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function (options) { return attach.call(this, { ...options, mode: 'open' }); };
+    });
+    let available = false;
+    const requests = [];
+    await page.route('**/api/private/turn', route => {
+        const request = route.request();
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
+            'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type',
+            'access-control-allow-methods': 'GET,POST',
+        } });
+        requests.push([request.method(), request.postData()]);
+        return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, status: available ? 200 : 503,
+            json: request.method() === 'GET' ? { contract: 'private-text-v1' } : { reply: 'Private response' } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    await page.locator('.private-launch').click({ timeout: 10000 });
+    const view = page.locator('dialog[aria-label="Private workspace"]');
+    await view.locator('#mode').selectOption('cloud');
+    await view.locator('#prompt').fill('private fixture');
+    await view.locator('#send').click();
+    assert.equal(requests.length, 0);
+    await page.locator('#confirm button[value=yes]').click();
+    await view.getByText(/Private cloud processing is unavailable/).waitFor({ timeout: 5000 });
+    assert.deepEqual(requests, [['GET', null]]);
+    available = true;
+    await view.locator('#send').click();
+    await page.locator('#confirm button[value=yes]').click();
+    await view.getByText('Private response').waitFor({ timeout: 5000 });
+    assert.deepEqual(requests.map(([method]) => method), ['GET', 'GET', 'POST']);
+    assert.deepEqual(JSON.parse(requests[2][1]), { prompt: 'private fixture', history: [] });
+    assert.ok(!calls.some(row => row.event === 'send_message'));
+    assert.deepEqual(errors, []);
+});
+
 test('layered export preserves key transparency, camera cuts, motion paths and timed captions', { timeout: 45000 }, async t => {
     const { page, errors } = await fixture(t, { finished: true, creation: true, reducedMotion: 'no-preference' });
     const mediaPage = await page.context().newPage();
