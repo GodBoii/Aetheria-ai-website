@@ -54,6 +54,7 @@ type Run = {
   controller: AbortController;
   request: TurnRequest;
   config: Record<string, boolean>;
+  inlineText?: string;
   attachments: ChatFile[];
   context: readonly SelectedChat[];
   planText: string;
@@ -372,6 +373,10 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const delegated = value.is_log || hasText(value.worker_run_id) || hasText(value.delegation_id);
       queueStream(id, activity, delegated ? '' : content);
       if (!delegated && value.done === true) {
+        if (interruptedRun === run) {
+          fetchReplay({ conversationId, messageId: id });
+          return;
+        }
         finishRun(id);
         const settings = readBrowserDevicePreferences();
         if ((!visibleRef.current || document.hidden) && settings.runCompleteNotifications !== false && settings.nativeNotifications !== false
@@ -423,7 +428,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           finishRun(value.messageId);
         }
       }
-      if (value.status === 'failed' && interruptedRun?.id === value.messageId) interruptedRun = undefined;
+      if ((value.status === 'failed' || value.status === 'expired') && interruptedRun?.id === value.messageId) interruptedRun = undefined;
     }
     function catchup(value: unknown) {
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
@@ -445,7 +450,10 @@ export function useConversation({ request, conversationId, restore, resume, cont
         if (answer?.trim()) setPlan({ run, text: answer });
         else updateTurn(id, turn => ({ ...turn, error: 'The agent returned an empty plan.' }));
       }
-      if (interruptedRun?.id === id) interruptedRun = undefined;
+      if (interruptedRun?.id === id) {
+        interruptedRun = undefined;
+        setNotice('');
+      }
       finishRun(id);
     }
     async function reconcileLocal() {
@@ -467,6 +475,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           } else setQuestions(null);
           return;
         }
+        if (interruptedRun === run) interruptedRun = undefined;
         updateTurn(id, turn => ({ ...turn, answer: run.requestId ? turn.answer : view.answer || turn.answer,
           activity: view.activity?.length ? view.activity : turn.activity, error: view.error, retryable: view.retryable, retryId: view.retryId, retryPlan: view.retryPlan }));
         if (run.requestId && view.status === 'completed' && view.answer) setPlan({ run, text: view.answer });
@@ -491,22 +500,37 @@ export function useConversation({ request, conversationId, restore, resume, cont
     reconcile.current = checkLocal;
     document.addEventListener('visibilitychange', checkLocal);
     window.addEventListener('online', checkLocal);
-    function fetchReplay(value: unknown) {
+    function fetchReplay(value: unknown, attempt = 0) {
       if (!isRecord(value) || value.conversationId !== conversationId || !hasText(value.messageId)) return;
       const id = value.messageId;
       if (fetchingResults.has(id) || (active.current?.id !== id && interruptedRun?.id !== id)) return;
+      if (active.current && active.current.id !== id) return;
       if (interruptedRun?.id !== id) {
         checkLocal();
         return;
       }
       fetchingResults.add(id);
-      void request(`/api/conversations/${encodeURIComponent(conversationId)}/result`, { signal: replayController.signal })
+      void request(`/api/conversations/${encodeURIComponent(conversationId)}/result`, { signal: replayController.signal, timeoutMs: 6000 })
         .then(result => {
           if (!replayController.signal.aborted && interruptedRun?.id === id && isRecord(result) && result.messageId === id
             && (result.status === 'completed' || result.status === 'cancelled')) catchup(result);
         })
-        .catch(() => { /* Keep the visible stream if recovery fails. A subsequent reconnect can retry. */ })
-        .finally(() => fetchingResults.delete(id));
+        .catch(() => {
+          if (!replayController.signal.aborted && interruptedRun?.id === id) setNotice('Checking the full reply…');
+        })
+        .finally(() => {
+          fetchingResults.delete(id);
+          if (replayController.signal.aborted || interruptedRun?.id !== id) return;
+          if (attempt < 3) {
+            window.setTimeout(() => {
+              if (!replayController.signal.aborted && interruptedRun?.id === id) fetchReplay(value, attempt + 1);
+            }, 500 * 2 ** attempt);
+          } else {
+            interruptedRun = undefined;
+            updateTurn(id, turn => ({ ...turn, error: 'Reply may be incomplete. Reopen this chat to check the saved response.' }));
+            finishRun(id);
+          }
+        });
     }
     socket.on('connect', connect);
     socket.on('disconnect', disconnect);
@@ -660,12 +684,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
       blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files)]);
     lastRun.current = run;
     try {
+      run.inlineText = approved?.inlineText ?? retry?.inlineText ?? '';
       let message = input.prompt.trim();
       if (!approved && !retry?.payload && !retryOf) {
         const { attachments, inline } = await prepareMessageFiles(input.files, request, signal, input.ultra);
         run.attachments = attachments;
-        for (const file of inline) message += `\n\nAttached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``;
+        for (const file of inline) run.inlineText += `\n\nAttached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``;
       }
+      message += run.inlineText;
       const template = presentationTemplates.find(item => item.id === input.templateId);
       if (template) {
         message += `\n\nCreate the PowerPoint using the selected "${template.name}" template. Use template="${template.id}" with create_presentation_from_outline or create_presentation. Keep the selected template unless the user changes it. Submit the deck in one compact call.`;
@@ -697,6 +723,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         setConfirmingId(id);
       });
       run.confirming = false;
+      if (signal.aborted && !run.sent) throw signal.reason;
       if (signal.aborted || wire.current !== transport) return;
       if (approved) setPlan(null);
       if (active.current !== run) return;
@@ -706,6 +733,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       run.uncertain = result === 'uncertain';
       if (run.uncertain || result === 'replayed') reconcile.current?.();
     } catch (error) {
+      if (signal.aborted && !run.sent) throw new Error('Upload stopped. Your draft is still here.');
       if (wire.current !== transport || active.current !== run) return;
       if (retry?.uncertain && !retryOf) updateTurn(id, turn => ({ ...turn, error: errorText(error), retryable: false }));
       else setTurns(current => current.filter(turn => turn.id !== id));
