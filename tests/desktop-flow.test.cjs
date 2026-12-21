@@ -4479,3 +4479,85 @@ test('analytics preferences: Global Privacy Control suppresses the prompt and ta
     assert.equal(await page.getByRole('button', { name: 'Analytics settings' }).count(), 0);
     assert.equal(loads(), 0);
 });
+
+for (const width of [390, 1440]) {
+    test(`password recovery exchanges a PKCE link before entering the workspace at ${width}px`, async t => {
+        const { page, errors, calls } = await fixture(t, { width, height: 844, finished: true });
+        let redirect;
+        const updates = [];
+        await page.route(`${supabaseOrigin}/auth/v1/recover**`, route => {
+            const request = route.request();
+            assert.equal(request.postDataJSON().email, user.email);
+            assert.ok(request.postDataJSON().code_challenge);
+            redirect = new URL(request.url()).searchParams.get('redirect_to');
+            return route.fulfill({ json: {} });
+        });
+        await page.route(`${supabaseOrigin}/auth/v1/user**`, route => {
+            if (route.request().method() === 'PUT') updates.push(route.request().postDataJSON().password);
+            return route.fulfill({ json: user });
+        });
+        await page.goto(origin);
+        await page.getByRole('button', { name: 'Forgot password?' }).click();
+        await page.locator('#auth-reset-email').fill(user.email);
+        await page.getByRole('button', { name: 'Send reset link' }).click();
+        await page.getByText(/If an account exists/).waitFor();
+        const link = new URL(redirect);
+        assert.equal(link.origin, origin);
+        link.searchParams.set('code', 'fixture-code');
+        await page.goto(link.href);
+        await page.getByRole('heading', { name: 'New password' }).waitFor();
+        assert.equal(page.url(), origin + '/');
+        const exchange = calls.find(call => call.type === 'sign-in');
+        assert.equal(exchange.body.auth_code, 'fixture-code');
+        assert.ok(exchange.body.code_verifier);
+        await page.locator('#auth-new-password').fill('new-password');
+        const confirm = page.getByLabel('Confirm password');
+        await confirm.fill('mismatch');
+        const save = page.getByRole('button', { name: 'Save password' });
+        await save.click();
+        await page.getByText('Passwords do not match.').waitFor();
+        assert.deepEqual(updates, []);
+        await confirm.fill('new-password');
+        await save.click();
+        await page.getByRole('button', { name: width === 390 ? 'Workspace sidebar' : 'Profile', exact: true }).waitFor();
+        assert.deepEqual(updates, ['new-password']);
+        assert.deepEqual(errors, []);
+    });
+}
+
+test('password recovery rejects a link without a local verifier', async t => {
+    const { page, calls } = await fixture(t);
+    await page.goto(origin + '/?reset-password=1&code=expired');
+    await page.getByText(/invalid or expired/).waitFor();
+    assert.equal(calls.some(call => call.type === 'sign-in'), false);
+    await page.getByRole('button', { name: 'Forgot password?' }).click();
+    await page.getByRole('button', { name: 'Send reset link' }).waitFor();
+});
+
+test('mobile Vault filters documents on a MIME-only server', async t => {
+    const { page } = await fixture(t, { width: 390, height: 844, finished: true });
+    const files = [
+        ['notes.txt', 'text/plain; charset=utf-8'], ['photo.png', 'image/png'], ['archive.zip', 'application/zip'],
+        ['report.pdf', 'application/pdf'], ['draft.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ].map(([file_name, mime_type]) => ({ id: file_name, file_name, mime_type }));
+    await page.route(`${backendOrigin}/api/user-files?*`, route => {
+        const type = new URL(route.request().url()).searchParams.get('file_type');
+        return route.fulfill({ json: { files: files.filter(file => type === 'all' || file.mime_type.startsWith(type + '/')) } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Workspace sidebar' }).click();
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    await page.getByRole('button', { name: 'Sections', exact: true }).click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const names = page.locator('.service-file h4');
+    await page.getByRole('heading', { name: 'photo.png' }).waitFor();
+    const filter = page.getByRole('combobox', { name: 'File type' });
+    await filter.selectOption('document');
+    await page.getByRole('heading', { name: 'photo.png' }).waitFor({ state: 'hidden' });
+    await page.getByRole('heading', { name: 'draft.docx' }).waitFor();
+    assert.deepEqual(await names.allTextContents(), ['notes.txt', 'report.pdf', 'draft.docx']);
+    await filter.selectOption('image');
+    await page.getByRole('heading', { name: 'photo.png' }).waitFor();
+    assert.deepEqual(await names.allTextContents(), ['photo.png']);
+});
