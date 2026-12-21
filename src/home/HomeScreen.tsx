@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatComposer } from '../workspace/ChatComposer';
 import { mountWorkspace } from '../workspace/client-workspace.mjs';
+import { backendUrl } from '../runtime-config';
 import type { ApiRequest } from '../account-api';
 import { startAuthParticles } from '../auth/authParticles';
 import { presentationTemplates } from './homeData';
@@ -88,9 +89,15 @@ export function HomeScreen({
     if (privateView.current) return;
     privateView.current = mountWorkspace({
       account: userId,
+      origin: backendUrl,
+      history: (path, signal) => request('/api' + path, { signal }),
       dark: theme === 'dark',
       closed: () => { privateView.current = null; },
       async cloud(body, signal) {
+        const ready = await request('/api/private/turn', { signal });
+        if (!ready || typeof ready !== 'object' || !('contract' in ready) || ready.contract !== 'private-text-v1') {
+          throw new Error('Unavailable');
+        }
         const result = await request('/api/private/turn', { method: 'POST', body, signal, timeoutMs: 60000 });
         if (!result || typeof result !== 'object' || !('reply' in result) || typeof result.reply !== 'string') {
           throw new Error('Private processing unavailable');
