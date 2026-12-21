@@ -1,6 +1,6 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { describeRepeat, describeStatus, describeTool, type Task } from './task-data';
+import { describeRepeat, describeStatus, describeTool, interrupted, type Task } from './task-data';
 import { TaskIcon } from './TaskIcon';
 import { TaskModal } from './TaskModal';
 
@@ -24,7 +24,7 @@ function scheduleText(task: Task) {
 function downloadOutput(task: Task) {
   if (!task.output) return;
   const filename = task.title.trim().replace(/[^\p{L}\p{N} _-]+/gu, '').replace(/\s+/g, '-').slice(0, 100);
-  const details = [`# ${task.title.replace(/\s+/g, ' ')}`, '', `Status: ${describeStatus(task.status)}`];
+  const details = [`# ${task.title.replace(/\s+/g, ' ')}`, '', `Status: ${describeStatus(task)}`];
   const schedule = scheduleText(task);
   if (schedule) details.push(`Schedule: ${schedule}`);
   if (task.tools.length) details.push(`Tools: ${task.tools.map(describeTool).join(', ')}`);
@@ -50,7 +50,7 @@ export function TaskDetails({ task, busy, error, onClose, onEdit, onShowOutput, 
   onDelete: () => void;
 }) {
   const rows = [
-    { label: 'Status', content: <span className="task-react-status" data-status={task.status}>{describeStatus(task.status)}</span> },
+    { label: 'Status', content: <span className="task-react-status" data-status={task.status}>{describeStatus(task)}</span> },
     { label: 'Priority', content: task.priority },
     { label: 'Description', content: task.description },
     { label: 'Schedule', content: taskTime(task, task.deadline) },
@@ -64,6 +64,8 @@ export function TaskDetails({ task, busy, error, onClose, onEdit, onShowOutput, 
   ];
   const running = task.status === 'in_progress';
   const locked = running || busy;
+  const retry = interrupted(task);
+  const untracked = running && task.metadata.scheduled_run == null;
 
   return (
     <TaskModal title={task.title} size="detail" busy={busy} onClose={onClose}>
@@ -71,13 +73,14 @@ export function TaskDetails({ task, busy, error, onClose, onEdit, onShowOutput, 
         <dl className="task-react-detail">
           {rows.filter(row => Boolean(row.content)).map(({ label, content }) => <div key={label}><dt>{label}</dt><dd>{content}</dd></div>)}
         </dl>
-        {running && <p className="task-react-muted">This task is running.</p>}
+        {retry && <p role="alert">The worker stopped before confirming completion. Check for actions already taken before retrying.</p>}
+        {running && <p className="task-react-muted">{untracked ? 'This run has no worker ID. Only mark it interrupted if you have confirmed it stopped. This cannot stop a live worker.' : 'This task is running.'}</p>}
         {error && <p className="task-react-form-error" role="alert">{error}</p>}
       </div>
       <footer className="task-react-modal-footer">
         <button className="task-react-button" type="button" disabled={locked} onClick={onEdit}><TaskIcon name="edit" />Edit</button>
-        <button className="task-react-button" type="button" disabled={locked} onClick={onToggleStatus}>
-          <TaskIcon name={task.status === 'completed' ? 'undo' : 'check'} />{task.status === 'completed' ? 'Mark pending' : 'Mark complete'}
+        <button className="task-react-button" type="button" disabled={busy || (running && !untracked)} onClick={onToggleStatus}>
+          <TaskIcon name={retry || task.status === 'completed' ? 'undo' : 'check'} />{untracked ? 'Mark interrupted' : retry ? 'Retry' : task.status === 'completed' ? 'Mark pending' : 'Mark complete'}
         </button>
         <button className="task-react-button task-react-danger" type="button" disabled={locked} onClick={onDelete}><TaskIcon name="trash" />Delete</button>
         {task.output && <button className="task-react-button task-react-primary" type="button" disabled={busy} onClick={onShowOutput}><TaskIcon name="file" />View AI output</button>}
@@ -92,7 +95,7 @@ export function TaskOutput({ task, onClose }: { task: Task; onClose: () => void 
     <TaskModal title={task.title} size="output" onClose={onClose}
       actions={task.output && <button className="task-react-button" type="button" onClick={() => downloadOutput(task)}><TaskIcon name="download" />Download</button>}>
       <div className="task-react-output-meta">
-        <span>{describeStatus(task.status)}</span>
+        <span>{describeStatus(task)}</span>
         {schedule && <span>{schedule}</span>}
         {task.tools.map(tool => <span key={tool}>{describeTool(tool)}</span>)}
       </div>
