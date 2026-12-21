@@ -1,4 +1,4 @@
-const storageKey = 'aetheria-web-device-settings';
+export const storageKey = 'aetheria-web-device-settings';
 
 export function readBrowserDevicePreferences(): Record<string, unknown> {
   try {
