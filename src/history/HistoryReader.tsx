@@ -118,7 +118,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
     }
   }
   const replyActions = useReplyActions(title, [
-    ...(details?.turns.map(({ question, answer }) => ({ prompt: question, answer, files: [] })) ?? []),
+    ...(details?.turns.map(({ id, question, answer }) => ({ id, prompt: question, answer, files: [] })) ?? []),
     ...run.turns.filter(turn => turn.id !== run.activeTurnId),
   ], async () => {
     let before = details?.beforeTurn;
@@ -128,12 +128,28 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
       pages.push(page);
       before = page.beforeTurn;
     }
-    return pages.reverse().flatMap(page => page.turns.map(({ question, answer }) => ({ prompt: question, answer, files: [] })));
-  }, async items => {
+    return pages.reverse().flatMap(page => page.turns.map(({ id, question, answer }) => ({ id, prompt: question, answer, files: [] })));
+  }, async (items, conversation) => {
     const image = /^```image[ \t]*\r?\n([\w-]+)\s*```[ \t]*$/gm;
-    if (!items.some(item => item.answer.match(image))) return items;
-    const files = parseHistoryFiles(await request('/api/sessions/' + encodeURIComponent(sessionId) + '/content'));
-    return items.map(item => {
+    const needsImages = items.some(item => item.answer.match(image));
+    if (!conversation && !needsImages) return { turns: items, uploads: [] };
+    const path = '/api/sessions/' + encodeURIComponent(sessionId) + '/content';
+    const files = parseHistoryFiles(await request(needsImages ? path : path + '?metadata_only=true'));
+    const byMessage = new Map(items.map(item => [item.id, item]));
+    const uploads = [];
+    const saved = new Map<string, { name: string; type: string }[]>();
+    for (const file of files) {
+      if (!file.id.startsWith('upload-') || file.generated || file.computerOutput) continue;
+      const attachment = { name: file.name, type: file.mimeType ?? '' };
+      const turn = file.messageId && byMessage.get(file.messageId);
+      if (!turn || !file.messageId) uploads.push(attachment);
+      else if (!turn.files.some(local => local.name === file.name)) {
+        const list = saved.get(file.messageId) ?? [];
+        list.push(attachment);
+        saved.set(file.messageId, list);
+      }
+    }
+    const turns = items.map(item => {
       const media = [...item.media ?? []];
       const answer = item.answer.replace(image, (_, id: string) => {
         if (media.some(entry => entry.artifactId === id)) return '';
@@ -143,8 +159,9 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         media.push({ src, title: 'Generated image', kind: 'image', artifactId: id });
         return '';
       });
-      return { ...item, answer, media };
+      return { ...item, answer, media, savedFiles: item.id ? saved.get(item.id) : undefined };
     });
+    return { turns, uploads };
   });
 
   useEffect(() => {
