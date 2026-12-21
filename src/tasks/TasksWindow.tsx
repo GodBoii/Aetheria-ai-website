@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '../auth/session';
 import {
-  describeRepeat, describeStatus, describeTime, describeTool, fetchTasks,
+  describeRepeat, describeStatus, describeTime, describeTool, fetchTasks, interrupted,
   removeTask, saveTask, toggleTaskStatus, type Task, type TaskDraft,
 } from './task-data';
 import { TaskDetails, TaskOutput } from './TaskDetails';
@@ -45,7 +45,7 @@ function TaskCard({ task, busy, onOpen, onOutput, onToggle, onDelete }: {
       <button className="task-react-card-main" type="button" onClick={onOpen} aria-label={`Open ${task.title}`}>
         <span className="task-react-card-header">
           <strong>{task.title}</strong>
-          <span className="task-react-status" data-status={task.status}>{describeStatus(task.status)}</span>
+          <span className="task-react-status" data-status={task.status}>{describeStatus(task)}</span>
         </span>
         {task.description && <span className="task-react-card-description">{task.description}</span>}
         <span className="task-react-card-meta">
@@ -61,9 +61,9 @@ function TaskCard({ task, busy, onOpen, onOutput, onToggle, onDelete }: {
         {task.output && <button type="button" className="task-react-icon" onClick={onOutput} aria-label={`View AI output for ${task.title}`} title="View AI output">
           <TaskIcon name="file" size={14} />
         </button>}
-        <button type="button" className="task-react-icon" disabled={locked} onClick={onToggle}
-          aria-label={`Mark ${task.title} ${complete ? 'pending' : 'complete'}`} title={complete ? 'Mark pending' : 'Mark complete'}>
-          <TaskIcon name={complete ? 'undo' : 'check'} size={14} />
+        <button type="button" className="task-react-icon" disabled={locked} onClick={interrupted(task) ? onOpen : onToggle}
+          aria-label={interrupted(task) ? `Review ${task.title}` : `Mark ${task.title} ${complete ? 'pending' : 'complete'}`} title={interrupted(task) ? 'Review before retrying' : complete ? 'Mark pending' : 'Mark complete'}>
+          <TaskIcon name={interrupted(task) || complete ? 'undo' : 'check'} size={14} />
         </button>
         <button type="button" className="task-react-icon task-react-danger" disabled={locked} onClick={onDelete}
           aria-label={`Delete ${task.title}`} title="Delete task">
@@ -184,8 +184,11 @@ export function TasksWindow({ theme, userId, onClose, initialTaskId, onTasksChan
   }
 
   function toggle(task: Task) {
-    if (task.status === 'in_progress') return;
-    void mutate(signal => toggleTaskStatus(userId, task, signal), applyTask, task.status === 'completed' ? 'Task marked pending.' : 'Task completed.');
+    if (task.status === 'in_progress' && task.metadata.scheduled_run != null) return;
+    const message = task.status === 'in_progress' ? 'Task marked interrupted.'
+      : interrupted(task) ? 'Task queued for retry.'
+      : task.status === 'completed' ? 'Task marked pending.' : 'Task completed.';
+    void mutate(signal => toggleTaskStatus(userId, task, signal), applyTask, message);
   }
 
   function deleteTask(task: Task) {
