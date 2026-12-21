@@ -187,20 +187,23 @@ function taskFields(draft: TaskDraft, previous?: Task) {
   if (!text) throw new Error('Enter a task name.');
   const intervalValue = Number(draft.intervalValue);
   const scheduleChanged = !previous || draft.scheduleDate !== previous.scheduleDate ||
-    draft.scheduleTime !== previous.scheduleTime || draft.repeat !== previous.repeat ||
+    draft.scheduleTime !== previous.scheduleTime;
+  const repeatChanged = !previous || draft.repeat !== previous.repeat ||
     (draft.repeat === 'custom' && (intervalValue !== previous.interval?.value || draft.intervalUnit !== previous.interval?.unit));
-  const schedule = scheduleChanged ? taskSchedule(draft, intervalValue) : null;
+  const schedule = scheduleChanged || repeatChanged ? taskSchedule(draft, intervalValue) : null;
 
   return {
     text,
     description: draft.description.trim() || null,
     priority: draft.priority,
     tags: [...new Set(draft.tags.split(',').map(tag => tag.trim()).filter(Boolean))],
-    ...(schedule && { deadline: schedule.next_run_at }),
+    ...(scheduleChanged && schedule && { deadline: schedule.next_run_at }),
     metadata: {
       source: 'pwa',
       ...previous?.metadata,
-      ...schedule,
+      ...(schedule && !scheduleChanged
+        ? { repeat: schedule.repeat, custom_interval: schedule.custom_interval }
+        : schedule),
       tools: draft.tools,
       custom_instructions: draft.instructions.trim() || null,
     },
