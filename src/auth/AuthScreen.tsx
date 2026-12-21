@@ -69,6 +69,10 @@ function GoogleMark() {
 export function AuthScreen({ signIn, signUp, signInWithGoogle, notice, onPasswordUpdated, cancelRecovery }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>(onPasswordUpdated ? 'reset' : 'login');
   const [feedback, setFeedback] = useState<Feedback>({ kind: 'idle' });
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (feedback.kind === 'sent') confirmation.current?.focus();
+  }, [feedback.kind]);
   const screen = useRef<HTMLElement>(null);
   const layout = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -216,7 +220,7 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice, onPasswor
 
         <section className="auth-form-pane" ref={formPane} aria-labelledby="auth-dynamic-title">
           <h1 id="auth-dynamic-title" key={mode}>{({ login: 'Sign in', signup: 'Sign up', forgot: 'Reset password', reset: 'New password' })[mode]}</h1>
-          <p id="auth-signup-status" className="auth-status" role="status">
+          <p tabIndex={-1} ref={confirmation} id="auth-signup-status" className="auth-status" role="status">
             {feedback.kind === 'sent' && 'If an account exists, open the link in your email in this browser.'}
             {feedback.kind === 'verification' ? 'Check your email to verify your account.' : ''}
           </p>
