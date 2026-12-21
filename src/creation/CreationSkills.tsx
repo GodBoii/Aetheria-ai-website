@@ -25,6 +25,8 @@ export function CreationSkills({ request, conversationId, headingId, onClose }: 
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
   const [view, setView] = useState<View>({ kind: 'list' });
+  const [skillName, setSkillName] = useState('');
+  const [instructions, setInstructions] = useState('');
   const [query, setQuery] = useState('');
   const path = '/api/creation/skills/' + encodeURIComponent(conversationId);
 
@@ -103,11 +105,15 @@ export function CreationSkills({ request, conversationId, headingId, onClose }: 
         const name = String(fields.get('name')).trim();
         void save('POST', { name, instructions: fields.get('instructions'), apply: false }).then(result => {
           const skill = result?.skills.find(item => item.name === name);
-          if (skill) setView({ kind: 'detail', skill });
+          if (skill) {
+            setSkillName('');
+            setInstructions('');
+            setView({ kind: 'detail', skill });
+          }
         });
       }}>
-        <label className="creation-field">Name<input name="name" required maxLength={80} /></label>
-        <label className="creation-field">Instructions<textarea name="instructions" rows={7} required maxLength={16000} /></label>
+        <label className="creation-field">Name<input name="name" value={skillName} onChange={event => setSkillName(event.target.value)} required maxLength={80} /></label>
+        <label className="creation-field">Instructions<textarea name="instructions" value={instructions} onChange={event => setInstructions(event.target.value)} rows={7} required maxLength={16000} /></label>
       </form>}
     </div>
     {view.kind !== 'list' && <footer className="creation-skill-footer">
