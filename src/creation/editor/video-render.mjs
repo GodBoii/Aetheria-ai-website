@@ -7,7 +7,8 @@ import { cameraAt, composite, sourceAt } from './video-tracks.mjs';
 
 export async function openMedia(blob, name, audioOnly, signal) {
     signal.throwIfAborted();
-    if (!audioOnly && /^image\/(png|jpeg|webp)$/.test(blob.type)) {
+    const generic = !blob.type || blob.type === 'application/octet-stream';
+    if (!audioOnly && (/^image\/(png|jpeg|webp)$/.test(blob.type) || (generic && /\.(png|jpe?g|webp)$/i.test(name)))) {
         const poster = await createImageBitmap(blob);
         signal.addEventListener('abort', () => poster.close(), { once: true });
         const strip = document.createElement('canvas');
