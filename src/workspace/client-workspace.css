@@ -41,6 +41,9 @@ nav, #thread, #tools, footer, #loading { padding: 18px 5%; }
 h1, h2 { color: var(--text); font-weight: 600; font-size: clamp(21px,3vw,29px); letter-spacing: -.04em; }
 #tools label { display: block; margin-bottom: 16px; }
 #tools p, #notice { color: var(--sub); font-size: 14px; }
+#transfer { overflow-wrap: anywhere; }
+#choices { display: grid; gap: 4px; max-height: 190px; overflow: auto; }
+#choices button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 textarea, input:not([type=checkbox]) { padding: 12px; margin-top: 5px; display: block; width: 100%; resize: vertical; }
 input[type=checkbox] { accent-color: var(--accent); }
 .file { border-bottom: 1px solid var(--line); padding: 8px 0; margin-bottom: 10px; }
