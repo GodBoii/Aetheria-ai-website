@@ -28,6 +28,15 @@ export const properties = groups.flatMap(([, fields]) => fields.map(([, key]) =>
 
 function hex(value: string) {
   const rgb = value.match(/^rgba?\((\d+), (\d+), (\d+)/);
+  if (!rgb && CSS.supports('color', value)) {
+    const context = document.createElement('canvas').getContext('2d');
+    if (context) {
+      context.fillStyle = value;
+      context.fillRect(0, 0, 1, 1);
+      const pixel = context.getImageData(0, 0, 1, 1).data;
+      return '#' + Array.from(pixel.slice(0, 3), byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+  }
   return rgb ? '#' + rgb.slice(1).map(part => Number(part).toString(16).padStart(2, '0')).join('') : '#000000';
 }
 
@@ -52,20 +61,23 @@ export function DesignInspector({ styles, text, onText, onStyle }: Props) {
             {kind.map(option => <option key={option}>{option}</option>)}
           </select>
         </label>;
-        if (kind === 'color') return <div className="design-paint" key={key}>{label}
-          <div>
-            <input type="color" aria-label={label} value={hex(value)} onChange={e => change(e.target.value)} />
-            <input key={value} aria-label={label + ' hex'} defaultValue={value === 'rgba(0, 0, 0, 0)' ? 'None' : hex(value).toUpperCase()}
-              maxLength={7} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-              onBlur={e => {
-                const color = e.target.value.trim();
-                if (color === e.target.defaultValue) return;
-                if (/^#?[\da-f]{6}$/i.test(color)) change('#' + color.replace('#', ''));
-                else if (color.toLowerCase() === 'none') change('transparent');
-                else e.target.value = e.target.defaultValue;
-              }} />
-          </div>
-        </div>;
+        if (kind === 'color') {
+          const color = hex(value);
+          return <div className="design-paint" key={key}>{label}
+            <div>
+              <input type="color" aria-label={label} value={color} onChange={e => change(e.target.value)} />
+              <input key={value} aria-label={label + ' hex'} defaultValue={value === 'rgba(0, 0, 0, 0)' ? 'None' : color.toUpperCase()}
+                maxLength={7} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                onBlur={e => {
+                  const color = e.target.value.trim();
+                  if (color === e.target.defaultValue) return;
+                  if (/^#?[\da-f]{6}$/i.test(color)) change('#' + color.replace('#', ''));
+                  else if (color.toLowerCase() === 'none') change('transparent');
+                  else e.target.value = e.target.defaultValue;
+                }} />
+            </div>
+          </div>;
+        }
         const px = kind === 'px';
         return <label key={key}>{label}{px && ' (px)'}
           <input type="number" min={['margin','letter-spacing'].includes(key) ? undefined : 0}
