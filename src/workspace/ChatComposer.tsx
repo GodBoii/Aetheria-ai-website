@@ -341,7 +341,11 @@ export function ChatComposer({
           </button>
           {stage !== 'ready' ? (
             <button type="button" className="home-send-button chat-composer-stop" aria-label={stage === 'stopping' ? 'Stopping response' : 'Stop response'}
-              title={stage === 'stopping' ? 'Stopping…' : 'Stop response'} disabled={stage === 'stopping'} onClick={onStop}><span aria-hidden="true" /></button>
+              title={stage === 'stopping' ? 'Stopping…' : 'Stop response'} disabled={stage === 'stopping'} onClick={event => {
+                // Stopping can synchronously turn this same button into a submit control.
+                event.preventDefault();
+                onStop?.();
+              }}><span aria-hidden="true" /></button>
           ) : canSend && !smart ? (
             <button type="submit" className="home-send-button" aria-label="Send message" title="Send message" disabled={restoring || pending || Boolean(voiceStatus)}><HomeIcon name="send" /></button>
           ) : (
