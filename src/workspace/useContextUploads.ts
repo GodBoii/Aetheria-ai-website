@@ -29,7 +29,7 @@ async function downloadUpload(item: HistoryFile, signal: AbortSignal, remaining:
 
 export function useContextUploads(request: ApiRequest, context: readonly { id: string }[], files: File[],
   setFiles: Dispatch<SetStateAction<File[]>>, ultra: boolean) {
-  const owners = useRef(new WeakMap<File, string>());
+  const owners = useRef(new WeakMap<File, { upload: string; chats: Set<string> }>());
   const completed = useRef(new Set<string>());
   const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState('');
@@ -39,11 +39,16 @@ export function useContextUploads(request: ApiRequest, context: readonly { id: s
     const ids: string[] = JSON.parse(selection);
     const selected = new Set(ids);
     for (const id of completed.current) if (!selected.has(id)) completed.current.delete(id);
-    const keep = (file: File) => {
+    // The same upload can belong to multiple chats selected in separate History visits.
+    const seen = new Map<string, Set<string>>();
+    const retained = current().files.filter(file => {
       const owner = owners.current.get(file);
-      return !owner || selected.has(owner);
-    };
-    const retained = current().files.filter(keep);
+      if (!owner) return true;
+      for (const id of owner.chats) if (!selected.has(id)) owner.chats.delete(id);
+      if (!owner.chats.size) return false;
+      seen.set(owner.upload, owner.chats);
+      return true;
+    });
     if (retained.length !== current().files.length) setFiles(retained);
     const pending = ids.filter(id => !completed.current.has(id));
     setNotice('');
@@ -53,7 +58,6 @@ export function useContextUploads(request: ApiRequest, context: readonly { id: s
     const { signal } = controller;
     async function restore() {
       const restored: File[] = [];
-      const seen = new Set<string>();
       let remaining = maxAttachmentSize - retained.reduce((sum, file) => sum + (owners.current.has(file) ? file.size : 0), 0);
       let skipped = false;
       for (const id of pending) {
@@ -63,7 +67,13 @@ export function useContextUploads(request: ApiRequest, context: readonly { id: s
             const page = await contentPage(request, id, offset, signal);
             offset = page.next ?? undefined;
             for (const row of page.files) {
-              if (!row.id.startsWith('upload-') || row.computerOutput || seen.has(row.id)) continue;
+              if (signal.aborted) return;
+              if (!row.id.startsWith('upload-') || row.computerOutput) continue;
+              const existing = seen.get(row.id);
+              if (existing) {
+                existing.add(id);
+                continue;
+              }
               if (retained.length + restored.length >= maxAttachments || remaining <= 0) {
                 skipped = true;
                 offset = undefined;
@@ -73,9 +83,10 @@ export function useContextUploads(request: ApiRequest, context: readonly { id: s
                 const item = await resolveContent(request, id, row, signal);
                 const file = await downloadUpload(item, signal, remaining);
                 if (attachmentError(file, current().ultra)) { skipped = true; continue; }
-                seen.add(row.id);
+                const chats = new Set([id]);
+                seen.set(row.id, chats);
                 remaining -= file.size;
-                owners.current.set(file, id);
+                owners.current.set(file, { upload: row.id, chats });
                 restored.push(file);
               } catch {
                 if (signal.aborted) return;
