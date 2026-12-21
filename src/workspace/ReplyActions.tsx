@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
-import type { ExportTurn } from './export-conversation';
+import type { ExportTurn, SavedAttachment } from './export-conversation';
 import './reply-actions.css';
 
 export function useReplyActions(title: string, turns: readonly ExportTurn[],
   loadEarlierForExport?: () => Promise<readonly ExportTurn[]>,
-  prepareExport?: (items: readonly ExportTurn[]) => Promise<readonly ExportTurn[]>) {
+  prepareExport?: (items: readonly ExportTurn[], conversation: boolean) => Promise<{ turns: readonly ExportTurn[]; uploads: SavedAttachment[] }>) {
   const [sharedResponse, setSharedResponse] = useState<ExportTurn>();
   const [clipboardStatus, setClipboardStatus] = useState('');
   const [error, setError] = useState('');
@@ -36,7 +36,8 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
       const { exportConversation } = await import('./export-conversation');
       const earlier = !response && loadEarlierForExport ? await loadEarlierForExport() : [];
       const items = response ? [response] : [...earlier, ...turns];
-      await exportConversation(title, prepareExport ? await prepareExport(items) : items, response ? 'response' : 'conversation');
+      const prepared = await prepareExport?.(items, !response);
+      await exportConversation(title, prepared?.turns ?? items, response ? 'response' : 'conversation', prepared?.uploads);
     } catch {
       setError(response ? 'Could not export this response.' : 'Could not export this conversation.');
     } finally {
