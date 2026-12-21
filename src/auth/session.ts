@@ -10,13 +10,15 @@ function authFetch(input: RequestInfo | URL, init?: RequestInit) {
   return fetch(input, { ...init, signal: upstream ? AbortSignal.any([upstream, timeout]) : timeout });
 }
 
+const isResetLink = new URLSearchParams(window.location.search).has('reset-password');
+
 export const supabase = createClient(supabaseSettings.url, supabaseSettings.anonKey, {
   global: { fetch: authFetch },
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     flowType: 'pkce',
-    detectSessionInUrl: true,
+    detectSessionInUrl: !isResetLink,
   },
 });
 
@@ -51,5 +53,33 @@ export async function signInWithGoogle() {
 
 export async function signOut() {
   const { error } = await supabase.auth.signOut();
+  if (error) throw error;
+}
+
+export async function requestPasswordReset(email: string) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    redirectTo: new URL('?reset-password=1', appUrl()).href,
+  });
+  if (error) throw error;
+}
+
+// Exchange once, before routing to onboarding or an existing signed-in workspace.
+async function openRecoveryLink() {
+  const code = new URLSearchParams(window.location.search).get('code');
+  window.history.replaceState(window.history.state, '', appUrl());
+  if (!code) return null;
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+  return error ? null : data.user.id;
+}
+
+export const recoveryLink = isResetLink ? openRecoveryLink() : undefined;
+
+export async function cancelRecovery() {
+  const { error } = await supabase.auth.signOut({ scope: 'local' });
+  if (error) throw error;
+}
+
+export async function updatePassword(password: string) {
+  const { error } = await supabase.auth.updateUser({ password });
   if (error) throw error;
 }
