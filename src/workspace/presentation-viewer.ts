@@ -248,8 +248,15 @@ export async function openPresentation({ container, controls, bytes, filename, s
   toggle.onclick = async () => {
     toggle.disabled = true;
     try {
-      if (editor) await showPreview();
-      else await edit();
+      if (editor) {
+        const host = container.querySelector<HTMLElement>('.deck-editor');
+        if (host) host.inert = true;
+        try {
+          await showPreview();
+        } finally {
+          if (host) host.inert = false;
+        }
+      } else await edit();
     } catch (error) {
       if (!signal.aborted) {
         console.warn('Presentation mode unavailable', error instanceof Error ? error.name : 'Unknown');
