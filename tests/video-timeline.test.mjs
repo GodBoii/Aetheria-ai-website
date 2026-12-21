@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { duration, framing, indexTimeline, locate, newClip, split, trackedPosition } from '../src/creation/editor/video-timeline.mjs';
+import { draw, duration, framing, indexTimeline, locate, newClip, split, trackedPosition } from '../src/creation/editor/video-timeline.mjs';
 import { estimateSegments, attachCaptions, parseCaptions, subtitles } from '../src/creation/editor/video-captions.mjs';
 
 test('subtitle export preserves internal blank lines across multiple cues', () => {
@@ -53,6 +53,27 @@ test('splitting a trimmed, retimed pan preserves duration, framing and independe
     assert.deepEqual(framing(clips[1], 5), framing(clip, 5));
     clips[0].titles[0].text = 'A';
     assert.equal(clips[1].titles[0].text, 'Original');
+});
+
+test('repeated cuts preserve picture levels inside both fades after a draft round trip', () => {
+    const image = { width: 16, height: 9 };
+    function alpha(clips, time) {
+        const { clip, sourceTime } = locate(clips, time);
+        const context = new Proxy({ canvas: image }, { get: (target, key) => target[key] ?? (() => {}) });
+        draw(context, image, clip, sourceTime);
+        return context.globalAlpha;
+    }
+    for (const [fadeIn, fadeOut] of [[4, 2], [5, 5], [0, 4], [4, 0], [0, 0]]) {
+        const original = [{ ...newClip('a', 17), in: 1, speed: 2, fadeIn, fadeOut }];
+        let clips = structuredClone(original);
+        for (const cut of [2, 1, 7, 6.5, 5, 3, 4]) {
+            assert.ok(split(clips, cut));
+            clips = JSON.parse(JSON.stringify(clips));
+            for (let i = 0; i <= 240; i++) {
+                assert.ok(Math.abs(alpha(clips, i / 30) - alpha(original, i / 30)) < 1e-9);
+            }
+        }
+    }
 });
 
 test('SRT cues follow source footage across clips, speed changes, trims and reordering', () => {
