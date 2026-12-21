@@ -8,7 +8,8 @@ function parseTime(value) {
 }
 
 export function parseCaptions(text) {
-    const blocks = text.replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n+/);
+    // A blank line inside a title is text unless another cue header follows.
+    const blocks = text.replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n(?=[ \t]*(?:\d+[ \t]*\n[ \t]*)?\d+:[^\n]*-->)/);
     return blocks.map(block => {
         const lines = block.split('\n');
         if (/^\d+$/.test(lines[0].trim())) lines.shift();
