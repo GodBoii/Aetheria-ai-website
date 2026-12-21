@@ -167,7 +167,7 @@ function VideoReview({ video, note, request, conversationId, active, canStage, o
         {(desktop || strokes.length > 0) && <button type="button" className={desktop ? undefined : 'creation-icon-button'}
           aria-label="Clear marks" disabled={desktop && !strokes.length} onClick={() => {
           setStrokes([]);
-          setStamp(undefined);
+          if (!comment.trim()) setStamp(undefined);
         }}><HomeIcon name="trash" /></button>}
       </div>
       <label className="creation-field">Frame note
