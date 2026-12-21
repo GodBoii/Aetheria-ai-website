@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
 import { AnalyticsSettingsButton } from '../AnalyticsSettingsButton';
 import { startAuthParticles } from './authParticles';
+import { requestPasswordReset, updatePassword } from './session';
 import './auth.css';
 
 interface Credentials {
@@ -18,14 +19,17 @@ interface AuthScreenProps {
   signUp: (input: SignupInput) => Promise<'authenticated' | 'verification-required'>;
   signInWithGoogle: () => Promise<void>;
   notice?: string;
+  onPasswordUpdated?: () => void;
+  cancelRecovery?: () => Promise<void>;
 }
 
-type AuthMode = 'login' | 'signup';
+type AuthMode = 'login' | 'signup' | 'forgot' | 'reset';
 type AuthAction = AuthMode | 'google';
 type Feedback =
   | { kind: 'idle' }
   | { kind: 'pending'; action: AuthAction }
   | { kind: 'error'; message: string }
+  | { kind: 'sent' }
   | { kind: 'verification' };
 
 function textField(data: FormData, name: string): string {
@@ -62,8 +66,8 @@ function GoogleMark() {
   );
 }
 
-export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScreenProps) {
-  const [mode, setMode] = useState<AuthMode>('login');
+export function AuthScreen({ signIn, signUp, signInWithGoogle, notice, onPasswordUpdated, cancelRecovery }: AuthScreenProps) {
+  const [mode, setMode] = useState<AuthMode>(onPasswordUpdated ? 'reset' : 'login');
   const [feedback, setFeedback] = useState<Feedback>({ kind: 'idle' });
   const screen = useRef<HTMLElement>(null);
   const layout = useRef<HTMLDivElement>(null);
@@ -94,6 +98,29 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
   const isLogin = mode === 'login';
   const pending = feedback.kind === 'pending' ? feedback.action : null;
   const formError = feedback.kind === 'error' ? feedback.message : '';
+
+  async function submitRecovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || (mode !== 'forgot' && mode !== 'reset')) return;
+    const data = new FormData(event.currentTarget);
+    setFeedback({ kind: 'pending', action: mode });
+    try {
+      if (mode === 'forgot') {
+        await requestPasswordReset(textField(data, 'email'));
+        setFeedback({ kind: 'sent' });
+        return;
+      }
+      const password = textField(data, 'password');
+      if (password !== textField(data, 'confirm')) {
+        setFeedback({ kind: 'error', message: 'Passwords do not match.' });
+        return;
+      }
+      await updatePassword(password);
+      onPasswordUpdated?.();
+    } catch (error) {
+      setFeedback(authError(error, 'Password recovery failed. Please try again.'));
+    }
+  }
 
   async function submitLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -188,11 +215,12 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
         </div>
 
         <section className="auth-form-pane" ref={formPane} aria-labelledby="auth-dynamic-title">
-          <h1 id="auth-dynamic-title" key={mode}>{isLogin ? 'Sign in' : 'Sign up'}</h1>
+          <h1 id="auth-dynamic-title" key={mode}>{({ login: 'Sign in', signup: 'Sign up', forgot: 'Reset password', reset: 'New password' })[mode]}</h1>
           <p id="auth-signup-status" className="auth-status" role="status">
+            {feedback.kind === 'sent' && 'If an account exists, open the link in your email in this browser.'}
             {feedback.kind === 'verification' ? 'Check your email to verify your account.' : ''}
           </p>
-          {notice && <p className="auth-notice" role="alert">{notice}</p>}
+          {notice && isLogin && <p className="auth-notice" role="alert">{notice}</p>}
 
           <form
             className={isLogin && formError ? 'auth-form-panel is-error' : 'auth-form-panel'}
@@ -215,12 +243,36 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
             </button>
           </form>
 
+          {isLogin && <button type="button" className="auth-switch" disabled={!!pending} onClick={() => {
+            setFeedback({ kind: 'idle' });
+            setMode('forgot');
+          }}>Forgot password?</button>}
+
+          {(mode === 'forgot' || mode === 'reset') && feedback.kind !== 'sent' && (
+            <form className="auth-form-panel" aria-busy={!!pending} onSubmit={submitRecovery}>
+              {mode === 'forgot' ? (
+                <AuthInput id="auth-reset-email" label="Email" name="email" type="email" autoComplete="email" />
+              ) : (
+                <>
+                  <AuthInput id="auth-new-password" label="New password" name="password" type="password"
+                    autoComplete="new-password" minLength={6} placeholder="At least 6 characters" />
+                  <AuthInput id="auth-confirm-password" label="Confirm password" name="confirm" type="password"
+                    autoComplete="new-password" minLength={6} />
+                </>
+              )}
+              <div className="auth-form-error" role="alert">{formError}</div>
+              <button className="auth-btn auth-btn-primary" type="submit" disabled={!!pending}>
+                {mode === 'forgot' ? (pending ? 'Sending…' : 'Send reset link') : (pending ? 'Saving…' : 'Save password')}
+              </button>
+            </form>
+          )}
+
           <form
-            className={!isLogin && formError ? 'auth-form-panel is-error' : 'auth-form-panel'}
+            className={mode === 'signup' && formError ? 'auth-form-panel is-error' : 'auth-form-panel'}
             id="auth-panel-signup"
-            aria-describedby={!isLogin && formError ? 'auth-signup-error' : undefined}
+            aria-describedby={mode === 'signup' && formError ? 'auth-signup-error' : undefined}
             aria-busy={pending === 'signup'}
-            hidden={isLogin}
+            hidden={mode !== 'signup'}
             noValidate
             onSubmit={(event) => { void submitSignup(event); }}
           >
@@ -228,7 +280,7 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
             <AuthInput id="auth-signup-email" label="Email" name="email" type="email" autoComplete="email" />
             <AuthInput id="auth-signup-phone" label="Mobile number" name="phone" type="tel" placeholder="+91 98765 43210" autoComplete="tel" inputMode="tel" />
             <AuthInput id="auth-signup-password" label="Password" name="password" type="password" placeholder="At least 6 characters" autoComplete="new-password" minLength={6} />
-            <div id="auth-signup-error" className="auth-form-error" role="alert">{isLogin ? '' : formError}</div>
+            <div id="auth-signup-error" className="auth-form-error" role="alert">{mode === 'signup' ? formError : ''}</div>
             <button className="auth-btn auth-btn-primary" id="auth-signup-submit" type="submit" aria-disabled={pending !== null || undefined}>
               {pending === 'signup' ? 'Creating account…' : 'Sign up'}
             </button>
@@ -241,6 +293,11 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
             aria-disabled={pending !== null || undefined}
             onClick={() => {
               if (pending) return;
+              if (mode === 'reset' && cancelRecovery) {
+                setFeedback({ kind: 'pending', action: 'reset' });
+                void cancelRecovery().catch(error => setFeedback(authError(error, 'Could not sign out.')));
+                return;
+              }
               setMode(isLogin ? 'signup' : 'login');
               setFeedback({ kind: 'idle' });
             }}
