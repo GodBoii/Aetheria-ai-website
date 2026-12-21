@@ -3,7 +3,8 @@ import { validTracks } from './video-tracks.mjs';
 
 export async function draftStore(scope, blob) {
     const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-    const key = JSON.stringify([scope, ...new Uint8Array(hash)]);
+    const digest = new Uint8Array(hash);
+    let key = JSON.stringify([scope, ...digest]);
     const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open('creation-video-drafts', 1);
         request.onupgradeneeded = () => request.result.createObjectStore('cuts');
@@ -19,7 +20,31 @@ export async function draftStore(scope, blob) {
         });
     }
     return {
-        read: () => transaction('readonly', store => store.get(key)),
+        multipleDrafts: false,
+        async read() {
+            const draft = await transaction('readonly', store => store.get(key));
+            if (draft) return draft;
+            const [user, kind] = JSON.parse(scope);
+            if (kind !== 'local') return;
+
+            // Older local keys included a random attachment ID. Reuse only an unambiguous
+            // match so saving and deleting still operate on the same record.
+            const keys = await transaction('readonly', store => store.getAllKeys());
+            const matches = keys.filter(candidate => {
+                try {
+                    const [oldScope, ...bytes] = JSON.parse(candidate);
+                    const [owner, source, id] = JSON.parse(oldScope);
+                    return owner === user && source === 'local' && typeof id === 'string'
+                        && bytes.length === digest.length && digest.every((byte, i) => byte === bytes[i]);
+                } catch {
+                    return false;
+                }
+            });
+            this.multipleDrafts = matches.length > 1;
+            if (matches.length !== 1) return;
+            key = matches[0];
+            return transaction('readonly', store => store.get(key));
+        },
         write(project, assets) {
             const ids = new Set(project.clips.map(c => c.source));
             for (const track of project.tracks) ids.add(track.source);
