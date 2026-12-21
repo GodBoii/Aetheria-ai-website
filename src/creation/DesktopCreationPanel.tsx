@@ -38,8 +38,11 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
   const [menu, setMenu] = useState<'closed' | 'opening' | 'open' | 'closing'>('closed');
   const [reader, setReader] = useState<Skill | 'new'>();
   const [catalog, setCatalog] = useState<Catalog>();
+  const [skillName, setSkillName] = useState('');
+  const [instructions, setInstructions] = useState('');
   const [query, setQuery] = useState('');
-  const [pending, setPending] = useState<'loading' | 'saving' | 'download'>();
+  const [pending, setPending] = useState<'loading' | 'saving'>();
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
   const lifetime = useRef<AbortController>(null);
   const path = '/api/creation/skills/' + encodeURIComponent(conversationId);
@@ -156,9 +159,9 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
   }
 
   async function download() {
-    if (!video || pending) return;
+    if (!video || downloading) return;
     const signal = lifetime.current?.signal;
-    setPending('download');
+    setDownloading(true);
     setError('');
     try {
       const url = video.src ?? videoDownloadUrl(await request(`/api/sessions/${encodeURIComponent(conversationId)}/content`, { signal }), video.id);
@@ -172,7 +175,7 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
     } catch (failure) {
       if (!signal?.aborted) setError(failure instanceof Error ? failure.message : 'Could not download the video.');
     } finally {
-      if (!signal?.aborted) setPending(undefined);
+      if (!signal?.aborted) setDownloading(false);
     }
   }
 
@@ -227,7 +230,7 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
               </> : <p role="status">{error || 'Loading skills…'}</p>}
             </div>
           </div>
-          {video && <button type="button" aria-label="Download video" title="Download video" disabled={pending === 'download'} onClick={() => void download()}><HomeIcon name="download" /></button>}
+          {video && <button type="button" aria-label="Download video" title="Download video" disabled={downloading} onClick={() => void download()}><HomeIcon name="download" /></button>}
           <button ref={resize} type="button" className="creation-viewer-expand" aria-pressed={expanded}
             aria-label={expanded ? 'Restore viewer size' : 'Expand viewer'} title={expanded ? 'Restore viewer size · Esc' : 'Expand viewer'}
             onClick={toggleExpanded}><HomeIcon name={expanded ? 'viewer-restore' : 'viewer-expand'} /></button>
@@ -253,11 +256,15 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
             const name = String(fields.get('name')).trim();
             void update('POST', { name, instructions: fields.get('instructions'), apply: false }).then(result => {
               const saved = result?.skills.find(skill => skill.name === name);
-              if (saved) setReader(current => current === 'new' ? saved : current);
+              if (saved) {
+                setSkillName('');
+                setInstructions('');
+                setReader(current => current === 'new' ? saved : current);
+              }
             });
           }}>
-            <label className="creation-field">Name<input name="name" maxLength={80} required /></label>
-            <label className="creation-field">Instructions <small>Markdown</small><textarea name="instructions" maxLength={16000} rows={12} required /></label>
+            <label className="creation-field">Name<input name="name" value={skillName} onChange={event => setSkillName(event.target.value)} maxLength={80} required /></label>
+            <label className="creation-field">Instructions <small>Markdown</small><textarea name="instructions" value={instructions} onChange={event => setInstructions(event.target.value)} maxLength={16000} rows={12} required /></label>
             <button type="submit" disabled={pending === 'saving'}>Save skill</button>
           </form> : <MessageMarkdown text={reader.instructions} />}
         </section>}
