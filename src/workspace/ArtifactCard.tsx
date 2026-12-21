@@ -16,7 +16,7 @@ export function ContentFile({ file, request, theme, conversationId }: { conversa
   const video = file.id.startsWith('upload-') && isVideo({ name: file.name, type: file.mimeType ?? '' })
     && file.links.find(link => link.label === 'Open file' && link.href.startsWith('https://'));
   const url = uploadedPresentation(file);
-  if (url) return <PresentationCard presentation={{ filename: file.name, url }} />;
+  if (url) return <PresentationCard presentation={{ filename: file.name, url, upload: { conversationId, fileId: file.id } }} />;
   return <>
     <strong>{file.name}</strong>
     {video && <VideoEditButton request={request} source={{ kind: 'upload', id: file.id.slice(7),
