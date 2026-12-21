@@ -9,7 +9,7 @@ function parseTime(value) {
 
 export function parseCaptions(text) {
     // A blank line inside a title is text unless another cue header follows.
-    const blocks = text.replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n(?=[ \t]*(?:\d+[ \t]*\n[ \t]*)?\d+:[^\n]*-->)/);
+    const blocks = text.replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n(?=[ \t]*(?:\d+[ \t]*\n[ \t]*)?\d{1,3}:[0-5]\d:[0-5]\d[,.]\d{3}[ \t]*-->[ \t]*\d{1,3}:[0-5]\d:[0-5]\d[,.]\d{3}[ \t]*(?:\n|$))/);
     return blocks.map(block => {
         const lines = block.split('\n');
         if (/^\d+$/.test(lines[0].trim())) lines.shift();
