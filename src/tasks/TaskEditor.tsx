@@ -17,13 +17,14 @@ export function TaskEditor({ task, busy, error, onClose, onSave }: {
   onClose: () => void;
   onSave: (draft: TaskDraft, id: string) => void;
 }) {
-  const [draft, setDraft] = useState(() => defaultTaskDraft(task));
+  const [changes, setChanges] = useState<Partial<TaskDraft>>({});
+  const draft = { ...defaultTaskDraft(task), ...changes };
   const [id] = useState(() => task?.id ?? crypto.randomUUID());
   const running = task?.status === 'in_progress';
   const message = running ? 'This task is running. You can edit it when the current run completes.' : error;
 
   function update<Key extends keyof TaskDraft>(key: Key, value: TaskDraft[Key]) {
-    setDraft(previous => ({ ...previous, [key]: value }));
+    setChanges(previous => ({ ...previous, [key]: value }));
   }
 
   return (
