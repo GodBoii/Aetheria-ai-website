@@ -79,7 +79,8 @@ function EditorDialog({ source, request, back, close }: {
       signal.throwIfAborted();
       const userId = session.data.session?.user.id;
       if (!userId) throw Error('Sign in again to edit this video.');
-      const scope = JSON.stringify([userId, source.kind, source.id]);
+      // draftStore adds the content hash. Local attachment IDs last only until reattachment.
+      const scope = JSON.stringify(source.kind === 'local' ? [userId, source.kind] : [userId, source.kind, source.id]);
       await mountEditor(element, { blob, scope, name: source.name, signal, request, save });
       if (!signal.aborted) setReady(true);
     }
