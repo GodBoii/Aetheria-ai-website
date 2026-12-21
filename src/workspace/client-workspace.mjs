@@ -1,4 +1,4 @@
-import { openStore, makeTurn, newProject, readAttachment } from './client-storage.mjs';
+import { openStore, makeTurn, newProject, readAttachment, packLibrary, unpackLibrary, copySession } from './client-storage.mjs';
 
 async function browserModel(body, signal) {
     const model = globalThis.LanguageModel;
@@ -18,7 +18,7 @@ function node(tag, text, cls) {
     return el;
 }
 
-export function mountWorkspace({ account, cloud, local, storage, closed, dark }) {
+export function mountWorkspace({ account, cloud, local, storage, closed, dark, history, origin }) {
     const host = document.createElement('div');
     const shadow = host.attachShadow({ mode: 'closed' });
     shadow.innerHTML = `
@@ -38,7 +38,20 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
                     <div id="files"></div>
                     <button id="attach">Add files</button><input type="file" id="upload" multiple hidden>
                     <button id="delete">Delete workspace</button>
+                    <div id="previous" hidden>
+                        <h3>Copy from server history</h3>
+                        <p>Copy a chat and supported files, or save up to 500 memories as a separate note. Originals remain on the server.</p>
+                        <button id="list">Browse chats</button>
+                        <button id="memories">Copy memories</button>
+                        <div id="choices"></div><p id="copied" role="status"></p>
+                    </div>
+                    <h3>Move between devices</h3>
+                    <p>Save all private workspaces as one encrypted file. Keep the transfer code separate. Import adds copies on the same account.</p>
+                    <button id="export">Save encrypted file</button>
+                    <label>Transfer code<input type="password" id="code" autocomplete="off" maxlength="44"></label>
+                    <button id="restore">Import encrypted file</button><input id="archive" type="file" hidden>
                     <button id="erase">Erase all private workspaces</button>
+                    <p id="transfer" role="status"></p>
                 </section>
                 <section id="thread" role="log" aria-live="polite" tabindex="0"></section>
                 <footer>
@@ -61,6 +74,7 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
     const sheet = shadow.querySelector('link');
     sheet.href = new URL('./client-workspace.css', import.meta.url).href;
     const dialog = $('workspace');
+    const lifetime = new AbortController();
     if (dark ?? matchMedia('(prefers-color-scheme:dark)').matches) host.className = 'dark';
     document.body.append(host);
     let store, data, active, version = 0, pending = Promise.resolve(), fault = false;
@@ -121,6 +135,7 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
     function dispose() {
         if (disposed) return;
         disposed = true;
+        lifetime.abort();
         controller?.abort();
         document.removeEventListener('visibilitychange', visibility);
         if ($('confirm').open) $('confirm').close('cancel');
@@ -142,6 +157,99 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
         });
     }
 
+    function downloadFile(blob, name) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    }
+    $('previous').hidden = !history;
+    let cursor = null;
+    async function copyFromServer(action) {
+        if (changing || fault) return;
+        changing = true;
+        $('copied').textContent = 'Reading server history…';
+        try {
+            const result = await action(lifetime.signal);
+            if (disposed) return;
+            if (result?.project) {
+                data.projects.unshift(result.project);
+                active = result.project;
+                $('context').checked = false;
+                render();
+                await persist();
+            }
+            $('copied').textContent = fault ? 'Could not save the copy.' : result.message;
+        } catch {
+            $('copied').textContent = 'Could not read the selected records. Check your account and connection.';
+        } finally { changing = false; }
+    }
+    $('memories').onclick = () => copyFromServer(async signal => {
+        const { memories } = await history('/memories?limit=500', signal);
+        if (!memories.length) return { message: 'No memories found.' };
+        const project = newProject();
+        project.title = 'Imported memories';
+        project.notes = memories.map(({ memory }) => typeof memory === 'string' ? memory : JSON.stringify(memory)).join('\n\n');
+        return { project, message: memories.length + ' memories copied as notes. Review before including context.' };
+    });
+    $('list').onclick = () => copyFromServer(async signal => {
+        const page = await history('/sessions/page?limit=15' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), signal);
+        if (disposed) return;
+        $('choices').replaceChildren();
+        for (const row of page.sessions) {
+            const item = node('button', row.session_title || 'Untitled chat');
+            item.onclick = () => copyFromServer(async abort => {
+                const used = data.projects.flatMap(p => p.files).reduce((n, file) => n + file.size, 0);
+                const { project, skipped } = await copySession(history, origin, row.session_id, 24 * 1024 * 1024 - used, abort);
+                return { project, message: project.turns.length + ' text turns and ' + project.files.length +
+                    ' files copied. ' + (skipped === null ? 'Attachment list unavailable.' : skipped + ' files skipped.') };
+            });
+            $('choices').append(item);
+        }
+        cursor = page.next_cursor;
+        $('list').textContent = cursor ? 'Next chats' : 'Browse chats';
+        return { message: page.sessions.length ? 'Choose a chat to copy.' : 'No chats found.' };
+    });
+    $('export').onclick = async () => {
+        try {
+            $('export').disabled = true;
+            await flush();
+            const { file, code } = await packLibrary(account, data);
+            if (disposed) return;
+            downloadFile(file, 'private-workspaces.aetheria');
+            $('transfer').textContent = 'Keep this code separately. You need it to import the file. ' + code;
+        } catch { $('transfer').textContent = 'Could not create a transfer file. Check storage space and library size.'; }
+        finally { $('export').disabled = false; }
+    };
+    $('restore').onclick = () => $('archive').click();
+    $('archive').onchange = async () => {
+        const file = $('archive').files[0];
+        $('archive').value = '';
+        const code = $('code').value;
+        $('code').value = '';
+        if (!file) return;
+        try {
+            const imported = await unpackLibrary(account, file, code);
+            if (disposed || !await confirmAction('Import private workspaces?',
+                imported.projects.length + ' workspaces will be added. Imported memory will be placed in a separate note for review.',
+                'Import')) return;
+            const total = [...data.projects, ...imported.projects].flatMap(p => p.files).reduce((n, f) => n + f.size, 0);
+            if (total > 24 * 1024 * 1024) {
+                $('transfer').textContent = 'Import would exceed the 24 MiB file limit.';
+                return;
+            }
+            const added = imported.projects.map(project => ({ ...project, id: crypto.randomUUID() }));
+            if (imported.memory) added.push({ ...newProject(), title: 'Imported memory', notes: imported.memory });
+            data.projects.unshift(...added);
+            active = data.projects[0];
+            $('context').checked = false;
+            render();
+            await persist();
+            $('transfer').textContent = fault ? 'Import could not be saved.' : 'Imported on this device.';
+        } catch { $('transfer').textContent = 'Cannot open this file. Check the account, file and code.'; }
+    };
+
     async function close() {
         await flush();
         if (fault && !await confirmAction('Close without saving?', 'Your unsaved changes will be lost.', 'Close')) return;
@@ -152,6 +260,7 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
     dialog.showModal();
 
     function showTools(show) {
+        if (changing) return;
         $('manage').setAttribute('aria-expanded', String(show));
         $('tools').hidden = !show;
         $('thread').hidden = show;
@@ -178,11 +287,7 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
             const download = node('button', 'Save copy');
             download.onclick = () => {
                 const bytes = Uint8Array.from(atob(file.data), char => char.charCodeAt(0));
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-                link.download = file.name;
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+                downloadFile(new Blob([bytes], { type: 'application/octet-stream' }), file.name);
             };
             const remove = node('button', 'Remove');
             remove.onclick = async () => {
@@ -212,7 +317,7 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
             thread.append(empty);
         }
         for (const turn of active.turns) {
-            thread.append(node('p', turn.prompt, 'user'), node('small', turn.model === 'cloud' ? 'Cloud model' : 'On device'), node('p', turn.reply, 'answer'));
+            thread.append(node('p', turn.prompt, 'user'), node('small', turn.model === 'imported' ? 'Imported' : turn.model === 'cloud' ? 'Cloud model' : 'On device'), node('p', turn.reply, 'answer'));
         }
         thread.scrollTop = thread.scrollHeight;
         policy();
@@ -232,6 +337,7 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
         render();
     };
     $('new').onclick = () => {
+        if (changing || controller) return;
         active = newProject();
         data.projects.unshift(active);
         $('context').checked = false;
@@ -248,6 +354,7 @@ export function mountWorkspace({ account, cloud, local, storage, closed, dark })
         await persist();
     };
     $('erase').onclick = async () => {
+        if (changing || controller) return;
         if (!await confirmAction('Erase all private workspaces?', 'All private workspaces, files and memory for this account on this device will be erased. Other chat history stays unchanged.', 'Erase')) return;
         await flush();
         try { await store.erase(); dispose(); }
