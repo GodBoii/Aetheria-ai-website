@@ -179,7 +179,19 @@ export async function openPresentation({ container, controls, bytes, filename, s
     host.className = 'deck-editor';
     host.setAttribute('role', 'status');
     host.textContent = 'Opening editor…';
-    host.addEventListener('keydown', event => event.stopPropagation());
+    host.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey) || !/^[zy]$/i.test(event.key)) return;
+      const target = event.composedPath()[0];
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, [role=textbox]'))) return;
+      const action = event.shiftKey || event.key.toLowerCase() === 'y' ? 'Redo' : 'Undo';
+      const root = host.querySelector('office-kit-pptx-editor')?.shadowRoot;
+      const button = root?.querySelector<HTMLButtonElement>('button[aria-label="' + action + '"]');
+      if (button) {
+        event.preventDefault();
+        button.click();
+      }
+    });
     wasExpanded = container.closest('[data-expanded=true]') !== null;
     expand(true);
     container.append(host);
