@@ -4,7 +4,8 @@ import type { ExportTurn } from './export-conversation';
 import './reply-actions.css';
 
 export function useReplyActions(title: string, turns: readonly ExportTurn[],
-  loadEarlierForExport?: () => Promise<readonly ExportTurn[]>) {
+  loadEarlierForExport?: () => Promise<readonly ExportTurn[]>,
+  prepareExport?: (items: readonly ExportTurn[]) => Promise<readonly ExportTurn[]>) {
   const [sharedResponse, setSharedResponse] = useState<ExportTurn>();
   const [clipboardStatus, setClipboardStatus] = useState('');
   const [error, setError] = useState('');
@@ -34,7 +35,8 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
     try {
       const { exportConversation } = await import('./export-conversation');
       const earlier = !response && loadEarlierForExport ? await loadEarlierForExport() : [];
-      await exportConversation(title, response ? [response] : [...earlier, ...turns], response ? 'response' : 'conversation');
+      const items = response ? [response] : [...earlier, ...turns];
+      await exportConversation(title, prepareExport ? await prepareExport(items) : items, response ? 'response' : 'conversation');
     } catch {
       setError(response ? 'Could not export this response.' : 'Could not export this conversation.');
     } finally {
