@@ -5,6 +5,7 @@ Single background thread that checks for due tasks every 60 seconds.
 Uses atomic DB status transition to prevent duplicate execution across workers.
 """
 
+import json
 import logging
 import time
 import threading
@@ -12,6 +13,8 @@ import os
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from uuid import uuid4
 
 import redis
 import config
@@ -75,6 +78,11 @@ class TaskPoller:
         try:
             now = datetime.now(timezone.utc)
 
+            try:
+                self._recover_interrupted()
+            except Exception as exc:
+                logger.error("Scheduled recovery failed: %s", type(exc).__name__)
+
             # Fetch all pending tasks
             response = supabase_client.table("tasks").select(
                 "id, user_id, text, description, priority, deadline, tags, metadata, status"
@@ -85,7 +93,10 @@ class TaskPoller:
 
             for task in response.data:
                 if self._is_task_due(task, now):
-                    self._dispatch_task(task)
+                    try:
+                        self._dispatch_task(task)
+                    except Exception as exc:
+                        logger.error("Task claim failed id=%s error=%s", task["id"], type(exc).__name__)
 
         except Exception as e:
             logger.error(f"Error checking due tasks: {e}")
@@ -136,81 +147,82 @@ class TaskPoller:
             logger.debug(f"Failed to parse datetime '{dt_str}': {e}")
             return None
 
+    def _recover_interrupted(self):
+        # Manual in_progress rows have no run ID. Never guess ownership from age.
+        rows = supabase_client.table("tasks").select("id,user_id,metadata").eq(
+            "status", "in_progress"
+        ).not_.is_("metadata->>scheduled_run", "null").execute().data
+        for task in rows or []:
+            run = task["metadata"].get("scheduled_run")
+            if run and not self.redis_client.exists(f"tasks:run:{run}"):
+                self._finish(task, run, None)
+
     def _dispatch_task(self, task: Dict[str, Any]):
-        """Atomically claim and execute a task."""
-        task_id = task['id']
-        user_id = task['user_id']
-
-        # Atomic claim: only update if still pending (prevents duplicate execution)
-        try:
-            result = supabase_client.table("tasks").update({
-                "status": "in_progress"
-            }).eq("id", task_id).eq("status", "pending").execute()
-
-            # If no rows updated, another worker already claimed it
-            if not result.data:
-                return
-
-        except Exception as e:
-            logger.error(f"Failed to claim task {task_id}: {e}")
+        run = str(uuid4())
+        # Establish the lease before publishing the claim. An unused key expires.
+        if not self.redis_client.set(f"tasks:run:{run}", "1", ex=180):
             return
+        metadata = dict(task.get("metadata") or {})
+        metadata.pop("interrupted", None)
+        metadata["scheduled_run"] = run
+        claim = supabase_client.table("tasks").update({
+            "status": "in_progress", "metadata": metadata
+        }).eq("id", task["id"]).eq("user_id", task["user_id"]).eq("status", "pending")
+        original = task.get("metadata")
+        claim = claim.is_("metadata", "null") if original is None else claim.eq("metadata", json.dumps(original))
+        result = claim.execute()
+        if result.data:
+            threading.Thread(target=self._execute_wrapper, args=(result.data[0], run), daemon=True).start()
 
-        logger.info(f"Executing task: {task.get('text')} (id: {task_id})")
+    def _execute_wrapper(self, task, run):
+        stop = threading.Event()
+        key = f"tasks:run:{run}"
 
-        # Execute in a separate thread to not block polling
-        execution_thread = threading.Thread(
-            target=self._execute_wrapper,
-            args=(task_id, user_id, task),
-            daemon=True
-        )
-        execution_thread.start()
+        def renew():
+            while not stop.wait(45):
+                try:
+                    # EXPIRE cannot resurrect a lost lease.
+                    if not self.redis_client.expire(key, 180):
+                        return
+                except Exception as exc:
+                    logger.warning("Task heartbeat failed: %s", type(exc).__name__)
 
-    def _execute_wrapper(self, task_id: str, user_id: str, task: Dict[str, Any]):
-        """Execute task and handle recurring schedule."""
         try:
             from task_executor import run_autonomous_task
-            run_autonomous_task(task_id, user_id, sid=None)
+            if not self.redis_client.expire(key, 180):
+                return
+            threading.Thread(target=renew, daemon=True).start()
+            output = run_autonomous_task(task["id"], task["user_id"], scheduled_run=run)
+            self._finish(task, run, output)
+        except Exception as exc:
+            logger.error("Scheduled execution failed id=%s error=%s", task["id"], type(exc).__name__)
+            self._finish(task, run, None)
+        finally:
+            stop.set()
 
-            # Handle recurring schedule after success
-            self._handle_recurring(task_id, task)
-
-        except Exception as e:
-            logger.error(f"Task execution failed for {task_id}: {e}")
-            # Revert to pending
-            try:
-                supabase_client.table("tasks").update({
-                    "status": "pending"
-                }).eq("id", task_id).execute()
-            except Exception:
-                pass
-
-    def _handle_recurring(self, task_id: str, task: Dict[str, Any]):
-        """For recurring tasks: compute next run and reset to pending."""
-        metadata = task.get('metadata', {}) or {}
-        repeat = metadata.get('repeat', 'none')
-
-        if not repeat or repeat == 'none':
-            return  # One-time task, stays completed
-
-        next_run = self._compute_next_run(metadata, repeat)
-        if not next_run:
-            return
-
-        updated_metadata = dict(metadata)
-        updated_metadata['next_run_at'] = next_run.isoformat()
-        updated_metadata['last_run_at'] = datetime.now(timezone.utc).isoformat()
-
-        try:
-            supabase_client.table("tasks").update({
-                "status": "pending",
-                "metadata": updated_metadata,
-                "deadline": next_run.isoformat(),
-                "task_work": None,
-                "completed_at": None
-            }).eq("id", task_id).execute()
-            logger.info(f"Recurring task {task_id} rescheduled -> {next_run.isoformat()}")
-        except Exception as e:
-            logger.error(f"Failed to reschedule task {task_id}: {e}")
+    def _finish(self, task, run, output):
+        metadata = dict(task["metadata"])
+        metadata.pop("scheduled_run", None)
+        fields = {"metadata": metadata}
+        if output is None:
+            # External actions may already have happened. Never replay automatically.
+            metadata["interrupted"] = True
+            fields["status"] = "cancelled"
+        else:
+            now = datetime.now(timezone.utc).isoformat()
+            fields.update(status="completed", task_work=output, completed_at=now)
+            repeat = metadata.get("repeat")
+            if repeat and repeat != "none":
+                next_run = self._compute_next_run(metadata, repeat)
+                if next_run:
+                    metadata.update(next_run_at=next_run.isoformat(), last_run_at=now)
+                    fields.update(status="pending", deadline=next_run.isoformat(),
+                                  task_work=None, completed_at=None)
+        supabase_client.table("tasks").update(fields).eq(
+            "id", task["id"]
+        ).eq("user_id", task["user_id"]).eq("status", "in_progress").eq(
+            "metadata->>scheduled_run", run
+        ).execute()
 
     def _compute_next_run(self, metadata: Dict[str, Any], repeat: str) -> Optional[datetime]:
         """Compute the next UTC execution time while preserving the user's local wall-clock time."""
