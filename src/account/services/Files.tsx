@@ -216,6 +216,7 @@ function Preview({ file, request, onClose, onDownload }: {
 
 export function Files({ request }: { request: ApiRequest }) {
   const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(200);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
   const [view, setView] = useState<'detailed' | 'preview'>('detailed');
@@ -226,24 +227,38 @@ export function Files({ request }: { request: ApiRequest }) {
   const uploadController = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(query.trim()), 250);
+    if (query.trim() === search) return;
+    const timer = window.setTimeout(() => { setSearch(query.trim()); setLimit(200); }, 250);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, search]);
 
   useEffect(() => () => { uploadController.current?.abort(); }, []);
 
   const load = useCallback(async (signal: AbortSignal) => {
-    const params = new URLSearchParams({ limit: '200', search, file_type: type });
-    const page = parseFiles(await request(`/api/user-files?${params}`, { signal }));
-    if (type !== 'document' || page.files.length) return page;
-
-    // Older shared servers only recognize MIME families. Search their largest available page.
-    params.set('file_type', 'all');
-    params.set('limit', '500');
-    const all = parseFiles(await request(`/api/user-files?${params}`, { signal }));
-    const files = all.files.filter(({ mime }) => mime.startsWith('text/') || documentMimes.has(mime));
-    return { ...all, files: files.slice(0, 200) };
-  }, [request, search, type]);
+    const params = new URLSearchParams({ limit: String(Math.min(limit, 500)), search, file_type: type });
+    const read = async () => parseFiles(await request('/api/user-files?' + params, { signal }));
+    const page = await read();
+    if (type === 'document' && !page.files.length) {
+      // Older servers only recognize MIME families.
+      params.set('file_type', 'all');
+      params.set('limit', '500');
+      const all = await read();
+      const files = all.files.filter(({ mime }) => mime.startsWith('text/') || documentMimes.has(mime));
+      return { ...all, files, more: false, limited: all.files.length === 500 };
+    }
+    const seen = new Set(page.files.map(file => file.id));
+    let more = page.files.length === Number(params.get('limit'));
+    for (let offset = 500; more && offset < limit; offset += 500) {
+      params.set('offset', String(offset));
+      const next = await read();
+      const additional = next.files.filter(file => !seen.has(file.id));
+      if (next.files.length && !additional.length) return { ...page, more: false, limited: true };
+      for (const file of additional) seen.add(file.id);
+      page.files.push(...additional);
+      more = next.files.length === 500;
+    }
+    return { ...page, more, limited: false };
+  }, [request, search, type, limit]);
   const { state, refresh } = useServiceData(load);
 
   async function upload(files: File[]) {
@@ -320,7 +335,7 @@ export function Files({ request }: { request: ApiRequest }) {
           event.currentTarget.value = '';
           void upload(files);
         }} />
-        <button type="button" className="service-button service-icon-button service-primary" aria-label="Upload files" title="Upload files"
+        <button type="button" className="service-button service-icon-button service-primary" data-vault-uploading={pending && !!uploadController.current || undefined} aria-label="Upload files" title="Upload files"
           disabled={pending} onClick={() => fileInput.current?.click()}><ServiceIcon name="upload" /></button>
         <button type="button" className="service-button service-icon-button" aria-label="Refresh files" title="Refresh files"
           disabled={pending} onClick={refresh}><ServiceIcon name="refresh" /></button>
@@ -331,7 +346,7 @@ export function Files({ request }: { request: ApiRequest }) {
       </div>
     </div>
     <label className="service-filter">File type
-      <select value={type} onChange={event => setType(event.target.value)}>
+      <select value={type} onChange={event => { setType(event.target.value); setLimit(200); }}>
         {Object.entries(fileTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
     </label>
@@ -360,6 +375,9 @@ export function Files({ request }: { request: ApiRequest }) {
         ))}
       </div>
     ) : <p className="service-empty">{search || type !== 'all' ? 'No files match your filters.' : 'No files found.'}</p>)}
+    {state.kind === 'ready' && state.value.more && <button type="button" className="service-button"
+      onClick={() => setLimit(value => value < 500 ? 500 : value + 500)}>Load more files</button>}
+    {state.kind === 'ready' && state.value.limited && <p role="status">The server limited this list. Search for older files by name.</p>}
     {preview && <Preview file={preview} request={request} onClose={() => setPreview(undefined)} onDownload={() => { void download(preview); }} />}
   </>;
 }
