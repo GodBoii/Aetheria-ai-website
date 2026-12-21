@@ -524,7 +524,14 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         status.textContent = 'Importing…';
         try {
             if (picker.accept === '.srt') {
-                const cues = parseCaptions(await files[0].text());
+                const bytes = await files[0].arrayBuffer();
+                let subtitles;
+                try {
+                    subtitles = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+                } catch {
+                    throw Error('Cannot read these subtitles. Save the SRT file as UTF-8 and try again.');
+                }
+                const cues = parseCaptions(subtitles);
                 const clips = structuredClone(project.clips);
                 if (!attachCaptions(clips, cues)) throw Error('No subtitles overlap this timeline.');
                 checkpoint();
@@ -976,6 +983,8 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         }
         if (!drag.changed) {
             if (Math.abs(e.clientX - drag.x) < 2) return;
+            flushSave();
+            drag.history = { undo: undo.slice(), redo: redo.slice(), lastControl };
             checkpoint();
             drag.changed = true;
         }
@@ -991,7 +1000,18 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         showTime(time, (edge === 'in' ? 'In ' : 'Out ') + clock(target[edge]));
         scheduleDrag();
     };
-    track.onpointercancel = () => { if (drag) drag.dest = undefined; };
+    track.onpointercancel = () => {
+        if (!drag) return;
+        drag.dest = undefined;
+        if (!drag.history) return;
+        project.clips[drag.index] = drag.clip;
+        time = drag.time;
+        undo.splice(0, undo.length, ...drag.history.undo);
+        redo.splice(0, redo.length, ...drag.history.redo);
+        lastControl = drag.history.lastControl;
+        drag.changed = false;
+        render();
+    };
     track.onlostpointercapture = e => {
         if (e.target !== track || !drag) return;
         flushDrag();
