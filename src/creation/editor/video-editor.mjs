@@ -24,6 +24,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     try {
         store = await draftStore(scope, blob);
         const draft = await store.read();
+        if (store.multipleDrafts) warning = 'Several older edits match this video. Started a new draft and kept the older edits.';
         if (draft) {
             draft.project.tracks ??= [];
             draft.project.cuts ??= [];
