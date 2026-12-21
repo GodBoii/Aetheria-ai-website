@@ -2,7 +2,7 @@ import { ToolPreferences } from '../workspace/ToolSettings';
 import { useContext, useState } from 'react';
 import { PerformanceCookieSetting } from '../PerformanceCookies';
 import {
-  accountDeviceOptions, type DeviceSettings, unavailableReason,
+  accountDeviceOptions, getBrowserDeviceSettings, type DeviceSettings, unavailableReason,
 } from '../onboarding/deviceSettings';
 
 export type DevicePanel = 'general' | 'appearance' | 'notifications' | 'browser' | 'shortcuts';
@@ -39,7 +39,7 @@ export function DevicePanels({ section, settings, theme, onChange, onTheme }: Pr
         value = next === 'granted';
         if (!value) setMessage('Allow notifications in your browser settings to receive alerts.');
       }
-      onChange({ ...settings, [key]: value });
+      onChange({ ...getBrowserDeviceSettings(), [key]: value });
     } catch {
       setMessage('Could not save this setting. Try again.');
     }
