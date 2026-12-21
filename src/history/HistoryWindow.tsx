@@ -13,6 +13,7 @@ interface HistoryWindowProps {
   onOpenCoder?: (id: string) => void;
   onOpenCreation?: (id: string) => void;
   onHistoryChanged?: () => void;
+  onDeleted?: (id: string) => void;
 }
 
 type PageState =
@@ -173,7 +174,7 @@ function EditHistory({ action, request, onClose, onUpdated }: {
   );
 }
 
-export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, initialSessionId }: HistoryWindowProps) {
+export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, onDeleted, initialSessionId }: HistoryWindowProps) {
   const [pageState, setPageState] = useState<PageState>(firstPage);
   const [search, setSearch] = useState('');
   const [searchExpanded, setSearchExpanded] = useState(false);
@@ -286,6 +287,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
   function update(action: EditAction, title: string) {
     if (action.kind === 'rename') setRenamed(previous => new Map(previous).set(action.id, title));
     else {
+      onDeleted?.(action.id);
       setDeleted(previous => new Set(previous).add(action.id));
       setSelection(previous => {
         const next = new Set(previous);
@@ -298,9 +300,16 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
     onHistoryChanged?.();
   }
 
+  function leaveReader(closeWindow = false) {
+    if (dialog.current?.querySelector('.history-reply[data-has-draft]')
+      && !window.confirm('Leave this chat? Any unsent reply and attachments will be discarded.')) return;
+    if (closeWindow) onClose();
+    else setReader(null);
+  }
+
   function close(event: MouseEvent<HTMLDialogElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    if (event.target === event.currentTarget && event.clientX < rect.left) onClose();
+    if (event.target === event.currentTarget && event.clientX < rect.left) leaveReader(true);
   }
 
   return (
@@ -309,13 +318,13 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
       onCancel={event => {
         event.preventDefault();
         if (event.target !== event.currentTarget) return;
-        if (reader) setReader(null);
+        if (reader) leaveReader();
         else onClose();
       }}>
       {reader ? (
         <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
           onOpenCoder={onOpenCoder} onOpenCreation={onOpenCreation}
-          onBack={() => setReader(null)}
+          onBack={() => leaveReader()}
           onRename={(id, title) => setEdit({ kind: 'rename', id, title })}
           onDelete={(id, title) => setEdit({ kind: 'delete', id, title })} />
       ) : (
