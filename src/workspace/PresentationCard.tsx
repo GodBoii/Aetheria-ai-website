@@ -84,13 +84,13 @@ function DeckDialog({ deck, request, theme, systemAccent, close }: Settings & { 
       let url = deck.url;
       try {
         const fresh = () => deckAddress(deck, request, signal);
-        if (!url) url = await fresh();
+        if (!url || (retry && deck.id === undefined && deck.upload)) url = await fresh();
         let bytes;
         try {
           bytes = await readDeck(url, signal);
         } catch (error) {
           signal.throwIfAborted();
-          if (!deck.id || error instanceof DeckTooLarge) throw error;
+          if (error instanceof DeckTooLarge || (deck.id === undefined && !deck.upload)) throw error;
           const renewed = await fresh();
           if (renewed === url) throw error;
           url = renewed;
@@ -115,9 +115,13 @@ function DeckDialog({ deck, request, theme, systemAccent, close }: Settings & { 
   }, [deck, request, retry]);
 
   async function exportDeck() {
-    if (state.kind === 'error' && state.url) return download(deck.filename, state.url);
     setSaving(true);
     try {
+      if (state.kind === 'error' && state.url) {
+        const url = deck.id === undefined && deck.upload
+          ? await deckAddress(deck, request, new AbortController().signal) : state.url;
+        return download(deck.filename, url);
+      }
       await session.current.download?.();
     } catch {
       window.alert('Could not export your presentation. Try downloading again.');
