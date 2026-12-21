@@ -74,7 +74,9 @@ function sheetRows(sheet: Document, sharedStrings: string[]) {
       if (column >= maxColumns) continue;
       const value = elements(cell, 'v', 1)[0]?.textContent ?? '';
       const type = cell.getAttribute('t');
-      if (type === 'inlineStr') values[column] = textRuns(cell);
+      const formula = elements(cell, 'f', 1)[0];
+      if (!value && formula) values[column] = formula.textContent ? '=' + formula.textContent : 'Not calculated';
+      else if (type === 'inlineStr') values[column] = textRuns(cell);
       else if (type === 's') values[column] = /^\d+$/.test(value) ? sharedStrings[Number(value)] ?? '' : '';
       else if (type === 'b') values[column] = value === '1' ? 'TRUE' : 'FALSE';
       else values[column] = value;
