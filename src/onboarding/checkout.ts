@@ -32,11 +32,19 @@ async function loadCheckout() {
     await new Promise<void>((resolve, reject) => {
       const existing = document.querySelector<HTMLScriptElement>(`script[src="${sdkUrl}"]`)
       const script = existing ?? document.createElement('script')
-      script.addEventListener('load', () => resolve(), { once: true })
-      script.addEventListener('error', () => {
+      const listeners = new AbortController()
+      const timer = window.setTimeout(fail, 15_000)
+      function finish() {
+        window.clearTimeout(timer)
+        listeners.abort()
+      }
+      function fail() {
+        finish()
         script.remove()
-        reject(new Error('Checkout failed to load. Try again.'))
-      }, { once: true })
+        reject(new Error('Checkout failed to load. Try again or continue with Core.'))
+      }
+      script.addEventListener('load', () => { finish(); resolve() }, { signal: listeners.signal })
+      script.addEventListener('error', fail, { signal: listeners.signal })
       if (!existing) {
         script.src = sdkUrl
         script.async = true
