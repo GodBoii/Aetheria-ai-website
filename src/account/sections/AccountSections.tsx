@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { version } from '../../../package.json';
+import { AnalyticsSettingsButton } from '../../AnalyticsSettingsButton';
 import type { ApiRequest } from '../../account-api';
 import { SupportPanel } from './SupportPanel';
 import './account-sections.css';
@@ -136,6 +137,7 @@ function About() {
         <ExternalLink href="https://aetheriaai.online/terms">Terms of Service</ExternalLink>
         <ExternalLink href="https://github.com/GodBoii/Aetheria-ai-website#readme">Documentation</ExternalLink>
         <ExternalLink href="https://www.flaticon.com/uicons">Uicons by Flaticon</ExternalLink>
+        <AnalyticsSettingsButton />
       </div>
     </section>
   );

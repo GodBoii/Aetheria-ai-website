@@ -223,7 +223,7 @@
   gap: .45rem;
 }
 
-.account-about-links a {
+.account-about-links :is(a, button) {
   display: flex;
   align-items: center;
   gap: .35rem;
@@ -234,8 +234,16 @@
   text-decoration: none;
 }
 
-.account-about-links a:last-child { border-bottom: 0; }
-.account-about-links a:hover { color: var(--section-muted); }
+.account-about-links button {
+  border-width: 0 0 1px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-about-links :is(a, button):last-child { border-bottom: 0; }
+.account-about-links :is(a, button):hover { color: var(--section-muted); }
 .account-about-links a span { font-size: .75rem; }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {

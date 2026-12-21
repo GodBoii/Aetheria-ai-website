@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
+import { AnalyticsSettingsButton } from '../AnalyticsSettingsButton';
 import { startAuthParticles } from './authParticles';
 import './auth.css';
 
@@ -246,6 +247,7 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice }: AuthScr
           >
             {isLogin ? 'Create an account' : 'Back to sign in'}
           </button>
+          <AnalyticsSettingsButton className="auth-switch auth-analytics-settings" />
         </section>
 
         <button type="button" className="auth-motion-toggle" ref={toggle} aria-label="Pause particle animation" hidden>

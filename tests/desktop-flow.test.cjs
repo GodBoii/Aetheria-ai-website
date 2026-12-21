@@ -4389,3 +4389,93 @@ test('Usage chart switches between total, input and output without another reque
     assert.equal(reads, 1);
     assert.deepEqual(errors, []);
 });
+
+// Use the production hostname in the browser without connecting to the live app.
+const analyticsOrigin = 'https://www.aetheriaai.website';
+
+async function analyticsFixture(t, options) {
+    const { page } = await fixture(t, { finished: true, ...options });
+    let loads = 0;
+    await page.route(analyticsOrigin + '/**', async route => {
+        const url = new URL(route.request().url());
+        const response = await route.fetch({ url: origin + url.pathname + url.search });
+        await route.fulfill({ response });
+    });
+    await page.route('https://www.googletagmanager.com/**', route => {
+        loads++;
+        return route.fulfill({ contentType: 'application/javascript', body: '' });
+    });
+    return { page, loads: () => loads };
+}
+
+test('analytics preferences: allow once, then opt out from Account > About', async t => {
+    const { page, loads } = await analyticsFixture(t);
+    await page.goto(analyticsOrigin);
+    const prompt = page.getByRole('dialog', { name: 'Analytics preferences' });
+    await prompt.waitFor();
+    assert.equal(loads(), 0);
+
+    const tagResponse = page.waitForResponse('https://www.googletagmanager.com/**');
+    await prompt.getByRole('button', { name: 'Allow' }).click();
+    await tagResponse;
+    await prompt.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => localStorage.getItem('public-analytics-v1')), 'yes');
+
+    await page.reload({ waitUntil: 'load' });
+    assert.equal(loads(), 2, 'a saved Allow choice loads the tag on the next visit');
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    await home.waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Analytics settings' }).count(), 0);
+    await home.getByRole('button', { name: 'Profile' }).click();
+    await page.getByRole('button', { name: 'About', exact: true }).click();
+    const settings = page.getByRole('button', { name: 'Analytics settings' });
+    await settings.click();
+    await prompt.getByRole('button', { name: 'Decline' }).click();
+    await prompt.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window['ga-disable-G-EPJ8M947YF']), true);
+    assert.equal(await page.evaluate(() => localStorage.getItem('public-analytics-v1')), 'no');
+
+    await page.reload({ waitUntil: 'load' });
+    await home.waitFor();
+    assert.equal(await prompt.isVisible(), false);
+    assert.equal(await page.getByRole('button', { name: 'Analytics settings' }).count(), 0);
+    assert.equal(loads(), 2, 'no tag request after revoking consent');
+});
+
+test('analytics preferences: mobile sign-in keeps an opt-in without a floating pill', async t => {
+    const { page, loads } = await analyticsFixture(t, { width: 390, height: 680, hasTouch: true });
+    await page.goto(analyticsOrigin);
+    const prompt = page.getByRole('dialog', { name: 'Analytics preferences' });
+    await prompt.getByRole('button', { name: 'Decline' }).click();
+    await prompt.waitFor({ state: 'hidden' });
+    await page.reload({ waitUntil: 'load' });
+    assert.equal(await prompt.isVisible(), false);
+    assert.equal(loads(), 0);
+
+    const settings = page.getByRole('main').getByRole('button', { name: 'Analytics settings' });
+    await settings.click();
+    await prompt.getByRole('button', { name: 'Close' }).click();
+    await prompt.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => localStorage.getItem('public-analytics-v1')), 'no');
+    await settings.click();
+    const tagResponse = page.waitForResponse('https://www.googletagmanager.com/**');
+    await prompt.getByRole('button', { name: 'Allow' }).click();
+    await tagResponse;
+    await prompt.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => localStorage.getItem('public-analytics-v1')), 'yes');
+    assert.equal(loads(), 1);
+});
+
+test('analytics preferences: Global Privacy Control suppresses the prompt and tag', async t => {
+    const { page, loads } = await analyticsFixture(t);
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'globalPrivacyControl', { value: true });
+        localStorage.setItem('public-analytics-v1', 'yes');
+    });
+    await page.goto(analyticsOrigin);
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await page.getByRole('dialog', { name: 'Analytics preferences' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Analytics settings' }).count(), 0);
+    assert.equal(loads(), 0);
+});

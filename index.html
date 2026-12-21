@@ -28,12 +28,50 @@
     <link rel="apple-touch-icon" href="/assets/icon.png" vite-ignore />
     <link rel="manifest" href="/manifest.json" vite-ignore />
     <!-- Composer glyphs from Font Awesome Free 7.3.1 by Fonticons, Inc. (https://fontawesome.com), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). -->
+    <style>
+      #analytics-preferences {
+        box-sizing: border-box;
+        width: min(320px, calc(100% - 24px));
+        background: #17191e;
+        color: white;
+        border: none;
+        border-radius: 12px;
+        padding: 12px;
+        box-shadow: 0 2px 14px #0003;
+        font: 14px/1.5 system-ui;
+      }
+      #analytics-preferences[open]:not(:modal) {
+        position: fixed;
+        inset: auto auto 12px 12px;
+        margin: 0;
+        z-index: 9999;
+      }
+      #analytics-preferences::backdrop { background: #0009; }
+      #analytics-preferences p { margin: 0 0 8px; }
+      #analytics-preferences button {
+        cursor: pointer;
+        background: #f4f4f5;
+        color: #18181b;
+        padding: 6px 10px;
+        border: none;
+        border-radius: 6px;
+        margin: 5px 6px 0 0;
+        font: inherit;
+      }
+    </style>
     <script>
       (() => {
         if (location.hostname !== 'www.aetheriaai.website' || location.pathname !== '/' || navigator.globalPrivacyControl) return;
         const id = 'G-EPJ8M947YF';
         const key = 'public-analytics-v1';
+        const disableKey = 'ga-disable-' + id;
+        let choice;
+        try { choice = localStorage.getItem(key); } catch { return; }
+        let loaded = false;
+        document.documentElement.dataset.analyticsPreferences = 'available';
         function measure() {
+          if (loaded) return;
+          loaded = true;
           window.dataLayer = window.dataLayer || [];
           function gtag() { window.dataLayer.push(arguments); }
           gtag('js', new Date());
@@ -48,41 +86,59 @@
           document.head.append(script);
         }
         document.addEventListener('DOMContentLoaded', () => {
-          let choice;
-          try { choice = localStorage.getItem(key); } catch { return; }
+          window[disableKey] = choice !== 'yes';
           if (choice === 'yes') measure();
-          const panel = document.createElement('aside');
+
+          const panel = document.createElement('dialog');
+          panel.id = 'analytics-preferences';
           panel.setAttribute('aria-label', 'Analytics preferences');
-          panel.style.cssText = 'position:fixed;bottom:12px;left:12px;max-width:min(320px,90vw);background:#17191e;color:white;border-radius:12px;padding:12px;box-shadow:0 2px 14px #0003;font:14px/1.5 system-ui;z-index:9999';
+          panel.setAttribute('aria-describedby', 'analytics-preferences-description');
+          const description = document.createElement('p');
+          description.id = 'analytics-preferences-description';
+          description.textContent = 'Allow Google Analytics cookies to count visits to this page?';
+          panel.append(description);
+
+          const error = document.createElement('p');
+          error.hidden = true;
+          error.setAttribute('role', 'alert');
+          error.textContent = 'Could not save your preference. Analytics is paused on this page.';
+          panel.append(error);
+
           function button(label, action) {
             const el = document.createElement('button');
+            el.type = 'button';
             el.textContent = label;
-            el.style.cssText = 'cursor:pointer;background:#f4f4f5;color:#18181b;padding:6px 10px;border:none;border-radius:6px;margin:5px 6px 0 0;font:inherit';
             el.onclick = action;
             panel.append(el);
+            return el;
           }
           function save(value) {
-            localStorage.setItem(key, value);
-            if (value === 'yes' && choice !== 'yes' && !document.querySelector('script[src*="googletagmanager.com/gtag/js"]')) measure();
-            window['ga-disable-' + id] = value !== 'yes';
-            choice = value;
-            collapse();
+            try { localStorage.setItem(key, value); } catch {
+              window[disableKey] = true;
+              error.hidden = false;
+              return;
+            }
+            window[disableKey] = value !== 'yes';
+            if (value === 'yes') measure();
+            panel.close();
           }
-          function collapse() {
-            panel.replaceChildren();
-            panel.style.padding = '0';
-            panel.style.fontSize = '11px';
-            button('Analytics settings', expand);
-          }
-          function expand() {
-            panel.style.padding = '12px';
-            panel.style.fontSize = '14px';
-            panel.textContent = 'Allow Google Analytics cookies to count visits to this page? ';
-            button('Allow', () => save('yes'));
-            button('Decline', () => save('no'));
-          }
-          if (choice) collapse(); else expand();
+          const allow = button('Allow', () => save('yes'));
+          button('Decline', () => save('no'));
+          const close = button('Close', () => panel.close());
+          close.autofocus = true;
+          close.hidden = true;
+          if (choice !== 'yes' && choice !== 'no') panel.setAttribute('open', '');
           document.body.append(panel);
+
+          document.addEventListener('aetheria:analytics-settings', () => {
+            if (panel.open) {
+              if (!panel.matches(':modal')) allow.focus();
+              return;
+            }
+            error.hidden = true;
+            close.hidden = false;
+            panel.showModal();
+          });
         });
       })();
     </script>

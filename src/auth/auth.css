@@ -231,6 +231,7 @@
 }
 
 .aetheria-auth-screen .auth-switch:hover { text-decoration: underline; text-underline-offset: 4px; }
+.aetheria-auth-screen .auth-switch.auth-analytics-settings { margin-top: 0; font-size: .85rem; }
 
 .aetheria-auth-screen .auth-motion-toggle:where(:not([hidden])) {
   grid-area: controls;
