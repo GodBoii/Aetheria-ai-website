@@ -60,9 +60,9 @@ export function ArtifactCard({ file, request, theme }: { file: { id: string; nam
       if (!isRecord(artifact) || typeof artifact.download_url !== 'string') throw new Error('Download unavailable.');
       const url = new URL(artifact.download_url);
       if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid download address.');
+      const response = await fetch(url.href, { credentials: 'omit', signal: pending.signal });
+      if (!response.ok || !response.body) throw new Error('Artifact unavailable.');
       if (mode === 'preview') {
-        const response = await fetch(url.href, { credentials: 'omit', signal: pending.signal });
-        if (!response.ok || !response.body) throw new Error('Artifact unavailable.');
         const chunks: ArrayBuffer[] = [];
         let size = 0;
         const reader = response.body.getReader();
@@ -81,9 +81,10 @@ export function ArtifactCard({ file, request, theme }: { file: { id: string; nam
         return;
       }
       const link = document.createElement('a');
-      link.href = url.href;
+      const download = URL.createObjectURL(await response.blob());
+      link.href = download;
+      window.setTimeout(() => URL.revokeObjectURL(download), 30_000);
       link.download = file.name;
-      link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.click();
     } catch { if (!pending.signal.aborted) setError('Could not open this artifact. Try again.'); }
