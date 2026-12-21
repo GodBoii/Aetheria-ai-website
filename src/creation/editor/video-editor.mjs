@@ -1,4 +1,4 @@
-import { clamp, dimensions, duration, frame, lengthOf, indexTimeline, newClip, split } from './video-timeline.mjs';
+import { clamp, dimensions, duration, frame, lengthOf, indexTimeline, newClip, split, splitFades } from './video-timeline.mjs';
 import { openMedia, mix, encode } from './video-render.mjs';
 import { draftStore, validProject } from './video-draft.mjs';
 import { markup, inspector, panels, icon } from './video-controls.mjs';
@@ -414,6 +414,14 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         pendingSave = setTimeout(flushSave, 240);
         if (!defer) flushSave();
     }
+    function setField(target, key, value) {
+        if (key === 'fadeIn' || key === 'fadeOut') {
+            delete target.fadePeak;
+            delete target[key === 'fadeIn' ? 'fadeStart' : 'fadeEnd'];
+        }
+        target[key] = value;
+    }
+
     function edit(target, key, value, input) {
         if (target === options) { target[key] = value; return; }
         if (options.motion.targets.includes(target)) {
@@ -425,7 +433,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         if (project.tracks.includes(target)) {
             checkpoint(input);
             if (target.kind === 'camera') delete target.sync;
-            target[key] = value;
+            setField(target, key, value);
             if (['start', 'in', 'out'].includes(key)) {
                 if (target.kind !== 'camera') time = Math.min(target.start, total());
                 fields();
@@ -437,7 +445,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         }
         const { start, clip, sourceTime } = current();
         checkpoint(input);
-        target[key] = value;
+        setField(target, key, value);
         if (target === clip && ['in', 'out', 'speed'].includes(key)) {
             time = start + clamp((sourceTime - clip.in) / clip.speed, 0, Math.max(0, lengthOf(clip) - .0001));
             if (key === 'in') time = start;
@@ -727,8 +735,9 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
                 assets.set(source, { ...asset, video });
                 const next = { ...structuredClone(activeLayer), source };
                 if (key === 'split') {
-                    Object.assign(next, { in: at, start: time, fadeIn: 0 });
-                    Object.assign(activeLayer, { out: at, fadeOut: 0 });
+                    const [left, right] = splitFades(activeLayer, at);
+                    Object.assign(next, { in: at, start: time }, right);
+                    Object.assign(activeLayer, { out: at }, left);
                 }
                 project.tracks.splice(project.tracks.indexOf(activeLayer) + 1, 0, next);
                 options.track = source;
