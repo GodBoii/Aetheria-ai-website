@@ -9,6 +9,17 @@ export function PwaUpdate() {
     const listener = new AbortController();
     let currentWorker = serviceWorker.controller;
 
+    // A send may transfer a draft from Home to a hidden or queued conversation.
+    const observer = new MutationObserver(reloadWhenIdle);
+    listener.signal.addEventListener('abort', () => observer.disconnect());
+    function reloadWhenIdle() {
+      if (document.querySelector('[data-update-blocked]')) return;
+      observer.disconnect();
+      if (readBrowserDevicePreferences().autoCheckUpdates === false) return;
+      listener.abort();
+      window.location.reload();
+    }
+
     function applyUpdate() {
       const nextWorker = serviceWorker.controller;
       if (!nextWorker || nextWorker === currentWorker) return;
@@ -18,8 +29,8 @@ export function PwaUpdate() {
       currentWorker = nextWorker;
       if (!isUpdate || readBrowserDevicePreferences().autoCheckUpdates === false) return;
 
-      listener.abort();
-      window.location.reload();
+      observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['data-update-blocked'] });
+      reloadWhenIdle();
     }
 
     serviceWorker.addEventListener('controllerchange', applyUpdate, { signal: listener.signal });
