@@ -5,8 +5,8 @@ import { pluginGlyphs } from './brands/glyphs';
 import googleLogo from './brands/google.svg';
 import slackLogo from './brands/slack.svg';
 import supabaseLogo from './brands/supabase.svg';
-import { ServiceError, ServiceHeader, ServiceIcon } from './ServiceControls';
-import { errorText, httpsUrl, list, object, useServiceData } from './service-data';
+import { ServiceHeader, ServiceIcon } from './ServiceControls';
+import { errorText, httpsUrl, list, object } from './service-data';
 
 type DirectProvider = 'github' | 'google' | 'vercel' | 'supabase' | 'telegram';
 type Plugin = { id: string; label: string; color: string; logo?: string } &
@@ -56,21 +56,28 @@ function PluginMark({ plugin }: { plugin: Plugin }) {
 }
 
 export function Plugins({ request }: { request: ApiRequest }) {
-  const load = useCallback(async (signal: AbortSignal) => {
+  const [revision, setRevision] = useState(0);
+  const [statuses, setStatuses] = useState<ReadonlyMap<string, Connection>>(new Map());
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     const services = directStatus(request, signal);
-    const statuses = await Promise.all(plugins.map(async (plugin): Promise<[string, Connection]> => {
+    setStatuses(new Map());
+    async function check(plugin: Plugin) {
+      let value: Connection;
       try {
-        const value = plugin.kind === 'direct'
+        value = plugin.kind === 'direct'
           ? (await services).has(plugin.id) ? 'connected' : 'disconnected'
           : await composioStatus(request, plugin.toolkit, signal);
-        return [plugin.id, value];
       } catch {
-        return [plugin.id, 'unavailable'];
+        value = 'unavailable';
       }
-    }));
-    return new Map(statuses);
-  }, [request]);
-  const { state, refresh } = useServiceData(load);
+      if (!signal.aborted) setStatuses(current => new Map(current).set(plugin.id, value));
+    }
+    for (const plugin of plugins) void check(plugin);
+    return () => controller.abort();
+  }, [request, revision]);
+
   const [changes, setChanges] = useState<ReadonlyMap<string, Connection>>(new Map());
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
@@ -208,12 +215,11 @@ export function Plugins({ request }: { request: ApiRequest }) {
 
   return <>
     <ServiceHeader title="Plugins" description="Connect third-party services to extend your AI-OS experience. Manage all your plugins and their permissions from this central location."
-      refresh={() => { setChanges(new Map()); refresh(); }} />
+      refresh={() => { setChanges(new Map()); setRevision(value => value + 1); }} />
     {notice && <p className="service-notice" data-error={notice.error || undefined} role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
-    {state.kind === 'error' && <ServiceError message={state.message} retry={refresh} />}
-    <div className="service-plugins" aria-busy={state.kind === 'loading'}>
+    <div className="service-plugins">
       {plugins.map(plugin => {
-        const status = changes.get(plugin.id) ?? (state.kind === 'ready' ? state.value.get(plugin.id) : undefined);
+        const status = changes.get(plugin.id) ?? statuses.get(plugin.id);
         const connected = status === 'connected';
         const label = connected ? 'Disconnect' : 'Connect';
         return <div key={plugin.id} className="service-plugin">
