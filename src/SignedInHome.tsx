@@ -262,7 +262,6 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       <div ref={waveLayer} aria-hidden="true" />
       <div ref={home} hidden={conversationVisible} inert={overlay !== null}>
         <HomeScreen
-          userId={user.id}
           request={request}
           composerActive={!conversationVisible && overlay === null}
           displayName={name}
