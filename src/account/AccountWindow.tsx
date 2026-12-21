@@ -167,6 +167,7 @@ export function AccountWindow({
       data-animated-icons={deviceSettings.animatedIcons} aria-labelledby="account-window-title"
       onCancel={event => {
         event.preventDefault();
+        if (event.target !== event.currentTarget || paymentActive) return;
         if (browsing) toggleSections();
         else if (leaveFiles()) onClose();
       }}
