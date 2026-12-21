@@ -10,7 +10,7 @@ import './video-dialog.css';
 export const VideoEditingContext = createContext<((editing: boolean) => void) | null>(null);
 
 type Source = { id: string; name: string } & (
-  | { kind: 'local'; file: File }
+  | { kind: 'local'; file: File; conversationId: string }
   | { kind: 'upload'; url: string; conversationId?: string }
   | { kind: 'artifact' }
 );
@@ -80,7 +80,7 @@ function EditorDialog({ source, request, back, close }: {
       const userId = session.data.session?.user.id;
       if (!userId) throw Error('Sign in again to edit this video.');
       // draftStore adds the content hash. Local attachment IDs last only until reattachment.
-      const scope = JSON.stringify(source.kind === 'local' ? [userId, source.kind] : [userId, source.kind, source.id]);
+      const scope = JSON.stringify(source.kind === 'local' ? [userId, 'local-chat', source.conversationId] : [userId, source.kind, source.id]);
       await mountEditor(element, { blob, scope, name: source.name, signal, request, save });
       if (!signal.aborted) setReady(true);
     }
