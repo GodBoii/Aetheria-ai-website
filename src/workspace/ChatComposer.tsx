@@ -247,6 +247,7 @@ export function ChatComposer({
   return (
     <form ref={form} className="home-composer chat-composer" data-surface={surface} data-phone-composer={phone || undefined}
       aria-label={surface === 'home' ? 'New conversation' : 'Conversation composer'} data-theme={theme} data-mode={mode}
+      data-update-blocked={Boolean(draft || canSend || busy || restoring || voiceStatus || template) || undefined}
       data-attachments={files.length > 0} data-drag-over={draggingFiles}
       data-motion-paused={!active || motionPaused || undefined}
       data-mic-phase={voiceStatus?.phase} aria-busy={pending || stage === 'stopping'} onSubmit={event => { void send(event); }}
