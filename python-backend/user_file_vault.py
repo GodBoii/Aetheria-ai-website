@@ -1,5 +1,6 @@
 import base64
 import json
+import unicodedata
 import os
 import re
 import uuid
@@ -296,7 +297,7 @@ def upload_user_file_from_base64(
     }
 
 
-def _list_rows(*, user_id: str, limit: int, search: str = "", file_type: str = "all") -> list[dict[str, Any]]:
+def _list_rows(*, user_id: str, limit: int, search: str = "", file_type: str = "all", offset: int = 0) -> list[dict[str, Any]]:
     ensure_user_file_tables()
     lim = int(max(1, min(limit, 500)))
     query = (
@@ -305,9 +306,9 @@ def _list_rows(*, user_id: str, limit: int, search: str = "", file_type: str = "
     )
     params: list[Any] = [str(user_id)]
 
-    if search:
-        query += " and (lower(file_name) like ? )"
-        params.append(f"%{search.lower()}%")
+    # SQLite lower() only folds ASCII. Match normalized filenames in bounded pages.
+    needle = unicodedata.normalize("NFC", search).casefold()
+    offset = max(0, int(offset))
 
     normalized_type = str(file_type or "all").strip().lower()
     if normalized_type == "document":
@@ -330,14 +331,30 @@ def _list_rows(*, user_id: str, limit: int, search: str = "", file_type: str = "
         query += " and lower(substr(coalesce(mime_type,''),1,instr(coalesce(mime_type,''),'/')-1)) = ?"
         params.append(normalized_type)
 
-    query += " order by created_at desc limit ?"
-    params.append(lim)
-
-    resp = _execute_hrana(query, params=params, want_rows=True)
-    cols, rows = _extract_result_rows(resp)
+    query += " order by created_at desc, id desc limit ? offset ?"
+    position = 0 if needle else offset
+    batch_size = 500 if needle else lim
     out: list[dict[str, Any]] = []
-    for row in rows:
-        item = _from_hrana_row(row, cols)
+    while len(out) < lim:
+        resp = _execute_hrana(query, params=[*params, batch_size, position], want_rows=True)
+        cols, rows = _extract_result_rows(resp)
+        for row in rows:
+            item = _from_hrana_row(row, cols)
+            if needle:
+                name = unicodedata.normalize("NFC", item.get("file_name") or "").casefold()
+                if needle not in name:
+                    continue
+                if offset:
+                    offset -= 1
+                    continue
+            out.append(item)
+            if len(out) == lim:
+                break
+        if len(rows) < batch_size:
+            break
+        position += batch_size
+
+    for item in out:
         try:
             item["tags"] = json.loads(item.get("tags_text") or "[]")
         except Exception:
@@ -345,7 +362,6 @@ def _list_rows(*, user_id: str, limit: int, search: str = "", file_type: str = "
         item["storage_bucket"] = _ensure_vault_state()["db_name"]
         item["storage_path"] = f"turso://{_ensure_vault_state()['db_name']}/{item.get('id')}"
         item["download_url"] = None
-        out.append(item)
     return out
 
 
@@ -353,12 +369,13 @@ def list_user_files(
     *,
     user_id: str,
     limit: int = 100,
+    offset: int = 0,
     search: str = "",
     file_type: str = "all",
     signed_url_expiry: int = 3600,
 ) -> list[dict[str, Any]]:
     _ = signed_url_expiry
-    return _list_rows(user_id=user_id, limit=limit, search=search, file_type=file_type)
+    return _list_rows(user_id=user_id, limit=limit, offset=offset, search=search, file_type=file_type)
 
 
 def get_user_file(*, user_id: str, file_id: str, include_signed_url: bool = True, signed_url_expiry: int = 3600) -> dict[str, Any]:
