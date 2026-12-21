@@ -15,7 +15,7 @@ from supabase_client import supabase_client
 logger = logging.getLogger(__name__)
 
 
-def run_autonomous_task(task_id: str, user_id: str, sid: str = None):
+def run_autonomous_task(task_id: str, user_id: str, sid: str = None, *, scheduled_run: str | None = None):
     """
     Executes a task autonomously using the main LLM-OS agent (Aetheria AI Team).
     
@@ -49,6 +49,9 @@ def run_autonomous_task(task_id: str, user_id: str, sid: str = None):
             return
 
         task_data = response.data
+        if scheduled_run and (task_data.get("status") != "in_progress" or
+                              (task_data.get("metadata") or {}).get("scheduled_run") != scheduled_run):
+            raise RuntimeError("Scheduled run no longer owns this task")
         task_description = task_data.get('text', '')
         task_detail_description = task_data.get('description', '')
         task_priority = task_data.get('priority', 'medium')
@@ -146,6 +149,10 @@ def run_autonomous_task(task_id: str, user_id: str, sid: str = None):
             work_output = "Task execution completed but no output was generated."
             logger.warning(f"⚠️ No content in agent response for task {task_id}")
 
+        # Only the poller can commit a scheduled result under its current run ID.
+        if scheduled_run:
+            return work_output
+
         # Save work output to task
         supabase_client.table("tasks").update({
             "task_work": work_output,
@@ -164,6 +171,8 @@ def run_autonomous_task(task_id: str, user_id: str, sid: str = None):
             }, room=sid)
 
     except Exception as e:
+        if scheduled_run:
+            raise
         logger.error(f"❌ Error executing task {task_id}: {e}")
         logger.error(f"   Traceback: {traceback.format_exc()}")
 
