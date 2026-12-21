@@ -1,10 +1,13 @@
 import type { Turn } from './useConversation';
 import { buildConversationPdfHtml } from './ConversationPdfDocument';
 
-export type ExportTurn = Pick<Turn, 'prompt' | 'answer' | 'files'> & Partial<Pick<Turn, 'media'>>;
+export type SavedAttachment = { name: string; type: string };
+export type ExportTurn = Pick<Turn, 'prompt' | 'answer' | 'files'> & Partial<Pick<Turn, 'id' | 'media'>> & {
+  savedFiles?: SavedAttachment[];
+};
 
-export async function exportConversation(title: string, turns: readonly ExportTurn[], scope: 'conversation' | 'response') {
-  const html = await buildConversationPdfHtml(title, turns, scope);
+export async function exportConversation(title: string, turns: readonly ExportTurn[], scope: 'conversation' | 'response', uploads?: SavedAttachment[]) {
+  const html = await buildConversationPdfHtml(title, turns, scope, uploads);
   // Keep the print document isolated from the workspace styles and app controls.
   const frame = document.createElement('iframe');
   frame.title = 'Conversation PDF';
