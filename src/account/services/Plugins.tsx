@@ -38,8 +38,10 @@ async function directStatus(request: ApiRequest, signal?: AbortSignal) {
   return new Set(list(await request('/api/integrations', { signal }), 'integrations'));
 }
 
-async function composioStatus(request: ApiRequest, toolkit: string, signal?: AbortSignal) {
-  const response = object(await request(`/api/composio/status?${new URLSearchParams({ toolkit })}`, { signal }));
+async function composioStatus(request: ApiRequest, toolkit: string, signal?: AbortSignal, refresh = false) {
+  const params = new URLSearchParams({ toolkit });
+  if (refresh) params.set('refresh', 'true');
+  const response = object(await request(`/api/composio/status?${params}`, { signal }));
   if (typeof response?.connected !== 'boolean') return 'unavailable';
   return response.connected ? 'connected' : 'disconnected';
 }
@@ -68,7 +70,7 @@ export function Plugins({ request }: { request: ApiRequest }) {
       try {
         value = plugin.kind === 'direct'
           ? (await services).has(plugin.id) ? 'connected' : 'disconnected'
-          : await composioStatus(request, plugin.toolkit, signal);
+          : await composioStatus(request, plugin.toolkit, signal, revision > 0);
       } catch {
         value = 'unavailable';
       }
@@ -86,7 +88,7 @@ export function Plugins({ request }: { request: ApiRequest }) {
   const update = useCallback(async (plugin: Plugin, signal?: AbortSignal): Promise<Connection> => {
     const status = plugin.kind === 'direct'
       ? (await directStatus(request, signal)).has(plugin.id) ? 'connected' : 'disconnected'
-      : await composioStatus(request, plugin.toolkit, signal);
+      : await composioStatus(request, plugin.toolkit, signal, true);
     if (!signal?.aborted) setChanges(current => new Map(current).set(plugin.id, status));
     return status;
   }, [request]);
