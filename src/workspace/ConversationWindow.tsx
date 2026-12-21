@@ -4,6 +4,7 @@ import { useThreadScroll } from './useThreadScroll';
 import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiRequest } from '../account-api';
 import { SessionContent } from '../history/SessionContent';
+import { presentationTemplates } from '../home/homeData';
 import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
@@ -99,6 +100,8 @@ export function ConversationWindow({
   onOpenHistory, onOpenTasks, onOpenCoder, onOpenCreation, onCloseCreation, onNewCreation, onHome, homeDraftSeed, onHomeDraftSent, windowControls,
 }: Props) {
   const [draft, setDraft] = useState('');
+  const [retryTemplateId, setRetryTemplateId] = useState<string>();
+  const retryTemplate = presentationTemplates.find(item => item.id === retryTemplateId);
   const [failedFiles, setFailedFiles] = useState<File[]>();
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
@@ -164,6 +167,7 @@ export function ConversationWindow({
 
   function restoreDraft(input: TurnRequest) {
     setDraft(current => current || input.prompt);
+    setRetryTemplateId(input.templateId);
     if (input.files.length) setFailedFiles(input.files);
   }
 
@@ -432,12 +436,15 @@ export function ConversationWindow({
             <button type="button" disabled={removingSkill} aria-label={`Remove ${activeSkill.name}`} onClick={() => void removeSkill()}><HomeIcon name="close" /></button>
           </div>}</>}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
+          template={retryTemplate && { name: retryTemplate.name, remove: () => setRetryTemplateId(undefined) }}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async input => {
             setLocalError('');
             const notes = creationMode ? videoNotes : [];
-            await run.send(notes.length ? { ...input, plan: false, prompt: input.prompt || notes.map(videoNoteText).join('\n'), videoNotes: notes } : input);
+            const submission = { ...input, templateId: retryTemplate?.id };
+            await run.send(notes.length ? { ...submission, plan: false, prompt: input.prompt || notes.map(videoNoteText).join('\n'), videoNotes: notes } : submission);
+            setRetryTemplateId(undefined);
             if (notes.length) {
               setVideoNotes(current => current.filter(note => !notes.includes(note)));
               if (videoRequest?.note) setVideoRequest({ id: videoRequest.id });
