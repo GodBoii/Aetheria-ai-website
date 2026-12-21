@@ -7,6 +7,7 @@ import './workspace/workspace-shell.css';
 import type { OnboardingPreferences } from './onboarding/model';
 import { signOut } from './auth/session';
 import type { ApiRequest } from './account-api';
+import { storageKey as deviceKey } from './browser-device-preferences';
 import { getBrowserDeviceSettings, saveBrowserDeviceSettings, type DeviceSettings } from './onboarding/deviceSettings';
 import type { DeploymentProject } from './account/services/AccountServices';
 import type { CoderChatAction } from './coder/coder-model';
@@ -127,6 +128,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     const scheme = matchMedia(schemeQuery);
     const onSystemTheme = () => setTheme(scheme.matches ? 'light' : 'dark');
     const onStoredTheme = (event: StorageEvent) => {
+      if (event.key === deviceKey || event.key === null) setDevice(getBrowserDeviceSettings());
       if (event.key === themeKey && !followSystem) setTheme(readTheme());
     };
     if (followSystem) {
@@ -224,7 +226,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   }
 
   function startCoding(action: CoderChatAction) {
-    const files = action.file ? [new File([action.file.content], action.file.path.split('/').at(-1) || 'workspace.txt', { type: 'text/plain' })] : [];
+    const files = action.file ? [new File([action.file.content], action.file.path || 'workspace.txt', { type: 'text/plain' })] : [];
     openConversation({
       id: action.conversationId,
       coder: true,
@@ -270,7 +272,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   }
 
   function chooseTheme(next: Theme) {
-    if (followSystem) updateDevice({ ...device, followSystemTheme: false });
+    if (followSystem) updateDevice({ ...getBrowserDeviceSettings(), followSystemTheme: false });
     localStorage.setItem(themeKey, next);
     setTheme(next);
   }
@@ -305,7 +307,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
           onOpenWorkspace={openWorkspace}
         />
       </div>
-      <Suspense fallback={<div className="app-overlay-status" role="status">Opening conversation…</div>}>
+      <Suspense fallback={<div className="app-overlay-status" role="status" data-update-blocked>Opening conversation…</div>}>
       {conversations.map(conversation => (
         <ConversationWindow key={conversation.key} visible={visibleChat === conversation.key} composerActive={visibleChat === conversation.key && overlay === null}
           request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
