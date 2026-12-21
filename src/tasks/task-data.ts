@@ -217,7 +217,12 @@ function taskSchedule(draft: TaskDraft, intervalValue: number) {
   const nextRunDate = time ? new Date(`${date || localDate(now)}T${time}:00`) : null;
   if (nextRunDate && !Number.isFinite(nextRunDate.getTime())) throw new Error('Enter a valid date and time.');
   if (nextRunDate && !date && nextRunDate < now) nextRunDate.setDate(nextRunDate.getDate() + 1);
-  if (nextRunDate && !date) date = localDate(nextRunDate);
+  if (nextRunDate && !date) {
+    if (draft.repeat === 'weekdays') {
+      while (nextRunDate.getDay() === 0 || nextRunDate.getDay() === 6) nextRunDate.setDate(nextRunDate.getDate() + 1);
+    }
+    date = localDate(nextRunDate);
+  }
 
   if (draft.repeat === 'custom') {
     const intervalHours = { hours: 1, days: 24, weeks: 168 }[draft.intervalUnit];
