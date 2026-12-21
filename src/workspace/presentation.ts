@@ -1,9 +1,9 @@
 import type { ApiRequest } from '../account-api';
-import type { HistoryFile } from '../history/history-data';
+import { parseHistoryFiles, type HistoryFile } from '../history/history-data';
 import { isRecord } from '../onboarding/model';
 import { backendUrl } from '../runtime-config';
 
-export type Presentation = { filename: string } & ({ id: string; url?: string } | { id?: undefined; url: string });
+export type Presentation = { filename: string } & ({ id: string; url?: string } | { id?: undefined; url: string; upload?: { conversationId: string; fileId: string } });
 
 function address(value: unknown) {
   if (typeof value !== 'string' || !value.trim()) return;
@@ -51,6 +51,14 @@ export async function deckAddress(deck: Presentation, request: ApiRequest, signa
     const artifact = isRecord(result) ? result.artifact : null;
     const url = isRecord(artifact) && address(artifact.download_url ?? artifact.signed_url);
     if (url) return url.href;
+  }
+  if (deck.id === undefined && deck.upload) {
+    const { conversationId, fileId } = deck.upload;
+    const content = await request('/api/sessions/' + encodeURIComponent(conversationId) + '/content', { signal });
+    const file = parseHistoryFiles(content).find(item => item.id === fileId);
+    const renewed = file && uploadedPresentation(file);
+    if (!renewed) throw new Error('Upload unavailable');
+    return renewed;
   }
   if (deck.url) return deck.url;
   throw new Error('Download unavailable');
