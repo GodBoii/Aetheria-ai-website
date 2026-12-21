@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { DesignIcon } from './DesignTools';
 
 type Field = [label: string, property: string, kind: 'color' | 'px' | 'opacity' | string[]];
@@ -40,6 +41,19 @@ function hex(value: string) {
   return rgb ? '#' + rgb.slice(1).map(part => Number(part).toString(16).padStart(2, '0')).join('') : '#000000';
 }
 
+function ColorText({ label, value, change }: { label: string; value: string; change: (color: string) => void }) {
+  const [typing, setTyping] = useState<string>();
+  return <input aria-label={label + ' hex'} value={typing ?? value} maxLength={7}
+    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+    onBlur={() => setTyping(undefined)}
+    onChange={event => {
+      setTyping(event.target.value);
+      const color = event.target.value.trim();
+      if (/^#?[\da-f]{6}$/i.test(color)) change('#' + color.replace('#', ''));
+      else if (color.toLowerCase() === 'none') change('transparent');
+    }} />;
+}
+
 interface Props {
   styles: Record<string, string>;
   text?: string;
@@ -66,15 +80,7 @@ export function DesignInspector({ styles, text, onText, onStyle }: Props) {
           return <div className="design-paint" key={key}>{label}
             <div>
               <input type="color" aria-label={label} value={color} onChange={e => change(e.target.value)} />
-              <input key={value} aria-label={label + ' hex'} defaultValue={value === 'rgba(0, 0, 0, 0)' ? 'None' : color.toUpperCase()}
-                maxLength={7} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                onBlur={e => {
-                  const color = e.target.value.trim();
-                  if (color === e.target.defaultValue) return;
-                  if (/^#?[\da-f]{6}$/i.test(color)) change('#' + color.replace('#', ''));
-                  else if (color.toLowerCase() === 'none') change('transparent');
-                  else e.target.value = e.target.defaultValue;
-                }} />
+              <ColorText label={label} change={change} value={value === 'rgba(0, 0, 0, 0)' ? 'None' : color.toUpperCase()} />
             </div>
           </div>;
         }
