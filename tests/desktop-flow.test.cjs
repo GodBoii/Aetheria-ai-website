@@ -2423,9 +2423,11 @@ test('a hidden tab reconciles a lost final event on return without another send'
 test('local Stop keeps the composer busy until the server confirms cancellation', async t => {
     let run;
     let cancelled = false;
+    const received = Promise.withResolvers();
     const { page, errors } = await fixture(t, { width: 390, finished: true, onChat({ body, receipt }) {
         run = { conversationId: body.conversationId, messageId: body.id };
         receipt({});
+        received.resolve();
         return true;
     } });
     await page.route(backendOrigin + '/api/conversations/*/cancel', route => {
@@ -2439,7 +2441,8 @@ test('local Stop keeps the composer busy until the server confirms cancellation'
     await signIn(page);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Cancel my request');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.conversation-turn'));
+    // A queued prompt can be stopped locally before it reaches the server.
+    await received.promise;
     await page.getByRole('button', { name: 'Stop response', exact: true }).click();
     const stopping = page.getByRole('button', { name: 'Stopping response', exact: true });
     await stopping.waitFor();
@@ -3177,7 +3180,7 @@ test('Arsenal previews exclude sensitive fields and group only matching spreadsh
     await panel.getByText('Code ••••').waitFor();
     await panel.getByText('<svg onload=alert(1)>').waitFor();
     assert.equal(await panel.locator('img, svg[onload]').count(), 0);
-    assert.equal(await panel.getByRole('link', { name: 'example.test' }).getAttribute('href'), 'https://example.test/page');
+    assert.equal(await panel.getByRole('link', { name: 'example.test · Homepage' }).getAttribute('href'), 'https://example.test/');
     assert.doesNotMatch(await panel.textContent(), /secret|123456/);
     await panel.getByText('Spreadsheet activity · 2 results').waitFor();
     assert.equal(await panel.getByText('Sheet a', { exact: true }).count(), 2);
@@ -3409,7 +3412,13 @@ test('Design opens a deployed multi-file project directly and edits script-gener
     assert.match(files['index.html'], /src="app\/main.js"/);
     assert.doesNotMatch(files['index.html'], /design.invalid|data-editor-/);
     const previous = await page.locator('iframe[title="Sandboxed project preview"]').elementHandle();
-    await button('Reload').click();
+    await page.getByText('Unsaved', { exact: true }).waitFor();
+    const warning = page.waitForEvent('dialog');
+    const reload = button('Reload').click();
+    const dialog = await warning;
+    assert.match(dialog.message(), /Discard unsaved edits/);
+    await dialog.accept();
+    await reload;
     await previous.waitForElementState('hidden');
     await frame.getByText('Book a demo').waitFor();
     let copied;
@@ -3427,6 +3436,8 @@ test('Design opens a deployed multi-file project directly and edits script-gener
         } });
         return route.fallback();
     });
+    await frame.locator('#action').evaluate(node => { node.textContent = 'Late script update'; });
+    await frame.getByText('Book a demo').waitFor();
     await button('Save cloud copy').click();
     await button('Save').waitFor();
     await frame.getByText('Book a demo').waitFor();
@@ -3780,8 +3791,9 @@ test('Office attachments preview text and cell values with a download fallback',
         { name: 'workbook.xlsx', mimeType: 'application/octet-stream', buffer: zip({
             'xl/workbook.xml': `<workbook ${rel}><sheets><sheet name="Inventory" r:id="sheet"/></sheets></workbook>`,
             'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="sheet" Target="worksheets/sheet2.xml"/></Relationships>',
+            'xl/styles.xml': '<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="18"/></cellXfs></styleSheet>',
             'xl/sharedStrings.xml': '<sst><si><t>Parts</t><rPh><t>guide</t></rPh></si></sst>',
-            'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>商品</t><rPh><t>しょうひん</t></rPh></is></c><c r="C1"><v>24</v></c><c r="D1"><f>SUM(2,3)</f></c><c r="E1"><f>SUM(2,3)</f><v>5</v></c></row></sheetData></worksheet>',
+            'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>商品</t><rPh><t>しょうひん</t></rPh></is></c><c r="C1"><v>24</v></c><c r="D1"><f>SUM(2,3)</f></c><c r="E1"><f>SUM(2,3)</f><v>5</v></c></row><row r="5"><c r="A5" s="1"><v>46377</v></c><c r="B5" s="2"><v>0.3958333333333333</v></c></row></sheetData></worksheet>',
         }) },
         { name: 'slides.pptx', mimeType: 'application/octet-stream', buffer: zip({
             'ppt/presentation.xml': `<presentation ${rel}><sldIdLst><sldId r:id="slide"/></sldIdLst></presentation>`,
@@ -3804,7 +3816,9 @@ test('Office attachments preview text and cell values with a download fallback',
         if (name === 'document.docx') assert.equal(await dialog.getByText(/100/).textContent(), '100\t250\nNext\nLast');
         if (name === 'workbook.xlsx') {
             const table = dialog.getByRole('region', { name: 'Inventory' });
-            assert.deepEqual(await table.getByRole('cell').allTextContents(), ['Parts', '商品', '24', '=SUM(2,3)', '5']);
+            assert.equal(await table.getByRole('row').count(), 5);
+            assert.deepEqual((await table.getByRole('row').last().getByRole('cell').allTextContents()).slice(0, 2), ['Dec 21, 2026', '9:30 AM']);
+            assert.deepEqual(await table.getByRole('row').first().getByRole('cell').allTextContents(), ['Parts', '商品', '24', '=SUM(2,3)', '5']);
             await capture(page, 'workbook-preview-desktop');
         }
         await dialog.getByRole('button', { name: 'Close attachment preview' }).click();
@@ -4340,6 +4354,10 @@ test('the vault grid shows large images, first PDF pages and text snippets', asy
     await unreadable.scrollIntoViewIfNeeded();
     await unreadable.locator('.service-file-thumbnail svg').waitFor();
     await capture(page, 'files-grid-previews');
+    await page.getByRole('button', { name: 'Preview report.pdf' }).click();
+    const report = page.getByRole('dialog', { name: 'report.pdf' });
+    await report.locator('.pdf-text').getByText('First page of the vault PDF').waitFor();
+    await report.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Preview notes.txt' }).click();
     const preview = page.getByRole('dialog', { name: 'notes.txt' });
     await preview.getByText(/Download it to read the rest/).waitFor();
@@ -5037,8 +5055,11 @@ test('Account retains support drafts and source edits preserve comma-containing 
     const topics = ['Orders, archived', 'Returns'];
     let saved;
     await page.route(backendOrigin + '/api/memories**', route => {
-        if (route.request().method() === 'PUT') saved = route.request().postDataJSON();
-        return route.fulfill({ json: { memories: [{ memory_id: 'example', memory: 'Example', topics }] } });
+        if (route.request().method() === 'PUT') {
+            saved = route.request().postDataJSON();
+            return route.fulfill({ json: { ok: true, memory: { memory_id: 'example', memory: 'false', ...saved } } });
+        }
+        return route.fulfill({ json: { memories: [{ memory_id: 'example', memory: 'false', topics }] } });
     });
     await page.goto(origin);
     await signIn(page);
@@ -5054,6 +5075,7 @@ test('Account retains support drafts and source edits preserve comma-containing 
     await page.getByRole('button', { name: 'Save Changes' }).click();
     await page.getByText('Memory updated.').waitFor();
     assert.deepEqual(saved.topics, topics);
+    assert.equal(Object.hasOwn(saved, 'memory'), false);
     await support.click();
     assert.equal(await page.getByLabel('Give it a title').inputValue(), 'Draft report');
     assert.equal(await page.locator('.account-support textarea').inputValue(), 'Keep this message');
@@ -5179,4 +5201,262 @@ test('deleting the active conversation in History retires its composer', async t
     await page.getByRole('main', { name: 'Aetheria home' }).waitFor();
     assert.equal(await page.locator('.conversation-workspace').count(), 0);
     assert.deepEqual(errors, []);
+});
+
+test('audit regression: static homepage, sandbox module imports and excluded dependency', { skip: Boolean(process.env.TEST_DESKTOP_FLOW_URL) }, async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    const result = await page.evaluate(async () => {
+        const { planStaticSite, checkSite, renderSitePreview } = await import('/src/coder/coder-deployment.ts');
+        const { parseClone } = await import('/src/coder/coder-model.ts');
+        const plan = planStaticSite(['legal/index.html', 'home.html', 'base.css'].map(path => ({ path })));
+        const files = [
+            ['index.html', '<script type="module" src="js/app.js"></script>'],
+            ['js/app.js', "import {copy} from './copy.js'; document.body.textContent = copy;"],
+            ['js/copy.js', "export const copy = 'Imported successfully';"],
+        ].map(([path, content]) => ({ path, content_type: path.endsWith('js') ? 'text/javascript' : 'text/html',
+            content_base64: btoa(content) }));
+        const frame = document.createElement('iframe');
+        frame.sandbox.add('allow-scripts');
+        frame.id = 'check-imports';
+        frame.srcdoc = renderSitePreview(files);
+        document.body.append(frame);
+        return { entry: plan.entry, paths: plan.files.map(file => file.path), issues: checkSite(files.slice(0, 2)),
+            branch: parseClone('https://github.com/example/demo', 'topic/मराठी+docs').branch };
+    });
+    assert.equal(result.entry, 'home.html');
+    assert.ok(result.paths.includes('base.css'));
+    assert.equal(result.branch, 'topic/मराठी+docs');
+    assert.ok(result.issues.some(issue => issue.path === 'js/app.js' && issue.message.includes('copy.js')));
+    await page.frameLocator('#check-imports').getByText('Imported successfully').waitFor({ timeout: 5000 });
+});
+
+test('audit regression: source CSS references, multiple Sheets ranges and failed History links', { skip: Boolean(process.env.TEST_DESKTOP_FLOW_URL) }, async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    const result = await page.evaluate(async () => {
+        const { loadDesign } = await import('/src/workspace/design-site.ts');
+        const { readToolPreview } = await import('/src/workspace/tool-preview.ts');
+        const { resolveContent } = await import('/src/history/session-content.ts');
+        const documents = {
+            'index.html': '<section style="background-image:url(&quot;Hero Photo.svg&quot;)">Demo</section>',
+            'Hero Photo.svg': '<svg/>',
+        };
+        const signal = new AbortController().signal;
+        const site = await loadDesign({ kind: 'cloud', conversationId: 'test' }, async (url, { body }) =>
+            url.endsWith('/tree') ? { files: Object.keys(documents).map(path => ({ path })) } :
+                { content: documents[body.path] }, signal);
+        const saved = site.model.output(new Map([[0, { styles: { width: '300px' } }]]));
+        const sheets = readToolPreview('batch_read_ranges', {}, { kind: 'google_sheets_tool_output', preview_type: 'sheet_table',
+            inline: { tables: [{ range: 'A1', rows: [] }, { range: 'B2', rows: [['9:30 AM']] }] } }, false);
+        const retry = await resolveContent(async () => ({ content: [{ reference_id: 'file', content_type: 'upload' }] }),
+            'test', { id: 'upload-file', deferredId: 'item' }, signal).then(() => false, () => true);
+        return { saved, linked: site.preview.includes('data:image/svg+xml;base64,'), tables: sheets.tables, retry };
+    });
+    assert.equal(result.linked, true);
+    assert.match(result.saved, /Hero Photo.svg/);
+    assert.doesNotMatch(result.saved, /data:image/);
+    assert.equal(result.tables[1].rows[0][0], '9:30 AM');
+    assert.equal(result.retry, true);
+});
+
+test('audit regression: Coder downloads original bytes and keeps CRLF when editing', async t => {
+    const { page } = await fixture(t, { finished: true });
+    const files = {
+        'text.csv': Buffer.from([67, 97, 102, 233, 44, 128, 13, 10]),
+        'image.png': Buffer.from([137, 80, 78, 71, 0, 10]),
+        'edit.txt': Buffer.from('A\r\nB\r\n'),
+    };
+    const saved = Promise.withResolvers();
+    await page.route(backendOrigin + '/api/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith('/github/clone')) return route.fulfill({ json: { folder: 'demo' } });
+        if (path.endsWith('/workspace/tree')) return route.fulfill({ json: {
+            sandbox_id: 'first', files: Object.keys(files).map(path => ({ path })),
+        } });
+        if (path.endsWith('/workspace/file-content')) {
+            const name = route.request().postDataJSON().path;
+            const bytes = files[name];
+            return route.fulfill({ json: { content: bytes.toString(), content_base64: bytes.toString('base64'),
+                editable: name === 'edit.txt', is_binary: name === 'image.png', content_revision: 'one' } });
+        }
+        if (path.endsWith('/workspace/save-file')) {
+            saved.resolve(route.request().postDataJSON().content);
+            return route.fulfill({ json: { success: true, content_revision: 'two' } });
+        }
+        return route.fallback();
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Coder Workspace').click();
+    await button('GitHub').click();
+    await page.getByRole('textbox', { name: 'GitHub URL' }).fill('https://github.com/example/demo');
+    await button('Clone').click();
+    async function download(label) {
+        const pending = page.waitForEvent('download');
+        await button(label).click();
+        return fs.readFileSync(await (await pending).path());
+    }
+    for (const name of ['text.csv', 'image.png']) {
+        await button(name).click();
+        assert.deepEqual(await download('Download'), files[name]);
+    }
+    await button('edit.txt').click();
+    await button('Edit file').click();
+    const editor = page.getByLabel('Edit edit.txt');
+    await editor.fill('A\nB\n');
+    assert.equal(await button('Save').isDisabled(), true);
+    await editor.fill('A\nC\n');
+    assert.deepEqual(await download('Download draft'), Buffer.from('A\r\nC\r\n'));
+    await button('Save').click();
+    assert.equal(await saved.promise, 'A\r\nC\r\n');
+});
+
+test('audit regression: pending mic cancellation and composition keep a typed draft', async t => {
+    const { page, calls } = await fixture(t, { finished: true });
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: () => new Promise(() => {}) });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Start intelligent voice input').click();
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('你好');
+    await button('Cancel microphone request').click();
+    assert.equal(await input.inputValue(), '你好');
+    await input.evaluate(node => node.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', keyCode: 229, bubbles: true, cancelable: true,
+    })));
+    assert.equal(await input.inputValue(), '你好');
+    assert.equal(await button('Send message').isEnabled(), true);
+    assert.ok(!calls.some(call => call.event === 'send_message'));
+});
+
+test('audit regression: retries reuse successful uploads in the same composer', async t => {
+    const { page } = await fixture(t, { finished: true });
+    const attempts = [];
+    await page.route(backendOrigin + '/api/generate-upload-url', route => {
+        const name = route.request().postDataJSON().fileName;
+        attempts.push(name);
+        if (attempts.length === 2) return route.fulfill({ status: 503, json: { error: 'Second upload failed.' } });
+        return route.fulfill({ json: { signedURL: 'https://uploads.example.test/' + name, path: name } });
+    });
+    await page.route('https://uploads.example.test/*', route => route.fulfill({ status: 200 }));
+    await page.goto(origin);
+    await signIn(page);
+    const send = page.getByRole('button', { name: 'Send message', exact: true });
+    await page.locator('.home-composer input[type=file]').setInputFiles(['one.png', 'two.png'].map(name =>
+        ({ name, mimeType: 'image/png', buffer: fs.readFileSync(path.join(root, 'assets/icon.png')) })));
+    await send.click();
+    await page.getByText('Second upload failed.', { exact: true }).first().waitFor();
+    const transfer = page.waitForResponse(response => response.url().endsWith('/two.png') && response.request().method() === 'PUT');
+    await send.click();
+    await transfer;
+    assert.deepEqual(attempts, ['one.png', 'two.png', 'two.png']);
+});
+
+test('audit regression: a deleted task keeps unsaved edits available until dismissed', async t => {
+    const { page } = await fixture(t, { finished: true });
+    const task = { id: randomUUID(), text: 'Weekly totals', status: 'pending' };
+    let removed = false;
+    await page.route(supabaseOrigin + '/rest/v1/tasks*', route => {
+        if (route.request().method() === 'PATCH') removed = true;
+        return route.fulfill({ json: removed ? [] : [task] });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Tasks').click();
+    await button('Open Weekly totals').click();
+    await button('Edit').click();
+    const description = page.getByPlaceholder('Additional context...');
+    await description.fill('Recover this draft');
+    await button('Save Changes').click();
+    await page.getByText(/This task was deleted/).waitFor();
+    assert.equal(await description.inputValue(), 'Recover this draft');
+    assert.equal(await button('Save Changes').isDisabled(), true);
+    await page.keyboard.press('Escape');
+    await description.waitFor({ state: 'hidden' });
+    await button('Refresh tasks').waitFor();
+});
+
+test('audit regression: a combined text payload exceeding the socket limit remains editable', async t => {
+    const { page, calls } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.locator('.home-composer input[type=file]').evaluate(input => {
+        const data = new DataTransfer();
+        for (const name of ['a.txt', 'b.txt', 'c.txt']) {
+            data.items.add(new File(['x'.repeat(3600000)], name, { type: 'text/plain' }));
+        }
+        input.files = data.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await page.getByText(/This message is too large/).first().waitFor();
+    await page.getByRole('button', { name: 'Remove c.txt' }).waitFor();
+    assert.ok(!calls.some(call => call.event === 'send_message'));
+});
+
+test('audit regression: notification links restore a saved chat and footnotes stay in that reply', async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.route(backendOrigin + '/api/sessions/saved-chat/history', route => route.fulfill({ json: { runs: [
+        { run_id: 'report', user_message: 'Show report', content: 'Result[^1]\n\n[^1]: More details' },
+    ] } }));
+    await page.goto(origin + '/?conversation=saved-chat');
+    await signIn(page);
+    const mark = page.locator('a[data-footnote-ref]').first();
+    await mark.click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'user-content-fn-1');
+    await page.locator('a[data-footnote-backref]').first().click();
+    assert.equal(await mark.evaluate(node => node === document.activeElement), true);
+    assert.equal(new URL(page.url()).searchParams.has('conversation'), false);
+});
+
+test('audit regression: the camera lane switches back to Main when the camera ends', {
+    skip: Boolean(process.env.TEST_DESKTOP_FLOW_URL),
+}, async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    const labels = await page.evaluate(async () => {
+        const { newClip } = await import('/src/creation/editor/video-timeline.mjs');
+        const { makeTrack } = await import('/src/creation/editor/video-tracks.mjs');
+        const { trackLanes } = await import('/src/creation/editor/video-track-controls.mjs');
+        const root = document.createElement('div');
+        const camera = { name: 'Camera B', end: 4 };
+        trackLanes(root, { clips: [newClip('main', 12)], tracks: [makeTrack('B', camera, 'camera', 0)],
+            cuts: [{ source: 'B', time: 0 }] }, new Map([['B', camera]]));
+        return Array.from(root.querySelectorAll('button'), button => [button.textContent, Math.round(parseFloat(button.style.left) * .12)]);
+    });
+    assert.deepEqual(labels, [['Camera B', 0], ['Main', 4]]);
+});
+
+test('audit regression: task creation retries cannot confirm different instructions', async t => {
+    const { page } = await fixture(t, { finished: true });
+    let original;
+    await page.route(supabaseOrigin + '/rest/v1/tasks*', route => {
+        if (route.request().method() !== 'POST') return route.fulfill({ json: original ? [original] : [] });
+        if (original) return route.fulfill({ status: 409, json: { code: '23505', message: 'Duplicate' } });
+        original = route.request().postDataJSON();
+        return route.fulfill({ status: 503, json: { message: 'Response lost' } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Tasks').click();
+    await button('New task').click();
+    await page.getByLabel('Task Name').fill('Friday report');
+    const instructions = page.locator('.task-react-editor textarea').last();
+    await instructions.fill('Original instructions');
+    await button('Create Task').click();
+    await page.locator('.task-react-form-error').waitFor();
+    await instructions.fill('Corrected instructions');
+    await button('Create Task').click();
+    await page.getByText(/earlier task was created with different details/).waitFor();
+    assert.equal(await instructions.inputValue(), 'Corrected instructions');
+    await instructions.fill('Original instructions');
+    await button('Create Task').click();
+    await page.getByText('Task created.', { exact: true }).waitFor();
 });
