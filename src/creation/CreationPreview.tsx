@@ -7,8 +7,9 @@ import { DesktopCreationPanel } from './DesktopCreationPanel';
 
 type Point = [number, number];
 
-function VideoReview({ video, note, request, conversationId, active, canStage, onStage, desktop }: {
+function VideoReview({ video, note, onDraft, request, conversationId, active, canStage, onStage, desktop }: {
   video: ReviewVideo;
+  onDraft: (id?: string) => void;
   note?: VideoNote;
   request: ApiRequest;
   conversationId: string;
@@ -30,6 +31,9 @@ function VideoReview({ video, note, request, conversationId, active, canStage, o
   const [strokes, setStrokes] = useState<Point[][]>(note?.strokes ?? []);
   const [inProgress, setInProgress] = useState<Point[]>([]);
   const [comment, setComment] = useState(note?.comment ?? '');
+  useEffect(() => {
+    onDraft(comment || strokes.length ? video.id : undefined);
+  }, [comment, strokes, video.id, onDraft]);
   const [staged, setStaged] = useState(false);
 
   useEffect(() => {
@@ -202,12 +206,13 @@ export function CreationPreview({ videos, request, conversationId, active, runni
   onSelect: (id: string) => void;
 }) {
   const heading = useId();
-  const video = videos.find(item => item.id === videoRequest?.id) ?? videos.at(-1);
+  const [pinned, setPinned] = useState<string>();
+  const video = videos.find(item => item.id === (videoRequest?.id ?? pinned)) ?? videos.at(-1);
   const revisions = videos.length > 1 && <select aria-label="Video to review" value={video?.id} onChange={event => onSelect(event.currentTarget.value)}>
         {videos.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </select>;
   const note = videoRequest?.note?.artifactId === video?.id ? videoRequest?.note : undefined;
-  const player = video && <VideoReview key={JSON.stringify([video.id, note])} note={note} video={video} request={request} conversationId={conversationId}
+  const player = video && <VideoReview onDraft={setPinned} key={JSON.stringify([video.id, note])} note={note} video={video} request={request} conversationId={conversationId}
     active={active} canStage={canStage} onStage={onStage} desktop={Boolean(desktop)} />;
   if (desktop) return <DesktopCreationPanel {...desktop} request={request} conversationId={conversationId} video={video}>
     {player ? <>{revisions}{player}</> : <div className="creation-desktop-empty" role="status">
