@@ -43,7 +43,7 @@ function ToolDetails({ name, preview, request }: { name: string; preview: ToolPr
   const [state, setState] = useState<'initial' | 'open' | 'closed'>('initial');
   const open = state === 'open';
   if (preview.kind === 'summary' && !preview.summary && !preview.lines.length && !preview.link
-    && !preview.table?.columns.length && !preview.table?.rows.length) {
+    && !preview.tables?.length) {
     return <div className="reasoning-tool">
       <div className="reasoning-tool-row"><ToolIcon preview={preview} /><strong>{name}</strong></div>
     </div>;
