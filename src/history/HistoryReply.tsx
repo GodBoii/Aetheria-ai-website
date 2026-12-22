@@ -102,7 +102,7 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage, brows
               <textarea ref={editor} aria-label="Ask anything" placeholder="Ask anything" rows={1}
                 enterKeyHint="send" value={draft} readOnly={submitting} onChange={event => setDraft(event.target.value)}
                 onKeyDown={event => {
-                  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                   event.preventDefault();
                   if (canSubmit) event.currentTarget.form?.requestSubmit();
                 }} />
