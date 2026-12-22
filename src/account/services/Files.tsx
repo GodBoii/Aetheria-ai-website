@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ApiRequest } from '../../account-api';
 import { ServiceDialog, ServiceError, ServiceHeader, ServiceIcon } from './ServiceControls';
 import { dateText, errorText, list, object, optionalText, sizeText, useServiceData } from './service-data';
@@ -168,18 +168,23 @@ function VaultThumbnail({ file, request }: { file: VaultFile; request: ApiReques
   </div>;
 }
 
+const PdfPreview = lazy(() => import('../../workspace/PdfAttachmentPreview'));
+
 function PreviewMedia({ preview, name }: { preview: Exclude<FilePreview, { kind: 'text' }>; name: string }) {
+  const pdf = useMemo(() => preview.kind === 'pdf' ? new File([preview.blob], name, { type: 'application/pdf' }) : null, [preview, name]);
   const [url, setUrl] = useState('');
   useEffect(() => {
+    if (preview.kind === 'pdf') return;
     const next = URL.createObjectURL(preview.blob);
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [preview.blob]);
+  if (pdf) return <Suspense fallback="Opening PDF…"><PdfPreview file={pdf} /></Suspense>;
   if (!url) return null;
   if (preview.kind === 'image') return <img className="service-file-media" src={url} alt={name} />;
   if (preview.kind === 'video') return <video className="service-file-media" src={url} controls aria-label={name} />;
   if (preview.kind === 'audio') return <audio className="service-file-media" src={url} controls aria-label={name} />;
-  return <iframe className="service-pdf-preview" src={url} title={name} sandbox="" />;
+  return null;
 }
 
 function Preview({ file, request, onClose, onDownload }: {
@@ -311,7 +316,7 @@ export function Files({ request }: { request: ApiRequest }) {
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
     } catch (error) {
       setNotice({ message: errorText(error), error: true });
-      if (preview?.id === file.id) setPreview(undefined);
+      setPreview(current => current?.id === file.id ? undefined : current);
     }
   }
 
