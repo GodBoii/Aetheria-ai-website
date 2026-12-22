@@ -50,7 +50,7 @@ interface Props {
   settings: DeviceSettings;
   onPreferencesSaved: (preferences: OnboardingPreferences) => void;
   onSettingsChanged: (settings: DeviceSettings) => void;
-  onThemeChanged: (theme: Theme) => void;
+  onThemeChanged: (theme: Theme, source: HTMLSelectElement) => void;
   onSignOut: () => Promise<void>;
   onStartCoding: (project: DeploymentProject, origin?: WaveOrigin) => void;
   openingWave?: WaveOrigin;
