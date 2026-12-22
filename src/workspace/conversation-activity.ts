@@ -28,11 +28,13 @@ function appendActivity(entries: ActivityEntry[], event: Record<string, unknown>
     }
     if (previous?.kind !== 'terminal' || previous.exit !== undefined) return entries;
     const exit = channel === 'sandbox-command-finished' && typeof event.exit_code === 'number' ? event.exit_code : undefined;
-    const text = exit === undefined ? activityText(event.tail)
-      : [activityText(event.stdout).slice(-8192), activityText(event.stderr).slice(-8192)].filter(Boolean).join('\n');
+    const streams = exit === undefined ? [activityText(event.tail)] : [activityText(event.stdout), activityText(event.stderr)];
+    const parts = streams.filter(Boolean);
+    const limit = Math.floor(8192 / Math.max(parts.length, 1));
+    const text = parts.map(part => part.length > limit ? '[Earlier output truncated]\n' + part.slice(32 - limit) : part).join('\n');
     if (!text && exit === undefined) return entries;
     const updated = entries.slice();
-    updated[index] = { ...previous, text: text.slice(-8192) || previous.text, exit };
+    updated[index] = { ...previous, text: text || previous.text, exit };
     return updated;
   }
   const type = activityText(event.step_type) || activityText(event.type) || activityText(event.event) || channel;
