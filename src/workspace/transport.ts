@@ -13,7 +13,8 @@ export interface ChatFile {
   path?: string;
 }
 
-export async function prepareMessageFiles(files: readonly File[], request: ApiRequest, signal: AbortSignal, ultra: boolean) {
+export async function prepareMessageFiles(files: readonly File[], request: ApiRequest, signal: AbortSignal, ultra: boolean,
+  uploaded = new WeakMap<File, ChatFile>()) {
   if (files.length > maxAttachments) throw new Error(`Attach up to ${maxAttachments} files.`);
   for (const file of files) {
     const error = attachmentError(file, ultra);
@@ -30,6 +31,11 @@ export async function prepareMessageFiles(files: readonly File[], request: ApiRe
       signal.throwIfAborted();
       continue;
     }
+    const existing = uploaded.get(file);
+    if (existing) {
+      attachments.push(existing);
+      continue;
+    }
     const upload = await request('/api/generate-upload-url', { method: 'POST', body: { fileName: file.name }, signal });
     if (!isRecord(upload) || typeof upload.signedURL !== 'string' || typeof upload.path !== 'string') {
       throw new Error(`Could not upload ${file.name}.`);
@@ -41,7 +47,9 @@ export async function prepareMessageFiles(files: readonly File[], request: ApiRe
       signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
     });
     if (!transferred.ok) throw new Error(`Could not upload ${file.name}.`);
-    attachments.push({ name: file.name, type, path: upload.path, isText: false });
+    const attachment = { name: file.name, type, path: upload.path, isText: false };
+    uploaded.set(file, attachment);
+    attachments.push(attachment);
   }
   return { attachments, inline };
 }
@@ -53,14 +61,12 @@ export function watchWorkspace(conversationId: string, refresh: () => void, onOf
   const connection = shared ? { socket: shared } : createChatConnection(conversationId);
   const { socket } = connection;
   let disposed = false;
-  let connected = socket.connected;
   function update(value: unknown) {
     if (isRecord(value) && value.conversationId === conversationId && value.filesChanged === true) refresh();
   }
   function connect() {
     onOffline(false);
-    if (connected) refresh();
-    connected = true;
+    refresh();
   }
   function offline() {
     if (!disposed) onOffline(true);
@@ -124,11 +130,16 @@ export function createChatConnection(conversationId: string) {
     signal?.throwIfAborted();
     if (!socket.connected) throw new Error('The chat connection was interrupted. Try again.');
     const authenticated = { ...payload, accessToken: data.session.access_token, deviceType: 'web', supports_user_questions: true };
-    if (event !== 'send_message' || payload.type) {
-      socket.emit(event, event === 'submit_user_answers' ? authenticated : JSON.stringify(authenticated));
+    const acknowledged = event === 'send_message' && !payload.type;
+    const body = JSON.stringify(acknowledged ? { ...authenticated, supports_send_ack: true } : authenticated);
+    // Socket.IO wraps the JSON string in another JSON array on the wire.
+    if (new Blob([JSON.stringify([event, body])]).size > 10 * 1024 * 1024 - 1024) {
+      throw new Error('This message is too large. Remove attachments or split it into smaller messages.');
+    }
+    if (!acknowledged) {
+      socket.emit(event, event === 'submit_user_answers' ? authenticated : body);
       return;
     }
-    const body = JSON.stringify({ ...authenticated, supports_send_ack: true });
     onEmit?.();
     let receipt: unknown;
     try {
