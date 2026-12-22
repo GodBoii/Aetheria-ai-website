@@ -13,13 +13,13 @@ const data = (type: string, text: string) => 'data:' + type + ';base64,' + base6
 const encode = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c');
 const policy = "default-src 'none'; script-src 'unsafe-inline' data: https:; style-src 'unsafe-inline' data: https:; img-src https: data: blob:; font-src https: data:; media-src data: blob: https:; connect-src data:; form-action 'none'; base-uri https://design.invalid";
 
-export async function loadDesign(source: Source, request: ApiRequest, signal: AbortSignal, page?: string) {
+export async function loadDesign(source: Source, request: ApiRequest, signal: AbortSignal, page?: { path: string; fragment?: string }) {
   const rows = await loadFileRows(source, request, signal);
   const build = rows.find(row => /^(dist|build|out)\/index\.html?$/i.test(row.path));
   const compiled = build && rows.some(row => /\.(tsx?|jsx|vue|svelte)$/i.test(row.path));
   const plan = planStaticSite(compiled ? rows.filter(row => row.path.startsWith(build.path.split('/')[0] + '/')) : rows, 'design');
   const pages = plan.files.filter(file => file.content_type === 'text/html' && file.path === file.sourcePath.slice(plan.folder.length));
-  const current = pages.find(file => file.sourcePath === (page ?? plan.entry));
+  const current = pages.find(file => file.sourcePath === (page?.path ?? plan.entry));
   if (!current) throw new Error('The requested page is no longer available.');
   const entry = await readFile(source, current.sourcePath, request, signal);
   if (entry.truncated || entry.binary) throw new Error('The website entry is too large or is not HTML.');
@@ -46,12 +46,13 @@ export async function loadDesign(source: Source, request: ApiRequest, signal: Ab
   }
 
   async function rewriteCss(text: string, path: string, stack: string[]) {
-    const refs = [...text.matchAll(/(?:url\(\s*|@import\s+)(["']?)([^"'()\s]+)\1/gi)];
+    const refs = [...text.matchAll(/(?:url\(\s*|@import\s+)(?:"([^"]+)"|'([^']+)'|([^"'()\s]+))/gi)];
     for (const match of refs.reverse()) {
-      const key = resolve(match[2], path);
+      const reference = match[1] ?? match[2] ?? match[3];
+      const key = resolve(reference, path);
       if (!key) continue;
-      const offset = match.index + match[0].indexOf(match[2], match[0].startsWith('@') ? 7 : 4);
-      text = text.slice(0, offset) + await asset(key, stack) + text.slice(offset + match[2].length);
+      const offset = match.index + match[0].lastIndexOf(reference);
+      text = text.slice(0, offset) + await asset(key, stack) + text.slice(offset + reference.length);
     }
     return text;
   }
@@ -147,11 +148,11 @@ export async function loadDesign(source: Source, request: ApiRequest, signal: Ab
   }
   const assetUrls = Object.fromEntries([...urls].filter(([key]) => /\.(json|svg|png|webp|jpe?g|gif)$/i.test(key))
     .map(([key, value]) => [new URL(key, root).pathname, value]));
-  const config = encode({ token, marker: model.marker, properties, assetUrls }).replaceAll('&', '&amp;').replaceAll("'", '&#39;');
+  const config = encode({ token, fragment: page?.fragment, marker: model.marker, properties, assetUrls }).replaceAll('&', '&amp;').replaceAll("'", '&#39;');
   const base = new URL(current.path.split('/').map(encodeURIComponent).join('/'), root).href;
   const prefix = `<meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><base href="${base}"><script data-config='${config}'>${bridge}</script><script type="importmap">${encode({ imports })}</script>`;
   const preview = serialize(model.doc).replace(/<head(?:\s[^>]*)?>/i, head => head + prefix);
-  return { model, preview, token, pages, path: current.sourcePath, revision: entry.revision, missing: [...missing], count: urls.size + 1,
+  return { model, preview, token, pages, fragment: page?.fragment, path: current.sourcePath, revision: entry.revision, missing: [...missing], count: urls.size + 1,
     files: rows.filter(row => !row.directory) };
 }
 
