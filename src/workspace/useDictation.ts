@@ -260,7 +260,7 @@ export function useComposerVoice({ request, active, onText, onError }: {
         setStatus({ mode: 'smart', phase: 'transcribing' });
         void audioWav(new Blob(chunks, { type: mimeType })).then(audio => {
           signal.throwIfAborted();
-          return request('/api/mic/transcribe', { method: 'POST', body: { audio, format: 'wav', language: /^[a-z]{2}(?=-|$)/.exec(navigator.language.toLowerCase())?.[0] ?? '' }, signal });
+          return request('/api/mic/transcribe', { timeoutMs: 105_000, method: 'POST', body: { audio, format: 'wav', language: /^[a-z]{2}(?=-|$)/.exec(navigator.language.toLowerCase())?.[0] ?? '' }, signal });
         }).then(result => {
           if (signal.aborted) return;
           const text = isRecord(result) ? result.text ?? result.raw_text : null;
@@ -283,7 +283,13 @@ export function useComposerVoice({ request, active, onText, onError }: {
 
   function toggle(mode: VoiceMode) {
     if (current.current) {
-      if (current.current.mode === mode && status?.phase === 'listening') current.current.stop();
+      const session = current.current;
+      if (session.mode !== mode) return;
+      if (status?.phase === 'listening') session.stop();
+      else if (status?.phase === 'starting') {
+        finish(session);
+        session.cancel();
+      }
       return;
     }
     if (!active) return;
