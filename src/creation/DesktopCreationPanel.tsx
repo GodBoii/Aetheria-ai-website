@@ -9,7 +9,7 @@ type Catalog = ReturnType<typeof readCreationSkills>;
 export type VideoSkill = Catalog['skills'][number];
 type Skill = VideoSkill;
 const automatic: Skill = { id: '', name: 'Automatic', instructions: 'The video agent chooses its workflow for each request.' };
-const focusable = 'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), video[controls]';
+const focusable = 'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), video[controls], [tabindex="0"]';
 
 export function DesktopCreationPanel({ request, conversationId, children, heading, expanded, onExpand, onClose, video,
   onSkillChanged, skillRequest, selectedSkillId = '' }: {
