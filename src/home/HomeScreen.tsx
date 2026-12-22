@@ -25,7 +25,7 @@ interface HomeScreenProps {
   theme: 'dark' | 'light';
   prompt: string;
   onDraftChange: (prompt: string) => void;
-  onToggleTheme: () => void;
+  onToggleTheme: (source: HTMLButtonElement) => void;
   onOpenWorkspace: (request: HomeRequest) => void;
 }
 
@@ -61,7 +61,7 @@ export function WindowControls({ theme, onToggleTheme }: Pick<HomeScreenProps, '
         <HomeIcon name="down" />
       </button>
       <div className="home-window-actions" id="home-window-actions">
-        <button type="button" aria-label="Toggle Theme" title={theme === 'dark' ? 'Light appearance' : 'Dark appearance'} onClick={onToggleTheme}>
+        <button type="button" aria-label="Toggle Theme" title={theme === 'dark' ? 'Light appearance' : 'Dark appearance'} onClick={event => onToggleTheme(event.currentTarget)}>
           <HomeIcon name={theme === 'dark' ? 'sun' : 'moon'} />
         </button>
         {document.fullscreenEnabled && (
