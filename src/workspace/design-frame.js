@@ -1,6 +1,6 @@
 // Runs in the opaque preview origin before any project code.
 (() => {
-  const { marker, assetUrls, properties, token } = JSON.parse(document.currentScript.dataset.config);
+  const { marker, fragment, assetUrls, properties, token } = JSON.parse(document.currentScript.dataset.config);
   document.currentScript.remove();
   const { port1: port, port2 } = new MessageChannel();
   parent.postMessage({ type: 'design-ready', token }, '*', [port2]);
@@ -89,7 +89,7 @@
         ? node.textContent : undefined;
       const label = (node.getAttribute('aria-label') || node.getAttribute('alt') || node.textContent || node.localName).trim().replace(/\s+/g, ' ').slice(0, 70);
       const hint = (node.id ? '#' + node.id : '') + Array.from(node.classList, name => '.' + name).join('');
-      list.push({ id, parent: ids.get(node.parentElement), tag: node.localName, label, text, hint });
+      list.push({ id, anchor: node.id, parent: ids.get(node.parentElement), tag: node.localName, label, text, hint });
     }
     selected = selected.filter(id => items.has(id));
     observePins();
@@ -128,7 +128,7 @@
       return;
     }
     const url = new URL(href, document.baseURI);
-    if (url.origin === 'https://design.invalid') send({ type: 'navigate', path: decodeURIComponent(url.pathname.slice(1)) });
+    if (url.origin === 'https://design.invalid') send({ type: 'navigate', path: decodeURIComponent(url.pathname.slice(1)), fragment: decodeURIComponent(url.hash.slice(1)) });
   });
   function setMode(value) {
     mode = value;
@@ -173,6 +173,7 @@
       hovered = items.get(data.hover);
       hovered?.setAttribute('data-design-hover', '');
     }
+    if (data.fragment) document.getElementById(data.fragment)?.scrollIntoView();
     if (data.mode) {
       setMode(data.mode);
       refresh();
@@ -204,6 +205,10 @@
   addEventListener('error', event => {
     if (event.target instanceof HTMLScriptElement || event instanceof ErrorEvent) send({ type: 'script-error' });
   }, true);
+  if (fragment) addEventListener('load', () => {
+    setMode('play');
+    document.getElementById(fragment)?.scrollIntoView();
+  }, { once: true });
   addEventListener('DOMContentLoaded', () => {
     refresh();
     let pending = false;
