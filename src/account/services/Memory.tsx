@@ -145,14 +145,15 @@ export function Memory({ request }: { request: ApiRequest }) {
     if (!editor || pending) return;
     const data = new FormData(event.currentTarget);
     const value = (key: string) => optionalText(data.get(key)) ?? '';
-    const raw = value('memory');
-    if (!raw) {
+    const raw = String(data.get('memory') ?? '');
+    if (!raw.trim()) {
       setNotice({ message: 'Memory content is required.', error: true });
       return;
     }
     const decoded = parseText(raw);
     const body = {
-      memory: decoded === null ? raw : decoded,
+      ...(editor.kind === 'edit' && raw === contentText(editor.row.memory).replace(/\r\n?/g, '\n')
+        ? {} : { memory: decoded === null ? raw : decoded }),
       input: value('input') || null,
       agent_id: value('agent') || null,
       team_id: value('team') || null,
@@ -163,7 +164,8 @@ export function Memory({ request }: { request: ApiRequest }) {
     setPending(true);
     setNotice(undefined);
     try {
-      await request(path, { method: editor.kind === 'edit' ? 'PUT' : 'POST', body });
+      const result = object(await request(path, { method: editor.kind === 'edit' ? 'PUT' : 'POST', body }));
+      if (result?.ok !== true || !result.memory) throw new Error('Memory was not saved. Copy your draft before refreshing.');
       setNotice({ message: editor.kind === 'edit' ? 'Memory updated.' : 'Memory saved.' });
       closeEditor();
       refresh();
