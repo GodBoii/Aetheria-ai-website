@@ -11,6 +11,35 @@ body { margin: 0; min-width: 280px; }
 button, input, select, textarea { font: inherit; }
 [hidden] { display: none !important; }
 
+/* Reveal the next appearance from the theme control over the previous page. */
+:root[data-theme-transition]::view-transition-group(root),
+:root[data-theme-transition]::view-transition-old(root) {
+  animation: none;
+}
+
+:root[data-theme-transition]::view-transition-image-pair(root) { isolation: isolate; }
+:root[data-theme-transition]::view-transition-old(root),
+:root[data-theme-transition]::view-transition-new(root) { mix-blend-mode: normal; }
+
+:root[data-theme-transition]::view-transition-new(root) {
+  animation: theme-reveal 600ms cubic-bezier(.22, .8, .25, 1) both;
+}
+
+:root[data-theme-transition='dark']::view-transition-new(root) {
+  animation-duration: 680ms;
+}
+
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--theme-reveal-x) var(--theme-reveal-y)); }
+  to { clip-path: circle(var(--theme-reveal-radius) at var(--theme-reveal-x) var(--theme-reveal-y)); }
+}
+
+:root[data-theme-transition]::view-transition { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme-transition]::view-transition-new(root) { animation: none; }
+}
+
 .app-startup {
   min-height: 100dvh;
   display: grid;
