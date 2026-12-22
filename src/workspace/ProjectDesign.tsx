@@ -19,11 +19,11 @@ interface Props {
 export default function ProjectDesign(props: Props) {
   const { source, request, onClose } = props;
   const [device, setDevice] = useState({ width: 0, height: 0 });
-  const [page, setPage] = useState<string>();
+  const [page, setPage] = useState<{ path: string; fragment?: string }>();
   const load = useCallback((signal: AbortSignal) => loadDesign(source, request, signal, page), [source, request, page]);
   const { state, refresh } = useServiceData(load);
   function reload() { props.invalidate?.(); refresh(); }
-  if (state.kind === 'ready') return <Canvas key={state.value.token} {...props} device={device} setDevice={setDevice} site={state.value} refresh={reload} navigate={setPage} />;
+  if (state.kind === 'ready') return <Canvas key={state.value.token} {...props} device={device} setDevice={setDevice} site={state.value} refresh={reload} navigate={(path, fragment) => setPage({ path, fragment })} />;
   return <Loading error={state.kind === 'error' ? state.message : undefined} retry={reload} close={onClose} />;
 }
 
@@ -41,7 +41,7 @@ function Loading({ error, retry, close }: { error?: string; retry: () => void; c
 function Canvas({ device, setDevice, userId, source, request, site, refresh, navigate, onClose, onSubmit, onCopied }: Props & {
   device: { width: number; height: number };
   setDevice: (device: { width: number; height: number }) => void;
-  site: DesignSite; refresh: () => void; navigate: (path: string) => void;
+  site: DesignSite; refresh: () => void; navigate: (path: string, fragment?: string) => void;
 }) {
   const revision = useRef(site.revision);
   const [busy, setBusy] = useState(false);
