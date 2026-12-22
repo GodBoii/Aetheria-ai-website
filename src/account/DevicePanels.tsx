@@ -1,5 +1,5 @@
 import { ToolPreferences } from '../workspace/ToolSettings';
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { PerformanceCookieSetting } from '../PerformanceCookies';
 import {
   accountDeviceOptions, getBrowserDeviceSettings, type DeviceSettings, unavailableReason,
@@ -30,11 +30,21 @@ export function DevicePanels({ section, settings, theme, onChange, onTheme }: Pr
   );
   const [message, setMessage] = useState('');
 
+  useEffect(() => {
+    const refresh = () => setPermission('Notification' in window ? Notification.permission : null);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+
   async function change(key: OptionKey, value: boolean) {
     setMessage('');
     try {
-      if (key === 'nativeNotifications' && value && 'Notification' in window && Notification.permission !== 'granted') {
-        const next = await Notification.requestPermission();
+      if (key === 'nativeNotifications' && value && 'Notification' in window) {
+        const next = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
         setPermission(next);
         value = next === 'granted';
         if (!value) setMessage('Allow notifications in your browser settings to receive alerts.');
