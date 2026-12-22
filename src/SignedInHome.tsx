@@ -1,4 +1,5 @@
 import { Component, useEffectEvent, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { User } from '@supabase/supabase-js';
 import { HomeScreen, WindowControls, type HomeRequest } from './home/HomeScreen';
 import { RunningChatsProvider } from './home/RunningChats';
@@ -82,6 +83,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const followSystem = device.followSystemTheme;
   const manualTheme = useRef(readTheme());
   const [theme, setTheme] = useState<Theme>(() => followSystem ? matchMedia(schemeQuery).matches ? 'light' : 'dark' : readTheme());
+  const themeTransition = useRef<{ transition: ViewTransition; next: Theme } | null>(null);
   const startsInTasks = preferences.start === 'tasks';
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [visibleChat, setVisibleChat] = useState<string | null>(null);
@@ -293,13 +295,55 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     setDevice(settings);
   }
 
-  function chooseTheme(next: Theme) {
-    if (followSystem) updateDevice({ ...getBrowserDeviceSettings(), followSystemTheme: false });
-    manualTheme.current = next;
-    try { localStorage.setItem(themeKey, next); } catch { /* Keep the preference for this session. */ }
-    setTheme(next);
+  function chooseTheme(next: Theme, source = document.activeElement) {
+    const applyTheme = () => {
+      if (followSystem) updateDevice({ ...getBrowserDeviceSettings(), followSystemTheme: false });
+      manualTheme.current = next;
+      try { localStorage.setItem(themeKey, next); } catch { /* Keep the preference for this session. */ }
+      setTheme(next);
+    };
+
+    const root = document.documentElement;
+    const clearReveal = () => {
+      delete root.dataset.themeTransition;
+      root.style.removeProperty('--theme-reveal-x');
+      root.style.removeProperty('--theme-reveal-y');
+      root.style.removeProperty('--theme-reveal-radius');
+    };
+    themeTransition.current?.transition.skipTransition();
+    themeTransition.current = null;
+    if (next === theme || !document.startViewTransition || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      clearReveal();
+      applyTheme();
+      return;
+    }
+
+    const rect = source?.getBoundingClientRect();
+    const x = rect?.width ? rect.left + rect.width / 2 : innerWidth / 2;
+    const y = rect?.height ? rect.top + rect.height / 2 : innerHeight / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.style.setProperty('--theme-reveal-x', `${x}px`);
+    root.style.setProperty('--theme-reveal-y', `${y}px`);
+    root.style.setProperty('--theme-reveal-radius', `${radius + 1}px`);
+    root.dataset.themeTransition = next;
+
+    const transition = document.startViewTransition(() => {
+      if (themeTransition.current?.transition === transition) flushSync(applyTheme);
+    });
+    themeTransition.current = { transition, next };
+    // Resizing or switching tabs can skip the animation; the theme still applies.
+    void transition.ready.catch(() => undefined);
+    const finish = () => {
+      if (themeTransition.current?.transition !== transition) return;
+      themeTransition.current = null;
+      clearReveal();
+    };
+    void transition.finished.then(finish, error => {
+      finish();
+      console.error('Could not apply theme preference', error);
+    });
   }
-  const toggleTheme = () => chooseTheme(theme === 'dark' ? 'light' : 'dark');
+  const toggleTheme = (source: HTMLButtonElement) => chooseTheme((themeTransition.current?.next ?? theme) === 'dark' ? 'light' : 'dark', source);
 
   const avatar = user.user_metadata.avatar_url ?? user.user_metadata.picture;
   const avatarUrl = typeof avatar === 'string' && /^https:\/\//i.test(avatar) ? avatar : null;
