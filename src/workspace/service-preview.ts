@@ -80,7 +80,8 @@ export function servicePreview(name: string, value: unknown, parameters: unknown
     const url = resultUrl(output.url || record(output.data).url || args.url);
     if (url) {
       const page = new URL(url);
-      add(page.hostname, page.pathname, page.origin + page.pathname);
+      if (page.search || page.hash) add(page.hostname + ' · Homepage', '', page.origin);
+      else add(page.hostname + page.pathname, '', page.href);
     }
     return list('Browsed websites', 'websites');
   }
