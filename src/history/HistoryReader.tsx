@@ -118,7 +118,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
     }
   }
   const replyActions = useReplyActions(title, [
-    ...(details?.turns.map(({ id, question, answer }) => ({ id, prompt: question, answer, files: [] })) ?? []),
+    ...(details?.turns.map(({ id, question, answer, error }) => ({ id, prompt: question, answer, error, files: [] })) ?? []),
     ...run.turns.filter(turn => turn.id !== run.activeTurnId),
   ], async () => {
     let before = details?.beforeTurn;
@@ -128,7 +128,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
       pages.push(page);
       before = page.beforeTurn;
     }
-    return pages.reverse().flatMap(page => page.turns.map(({ id, question, answer }) => ({ id, prompt: question, answer, files: [] })));
+    return pages.reverse().flatMap(page => page.turns.map(({ id, question, answer, error }) => ({ id, prompt: question, answer, error, files: [] })));
   }, async (items, conversation) => {
     const image = /^```image[ \t]*\r?\n([\w-]+)\s*```[ \t]*$/gm;
     const needsImages = items.some(item => item.answer.match(image));
@@ -230,7 +230,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                 <PromptActions prompt={question} actions={replyActions} />
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={activity} theme={theme} request={request} />
-                  {answer && <><MessageMarkdown text={answer} session={{ id: sessionId, request }} /><ReplyActions turn={{ prompt: question, answer, files: [] }} actions={replyActions} /></>}
+                  {answer && <><MessageMarkdown text={answer} session={{ id: sessionId, request }} /><ReplyActions turn={{ prompt: question, answer, error, files: [] }} actions={replyActions} /></>}
                   {error && (
                     <TurnFailure message={error} className="history-error">
                       {retryId && canReply && index === details.turns.length - 1 && !run.turns.length &&
