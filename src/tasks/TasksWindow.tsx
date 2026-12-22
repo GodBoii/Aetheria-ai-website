@@ -202,6 +202,8 @@ export function TasksWindow({ theme, userId, onClose, initialTaskId, onTasksChan
 
   const selectedId = 'id' in view ? view.id : undefined;
   const selected = selectedId && (tasks.kind === 'loaded' ? tasks.items.find(task => task.id === selectedId) : lastTask.current);
+  const deleted = selectedId && !selected && tasks.kind === 'loaded';
+  const editing = selected || lastTask.current;
   const dialogError = message?.kind === 'failure' ? message.text : undefined;
 
   return (
@@ -263,9 +265,10 @@ export function TasksWindow({ theme, userId, onClose, initialTaskId, onTasksChan
           onToggleStatus={() => toggle(selected)}
           onDelete={() => changeView({ kind: 'delete', id: selected.id })}
           onShowOutput={() => changeView({ kind: 'output', id: selected.id })} />}
-      {selected && view.kind === 'edit' &&
-        <TaskEditor task={selected} busy={busy} error={dialogError} onClose={() => changeView({ kind: 'detail', id: selected.id })}
-          onSave={(draft, id) => edit(draft, id, selected)} />}
+      {editing && view.kind === 'edit' &&
+        <TaskEditor task={editing} missing={Boolean(deleted)} busy={busy} error={deleted ? 'This task was deleted. Copy your edits before closing.' : dialogError}
+          onClose={() => deleted ? closeDialog() : changeView({ kind: 'detail', id: editing.id })}
+          onSave={(draft, id) => { if (!deleted) edit(draft, id, editing); }} />}
       {selected && view.kind === 'output' && <TaskOutput task={selected} onClose={closeDialog} />}
       {selected && view.kind === 'delete' && (
         <TaskModal title="Delete task" size="confirm" busy={busy} onClose={closeDialog}>
@@ -281,7 +284,7 @@ export function TasksWindow({ theme, userId, onClose, initialTaskId, onTasksChan
           </footer>
         </TaskModal>
       )}
-      {selectedId && !selected && tasks.kind !== 'loading' && (
+      {selectedId && !selected && !(view.kind === 'edit' && editing) && tasks.kind !== 'loading' && (
         <TaskModal title="Task unavailable" size="confirm" onClose={closeDialog}>
           <p className="task-react-modal-body" role="status">This task could not be opened. It may have been removed.</p>
         </TaskModal>
