@@ -204,8 +204,10 @@ interface EditorProps {
 function Editor({ source, path, file, request, onDirty, onUseFile, editing, setEditing }: EditorProps & {
   editing: boolean; setEditing: (value: boolean) => void;
 }) {
-  const [savedText, setSavedText] = useState(file.content);
-  const [content, setContent] = useState(file.content);
+  const normalized = file.content.replaceAll('\r\n', '\n');
+  const serialize = (value: string) => file.content.includes('\r\n') ? value.replaceAll('\n', '\r\n') : value;
+  const [savedText, setSavedText] = useState(normalized);
+  const [content, setContent] = useState(normalized);
   const [revision, setRevision] = useState(file.revision);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
@@ -225,7 +227,7 @@ function Editor({ source, path, file, request, onDirty, onUseFile, editing, setE
     setBusy(true);
     setNotice(undefined);
     try {
-      const result = await saveCloudFile(request, source.conversationId, path, next, revision, controller.signal);
+      const result = await saveCloudFile(request, source.conversationId, path, serialize(next), revision, controller.signal);
       if (controller.signal.aborted) return;
       setRevision(result.revision);
       setSavedText(next);
@@ -242,7 +244,9 @@ function Editor({ source, path, file, request, onDirty, onUseFile, editing, setE
   }
 
   function download() {
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const blob = file.base64 !== undefined && content === normalized
+      ? new Blob([Uint8Array.from(atob(file.base64), char => char.charCodeAt(0))])
+      : new Blob([serialize(content)], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -263,7 +267,7 @@ function Editor({ source, path, file, request, onDirty, onUseFile, editing, setE
           setContent(savedText); setEditing(false); onDirty(false);
         }}>Close editor</button>
       </> : <button type="button" className="coder-button" onClick={() => setEditing(true)}>Edit file</button>)}
-      {!file.binary && !file.truncated && <button type="button" className="coder-button" onClick={download}>
+      {(file.base64 !== undefined || (!file.binary && !file.truncated)) && <button type="button" className="coder-button" onClick={download}>
         <CoderIcon name="download" />{content === savedText ? 'Download' : 'Download draft'}
       </button>}
       {!file.binary && !file.truncated && <button type="button" className="coder-button" onClick={() => onUseFile({ path, content: savedText })}>
