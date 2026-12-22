@@ -1,6 +1,6 @@
 import type { useConversation } from './useConversation';
 
-type Review = Pick<ReturnType<typeof useConversation>, 'plan' | 'send' | 'state' | 'dismissPlan'>;
+type Review = Pick<ReturnType<typeof useConversation>, 'plan' | 'send' | 'state' | 'stop' | 'dismissPlan'>;
 
 export function PlanReviewForm({ run, onError }: { run: Review; onError: (message: string) => void }) {
   const { plan } = run;
@@ -13,9 +13,12 @@ export function PlanReviewForm({ run, onError }: { run: Review; onError: (messag
       .catch(error => onError(error instanceof Error ? error.message : 'Could not submit the plan.'));
   }}>
     <h2>Review plan</h2>
-    <textarea aria-label="Edit plan" name="plan" defaultValue={plan.text} rows={10} required />
+    <textarea aria-label="Edit plan" name="plan" defaultValue={plan.text} rows={10} disabled={run.state !== 'ready'} required />
     <div className="conversation-actions">
-      <button type="button" onClick={run.dismissPlan}>Cancel</button>
+      <button type="button" disabled={run.state === 'stopping'} onClick={() => {
+        if (run.state === 'ready') run.dismissPlan();
+        else void run.stop();
+      }}>{run.state === 'ready' ? 'Cancel' : 'Stop submission'}</button>
       <button type="submit" disabled={run.state !== 'ready'}>Submit plan</button>
     </div>
   </form>;
