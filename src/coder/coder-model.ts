@@ -173,7 +173,9 @@ export function parseClone(url: string, branch: string) {
   if (!match) throw new Error('Enter an HTTPS GitHub repository URL, for example https://github.com/owner/repo.');
   const name = match[2].replace(/\.git$/i, '');
   if (name === '.' || name === '..' || !name || name.startsWith('.') || name.length > 100) throw new Error('Enter a valid GitHub repository name.');
-  if (new TextEncoder().encode(branch).length > 255 || (branch && !/^[a-z\d_][a-z\d_.\/-]*$/i.test(branch))) {
+  if (new TextEncoder().encode(branch).length > 255 || (branch && (
+    /^-|[.\x20/]$|[\x00-\x20\x7f~^:?*\\[]|\.\.|@\{|\/\/|(^|\/)\.|\.lock(\/|$)/.test(branch)
+  ))) {
     throw new Error('Enter a valid Git branch name.');
   }
   return { repo_url: `https://github.com/${match[1]}/${name}`, branch };
