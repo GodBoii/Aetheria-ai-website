@@ -18,7 +18,7 @@ const namespace = 'http://schemas.openxmlformats.org/officeDocument/2006/relatio
 
 const partPatterns: Record<OfficeKind, RegExp> = {
   docx: /^word\/document\.xml$/,
-  xlsx: /^xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[\w.-]+\.xml)$/,
+  xlsx: /^xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|worksheets\/[\w.-]+\.xml)$/,
   pptx: /^ppt\/(?:presentation\.xml|_rels\/presentation\.xml\.rels|slides\/[\w.-]+\.xml)$/,
 };
 
@@ -44,6 +44,9 @@ function textRuns(node: Element) {
 function paragraphs(node: Document) {
   return elements(node, 'p', maxParagraphs).map(paragraph =>
     elements(paragraph, '*').map(part => {
+      let parent = part.parentElement;
+      while (parent && parent.localName !== 'p') parent = parent.parentElement;
+      if (parent !== paragraph) return '';
       if (part.localName === 't') return part.textContent;
       if (part.localName === 'br' || part.localName === 'cr') return '\n';
       if (part.localName === 'tab' && part.parentElement?.localName === 'r') return '\t';
@@ -72,8 +75,38 @@ function orderedParts(archive: Archive, manifestPath: string, relationshipPath: 
   });
 }
 
-function sheetRows(sheet: Document, sharedStrings: string[]) {
-  return elements(sheet, 'row', maxRows).map(row => {
+function workbookFormatter(archive: Archive) {
+  const styles = archive['xl/styles.xml'] && xml(archive, 'xl/styles.xml');
+  const formats = new Map<number, string>();
+  const cells = styles && elements(styles, 'cellXfs', 1)[0];
+  const ids = cells ? elements(cells, 'xf').map(item => Number(item.getAttribute('numFmtId'))) : [];
+  if (styles) for (const format of elements(styles, 'numFmt')) {
+    formats.set(Number(format.getAttribute('numFmtId')), format.getAttribute('formatCode') ?? '');
+  }
+  const epoch = elements(xml(archive, 'xl/workbook.xml'), 'workbookPr', 1)[0]?.getAttribute('date1904');
+  const mac = epoch === '1' || epoch === 'true';
+  return (value: string, style: number) => {
+    const serial = Number(value);
+    if (!value || !Number.isFinite(serial) || serial < 0 || serial > 2958465) return value;
+    const id = ids[style];
+    const pattern = formats.get(id)?.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '') ?? '';
+    const date = (id >= 14 && id <= 17) || id === 22 || /[yd]/i.test(pattern);
+    const time = (id >= 18 && id <= 22) || id === 45 || id === 47 || /[hs]/i.test(pattern);
+    if (!date && !time) return value;
+    const origin = mac ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, serial < 60 ? 31 : 30);
+    return new Date(origin + Math.round(serial * 86400) * 1000).toLocaleString('en-US', {
+      timeZone: 'UTC', dateStyle: date ? 'medium' : undefined,
+      timeStyle: time ? ([19, 21, 45, 47].includes(id) || /s/i.test(pattern) ? 'medium' : 'short') : undefined,
+    });
+  };
+}
+
+function sheetRows(sheet: Document, sharedStrings: string[], format: ReturnType<typeof workbookFormatter>) {
+  const rows: string[][] = [];
+  for (const row of elements(sheet, 'row', maxRows)) {
+    const index = Number(row.getAttribute('r')) || rows.length + 1;
+    if (index > maxRows) break;
+    while (rows.length < index - 1) rows.push([]);
     const values: string[] = [];
     for (const cell of elements(row, 'c', maxColumns)) {
       const letters = /^[A-Z]{1,3}/.exec(cell.getAttribute('r') ?? '')?.[0];
@@ -86,10 +119,11 @@ function sheetRows(sheet: Document, sharedStrings: string[]) {
       else if (type === 'inlineStr') values[column] = textRuns(cell);
       else if (type === 's') values[column] = /^\d+$/.test(value) ? sharedStrings[Number(value)] ?? '' : '';
       else if (type === 'b') values[column] = value === '1' ? 'TRUE' : 'FALSE';
-      else values[column] = value;
+      else values[column] = !type || type === 'n' ? format(value, Number(cell.getAttribute('s'))) : value;
     }
-    return values;
-  });
+    rows.push(values);
+  }
+  return rows;
 }
 
 async function readOffice(file: File, kind: OfficeKind): Promise<Section[]> {
@@ -112,8 +146,9 @@ async function readOffice(file: File, kind: OfficeKind): Promise<Section[]> {
   }
   const shared = archive['xl/sharedStrings.xml']
     ? elements(xml(archive, 'xl/sharedStrings.xml'), 'si').map(textRuns) : [];
+  const format = workbookFormatter(archive);
   const sheets = orderedParts(archive, 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'sheet', /^xl\/worksheets\/[\w.-]+\.xml$/);
-  return sheets.map(({ path, name }, index) => ({ kind: 'sheet', title: name || `Sheet ${index + 1}`, rows: sheetRows(xml(archive, path), shared) }));
+  return sheets.map(({ path, name }, index) => ({ kind: 'sheet', title: name || `Sheet ${index + 1}`, rows: sheetRows(xml(archive, path), shared, format) }));
 }
 
 export default function OfficeAttachmentPreview({ file, kind }: { file: File; kind: OfficeKind }) {
