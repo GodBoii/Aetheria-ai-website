@@ -23,7 +23,7 @@ function scheduleText(task: Task) {
 
 function downloadOutput(task: Task) {
   if (!task.output) return;
-  const filename = task.title.trim().replace(/[^\p{L}\p{N} _-]+/gu, '').replace(/\s+/g, '-').slice(0, 100);
+  const filename = task.title.trim().replace(/[^\p{L}\p{M}\p{N} _-]+/gu, '').replace(/\s+/g, '-').slice(0, 100);
   const details = [`# ${task.title.replace(/\s+/g, ' ')}`, '', `Status: ${describeStatus(task)}`];
   const schedule = scheduleText(task);
   if (schedule) details.push(`Schedule: ${schedule}`);
