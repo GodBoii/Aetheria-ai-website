@@ -455,7 +455,7 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
           <button type="button" className="coder-button coder-primary" onClick={() => openChat()} disabled={Boolean(pending)}><CoderIcon name="chat" />Open Coder chat</button>
         </footer>
       </aside>
-      {selectedFile && source && <section className="coder-preview" aria-label="File preview">
+      {selectedFile && source && <section className="coder-preview" inert={Boolean(pending)} aria-label="File preview">
         <header className="coder-preview-head"><div><h3>{selectedFile.split('/').at(-1)}</h3><p>{selectedFile}</p></div>
           <button type="button" className="coder-icon-button" aria-label="Close file preview" title="Close file preview"
             onClick={() => { if (mayLeaveFile()) setSelectedFile(undefined); }}><CoderIcon name="close" /></button>
