@@ -2,7 +2,7 @@ import type { Turn } from './useConversation';
 import { buildConversationPdfHtml } from './ConversationPdfDocument';
 
 export type SavedAttachment = { name: string; type: string };
-export type ExportTurn = Pick<Turn, 'prompt' | 'answer' | 'files'> & Partial<Pick<Turn, 'id' | 'media'>> & {
+export type ExportTurn = Pick<Turn, 'prompt' | 'answer' | 'files'> & Partial<Pick<Turn, 'id' | 'media' | 'error'>> & {
   savedFiles?: SavedAttachment[];
 };
 
@@ -16,10 +16,14 @@ export async function exportConversation(title: string, turns: readonly ExportTu
   frame.sandbox.add('allow-same-origin', 'allow-modals');
   frame.style.cssText = 'position:fixed;left:-1000px;top:0;width:210mm;height:297mm;border:0;pointer-events:none';
 
-  document.querySelector('iframe[data-conversation-pdf]')?.remove();
   frame.dataset.conversationPdf = '';
   await new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      frame.remove();
+      reject(new Error('The print preview timed out.'));
+    }, 15_000);
     frame.addEventListener('load', () => {
+      window.clearTimeout(timeout);
       const preview = frame.contentWindow;
       if (!preview) {
         frame.remove();
