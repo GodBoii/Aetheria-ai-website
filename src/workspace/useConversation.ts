@@ -216,7 +216,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (settings.runCompleteNotifications !== false && settings.nativeNotifications !== false
         && 'Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
         void navigator.serviceWorker.getRegistration().then(registration => registration?.showNotification('Aetheria AI', {
-          body: 'Your response is ready.', icon: '/assets/icon.png', tag: `aetheria-${conversationId}`,
+          body: 'Your response is ready.', data: { conversationId }, icon: '/assets/icon.png', tag: `aetheria-${conversationId}`,
         })).catch(() => {});
       }
     }
@@ -460,6 +460,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       }
       finishRun(id, value.status === 'completed');
     }
+    let refreshRetry: number | undefined;
     async function reconcileLocal() {
       const run = active.current;
       if (!run?.sent || run.confirming || fetchingResults.has(run.id) || wire.current !== transport) return;
@@ -497,7 +498,13 @@ export function useConversation({ request, conversationId, restore, resume, cont
             : 'This response is unavailable. Check conversation history.';
           updateTurn(id, turn => ({ ...turn, error: message, retryable: Boolean(uncertain) }));
           finishRun(id);
-        } else setNotice('Could not refresh the response. Retrying…');
+        } else {
+          setNotice('Could not refresh the response. Retrying…');
+          window.clearTimeout(refreshRetry);
+          refreshRetry = window.setTimeout(() => {
+            if (active.current === run) checkLocal();
+          }, 2500);
+        }
       } finally {
         fetchingResults.delete(id);
       }
@@ -645,6 +652,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       replayController.abort();
       window.removeEventListener('online', checkLocal);
       document.removeEventListener('visibilitychange', checkLocal);
+      window.clearTimeout(refreshRetry);
       reconcile.current = undefined;
       if (wire.current === transport) wire.current = null;
       active.current?.controller.abort();
@@ -664,13 +672,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
     return () => window.clearInterval(timer);
   }, [enabled, visible, activeTurnId]);
 
+  const uploaded = useRef(new WeakMap<File, ChatFile>());
   const send = useCallback(async (input: TurnRequest, { approved, queuedId, retry, retryOf }: { approved?: Run; queuedId?: string; retry?: Run; retryOf?: string } = {}) => {
     if (savedComputer) throw new Error('Continue computer-control chats in the Aetheria desktop app.');
     const transport = wire.current;
     if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     if (active.current || remote.current) throw new Error('Wait for the current response to finish.');
     if (!input.prompt.trim() && !input.files.length && !context.length && !approved && !retry && !retryOf) return;
-    const useCreation = creation ?? savedCreation;
+    const useCreation = Boolean(input.videoNotes?.length) || (creation ?? savedCreation);
     const usePlan = input.plan;
     const id = retry?.uncertain && !retryOf ? retry.id : queuedId ?? crypto.randomUUID();
     const run: Run = {
@@ -699,7 +708,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       run.inlineText = approved?.inlineText ?? retry?.inlineText ?? '';
       let message = input.prompt.trim();
       if (!approved && !retry?.payload && !retryOf) {
-        const { attachments, inline } = await prepareMessageFiles(input.files, request, signal, input.ultra);
+        const { attachments, inline } = await prepareMessageFiles(input.files, request, signal, input.ultra, uploaded.current);
         run.attachments = attachments;
         for (const file of inline) run.inlineText += `\n\nAttached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``;
       }
@@ -743,6 +752,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       run.sent = true;
       refreshChats();
       run.uncertain = result === 'uncertain';
+      if (!run.uncertain) uploaded.current = new WeakMap();
       if (run.uncertain || result === 'replayed') reconcile.current?.();
     } catch (error) {
       if (signal.aborted && !run.sent) throw new Error('Upload stopped. Your draft is still here.');
