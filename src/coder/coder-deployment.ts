@@ -1,3 +1,4 @@
+import { initSync, parse } from 'es-module-lexer';
 import type { ApiRequest } from '../account-api';
 import { httpsUrl, object, optionalText } from '../account/services/service-data';
 import { base64, deployedUrl, deploymentQuery, loadFileRows, parseProject, readFile, type FileRow, type Project, type Source } from './coder-model';
@@ -37,8 +38,9 @@ export function planStaticSite(rows: readonly FileRow[], purpose: 'deploy' | 'de
   }
   const candidates = purpose === 'design' ? paths.filter(path => !/(^|\/)(tests?|examples?|docs?)\//i.test(path)) : sourcePaths;
   const entries = candidates.filter(path => /\.html?$/i.test(path)).sort((a, b) =>
-    Number(!/(^|\/)index\.html?$/i.test(a)) - Number(!/(^|\/)index\.html?$/i.test(b))
-    || a.split('/').length - b.split('/').length || a.localeCompare(b));
+    a.split('/').length - b.split('/').length
+    || Number(!/(^|\/)index\.html?$/i.test(a)) - Number(!/(^|\/)index\.html?$/i.test(b))
+    || a.localeCompare(b));
   const entry = entries[0];
   if (!entry) throw new Error('Add an HTML entry file to open this workspace as a website.');
   const folder = entry.slice(0, entry.lastIndexOf('/') + 1);
@@ -183,6 +185,19 @@ function* imageCandidates(value: string) {
   }
 }
 
+function rewriteImports(source: string, base: URL, resolve: (ref: string, url: URL) => void) {
+  initSync();
+  const [links] = parse(source);
+  for (const link of [...links].reverse()) {
+    if (!link.n || !/^(?:\.{1,2}\/|\/(?!\/))/.test(link.n)) continue;
+    const url = new URL(link.n, base);
+    resolve(link.n, url);
+    const specifier = link.d >= 0 ? JSON.stringify(url.href) : url.href;
+    source = source.slice(0, link.s) + specifier + source.slice(link.e);
+  }
+  return source;
+}
+
 export function checkSite(files: readonly SiteFile[]) {
   const byPath = new Map(files.map(file => [file.path, file]));
   const pages = new Map<string, DocumentFragment>();
@@ -240,6 +255,9 @@ export function checkSite(files: readonly SiteFile[]) {
     if (!page.querySelector('title')?.textContent.trim()) add(path, 'Missing page title');
     if (!page.querySelector('meta[name="description" i]')?.getAttribute('content')?.trim()) add(path, 'Missing meta description');
     if (!page.querySelector('meta[name="viewport" i]')) add(path, 'Missing viewport metadata for phones');
+    for (const script of page.querySelectorAll('script[type="module"]:not([src])')) {
+      checkScript(path, script.textContent ?? '', base);
+    }
     for (const asset of page.querySelectorAll('[src], [poster], link[rel~="stylesheet"], link[rel~="icon"], link[rel~="modulepreload"], link[rel~="manifest"]')) {
       for (const attribute of ['src', 'poster', 'href']) checkReference(path, asset.getAttribute(attribute) ?? '', base);
     }
@@ -249,6 +267,16 @@ export function checkSite(files: readonly SiteFile[]) {
     for (const anchor of page.querySelectorAll('a[href], area[href]')) checkReference(path, anchor.getAttribute('href') ?? '', base, true);
     for (const image of page.querySelectorAll('img:not([alt])')) add(path, `Image is missing alt text ${image.getAttribute('src') ?? ''}`.trim());
     for (const style of page.querySelectorAll('style, [style]')) checkCss(path, style.getAttribute('style') ?? style.textContent ?? '', base);
+  }
+  function checkScript(path: string, source: string, base: URL) {
+    try {
+      rewriteImports(source, base, ref => checkReference(path, ref, base));
+    } catch {
+      add(path, 'Could not verify JavaScript imports');
+    }
+  }
+  for (const file of files.filter(file => file.content_type === 'text/javascript')) {
+    checkScript(file.path, decoder.decode(decodeBytes(file.content_base64)), siteFileUrl(file.path));
   }
   for (const file of files.filter(file => file.content_type === 'text/css')) {
     checkCss(file.path, decoder.decode(decodeBytes(file.content_base64)), siteFileUrl(file.path));
@@ -278,10 +306,34 @@ export function renderSitePreview(files: readonly SiteFile[]) {
         ? `url("data:${asset.content_type};base64,${asset.content_base64}")` : 'url("")';
     });
   }
+  const imports: Record<string, string> = {};
+  const modules = new Map<string, string>();
+  function scriptSource(source: string, path: string) {
+    try {
+      return rewriteImports(source, siteFileUrl(path), (_, url) => {
+        const target = resolve(url.href, path);
+        if (target?.content_type === 'text/javascript') imports[url.href] = moduleUrl(target);
+      });
+    } catch {
+      return source;
+    }
+  }
+  function moduleUrl(file: SiteFile): string {
+    const cached = modules.get(file.path);
+    if (cached) return cached;
+    const key = siteFileUrl(file.path).href;
+    modules.set(file.path, key);
+    const source = scriptSource(decoder.decode(decodeBytes(file.content_base64)), file.path);
+    const data = 'data:text/javascript;base64,' + base64(new TextEncoder().encode(source));
+    modules.set(file.path, data);
+    imports[key] = data;
+    return data;
+  }
   function assetUrl(reference: string, from: string) {
     if (/^(?:data:|#)/i.test(reference)) return reference;
     const asset = resolve(reference, from);
     if (!asset) return undefined;
+    if (asset.content_type === 'text/javascript') return moduleUrl(asset);
     const body = asset.content_type === 'text/css'
       ? base64(new TextEncoder().encode(rewriteCss(decoder.decode(decodeBytes(asset.content_base64)), asset.path)))
       : asset.content_base64;
@@ -316,6 +368,15 @@ export function renderSitePreview(files: readonly SiteFile[]) {
     const inlineStyle = element.getAttribute('style');
     if (inlineStyle) element.setAttribute('style', rewriteCss(inlineStyle, entry.path));
     if (element.localName === 'style') element.textContent = rewriteCss(element.textContent ?? '', entry.path);
+  }
+  for (const script of parsed.querySelectorAll('script[type="module"]:not([src])')) {
+    script.textContent = scriptSource(script.textContent ?? '', entry.path);
+  }
+  if (Object.keys(imports).length) {
+    const map = parsed.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports }).replaceAll('<', '\\u003c');
+    policy.after(map);
   }
   return '<!doctype html>' + parsed.documentElement.outerHTML;
 }
