@@ -19,6 +19,6 @@ export async function resolveContent(request: ApiRequest, id: string, file: Hist
   if (!file.deferredId || file.artifactId) return file;
   const result = await request(endpoint(id) + '?item_id=' + encodeURIComponent(file.deferredId), { signal });
   const resolved = parseHistoryFiles(result).find(row => row.id === file.id);
-  if (!resolved) throw new Error('Content is no longer available.');
+  if (!resolved || (!resolved.links.length && !resolved.artifactId)) throw new Error('Content is no longer available.');
   return resolved;
 }
