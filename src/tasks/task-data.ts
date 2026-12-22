@@ -270,7 +270,12 @@ export async function saveTask(userId: string, id: string, draft: TaskDraft, sig
   if (error?.code === '23505') {
     const existing = await supabase.from('tasks').select(columns)
       .eq('id', id).eq('user_id', userId).abortSignal(signal).maybeSingle();
-    return checkedMutation(existing.data, existing.error, 'Could not confirm that the task was created.');
+    const saved = checkedMutation(existing.data, existing.error, 'Could not confirm that the task was created.');
+    const original = taskFields(defaultTaskDraft(saved));
+    if (JSON.stringify(original) !== JSON.stringify(fields)) {
+      throw new Error('The earlier task was created with different details. Copy your changes and edit that task.');
+    }
+    return saved;
   }
 
   return checkedMutation(data, error, 'Could not create the task.');
