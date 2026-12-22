@@ -47,7 +47,13 @@ export function ArtifactCard({ file, request, theme }: { file: { id: string; nam
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<File>();
   const controller = useRef<AbortController>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    if (!controller.current) setLoading(false);
+    return () => {
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, []);
   async function open(mode: 'preview' | 'download') {
     if (controller.current) return;
     const pending = new AbortController();
@@ -88,7 +94,12 @@ export function ArtifactCard({ file, request, theme }: { file: { id: string; nam
       link.rel = 'noopener noreferrer';
       link.click();
     } catch { if (!pending.signal.aborted) setError('Could not open this artifact. Try again.'); }
-    finally { controller.current = null; if (!pending.signal.aborted) setLoading(false); }
+    finally {
+      if (controller.current === pending) {
+        controller.current = null;
+        setLoading(false);
+      }
+    }
   }
   if (/\.pptx$/i.test(file.name)) return <PresentationCard presentation={{ id: file.id, filename: file.name }} />;
   return <div className="conversation-artifact"><HomeIcon name="archive" /><strong>{file.name}</strong>
