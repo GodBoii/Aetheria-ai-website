@@ -169,7 +169,9 @@ export async function encode(project, assets, limit, fps, progress, signal) {
     [canvas.width, canvas.height] = dimensions(project.ratio, original.width, original.height, limit);
     const ctx = canvas.getContext('2d', { alpha: false });
     const seconds = duration(project.clips);
-    const sound = project.music || [...project.clips, ...project.tracks].some(c => !c.muted && c.volume && assets.get(c.source).audio);
+    const sound = (project.music?.volume > 0 && project.music.start < seconds)
+        || project.clips.some(c => c.volume > 0 && assets.get(c.source).audio)
+        || project.tracks.some(t => !t.muted && t.kind !== 'camera' && t.start < seconds && t.volume > 0 && assets.get(t.source).audio);
     const mp4 = await canEncodeVideo('avc', { width: canvas.width, height: canvas.height })
         && (!sound || await canEncodeAudio('aac', { sampleRate: 48000, numberOfChannels: 2 }));
     const output = new Output({ format: mp4 ? new Mp4OutputFormat() : new WebMOutputFormat(), target: new BufferTarget() });
