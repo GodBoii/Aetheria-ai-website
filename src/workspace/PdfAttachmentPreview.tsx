@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist';
+import { TextLayer, getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import './pdf-preview.css';
 import { HomeIcon } from '../home/HomeIcon';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -10,6 +11,7 @@ export default function PdfAttachmentPreview({ file }: { file: File }) {
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
   const [paintedPage, setPaintedPage] = useState(0);
+  const layer = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -30,7 +32,14 @@ export default function PdfAttachmentPreview({ file }: { file: File }) {
 
   useEffect(() => {
     const output = canvas.current;
-    if (!document || !output) return;
+    const container = layer.current;
+    if (!document || !output || !container) return;
+    container.replaceChildren();
+    let text: TextLayer | undefined;
+    let scale = 1;
+    const resize = new ResizeObserver(() => {
+      container.style.setProperty('--total-scale-factor', String(output.clientWidth / output.width * scale));
+    });
     let closed = false;
     setError('');
     setPaintedPage(0);
@@ -42,11 +51,19 @@ export default function PdfAttachmentPreview({ file }: { file: File }) {
       output.width = Math.ceil(viewport.width);
       output.height = Math.ceil(viewport.height);
       render = pdfPage.render({ canvas: output, viewport });
-      return render.promise;
+      scale = viewport.scale * pdfPage.userUnit;
+      resize.observe(output);
+      text = new TextLayer({ container, viewport, textContentSource: pdfPage.streamTextContent() });
+      const extraction = text.render().catch(() => {
+        if (!closed) setError('Text selection is unavailable for this page.');
+      });
+      return Promise.all([render.promise, extraction]);
     }).then(() => { if (!closed) setPaintedPage(page); })
       .catch(() => { if (!closed) setError('Could not render this PDF page.'); });
     return () => {
       closed = true;
+      resize.disconnect();
+      text?.cancel();
       render?.cancel();
     };
   }, [document, page]);
@@ -64,7 +81,10 @@ export default function PdfAttachmentPreview({ file }: { file: File }) {
       )}
       {error && <p role="alert">{error}</p>}
       {!error && paintedPage !== page && <p role="status">Rendering page…</p>}
-      <canvas ref={canvas} key={page} hidden={paintedPage !== page} role="img" aria-label={`Page ${page} of ${file.name}`} />
+      <div className="pdf-page" key={page} hidden={paintedPage !== page}>
+        <canvas ref={canvas} role="img" aria-label={`Page ${page} of ${file.name}`} />
+        <div ref={layer} className="pdf-text" />
+      </div>
     </>
   );
 }
