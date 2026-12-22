@@ -150,7 +150,9 @@ function webLink(label: string, value: unknown) {
 }
 
 export function parseHistoryFiles(value: unknown): HistoryFile[] {
-  const content = record(value)?.content;
+  const response = record(value);
+  if (response?.error || response?.ok === false || response?.success === false) throw new Error('Unable to load conversation content.');
+  const content = response?.content;
   if (!Array.isArray(content)) throw new Error('Could not read this conversation’s files.');
   return content.flatMap((value): HistoryFile[] => {
     const item = record(value);
