@@ -8,6 +8,7 @@ interface HistoryWindowProps {
   request: ApiRequest;
   theme: 'dark' | 'light';
   initialSessionId?: string;
+  resumeOpenChat?: (id: string) => boolean;
   onClose: () => void;
   onUseContext?: (sessions: readonly { id: string; title: string }[]) => void;
   onOpenCoder?: (id: string) => void;
@@ -35,7 +36,8 @@ function HistoryIcon({ name }: { name: 'search' | 'attachment' | 'tips' }) {
   );
 }
 
-function HistoryRow({ session, selected, onOpen, onToggle, onEdit }: {
+function HistoryRow({ clickDelay, session, selected, onOpen, onToggle, onEdit }: {
+  clickDelay: { current: number | undefined };
   session: HistorySession;
   selected: boolean;
   onOpen: (id: string) => void;
@@ -43,11 +45,9 @@ function HistoryRow({ session, selected, onOpen, onToggle, onEdit }: {
   onEdit: (action: EditAction) => void;
 }) {
   const menuId = useId();
-  const clickDelay = useRef<number | undefined>(undefined);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
 
-  useEffect(() => () => window.clearTimeout(clickDelay.current), []);
 
   function open(event: MouseEvent<HTMLButtonElement>) {
     window.clearTimeout(clickDelay.current);
@@ -174,10 +174,12 @@ function EditHistory({ action, request, onClose, onUpdated }: {
   );
 }
 
-export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, onDeleted, initialSessionId }: HistoryWindowProps) {
+export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, onDeleted, initialSessionId, resumeOpenChat }: HistoryWindowProps) {
   const [pageState, setPageState] = useState<PageState>(firstPage);
   const [search, setSearch] = useState('');
   const [searchExpanded, setSearchExpanded] = useState(false);
+  const clickDelay = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(clickDelay.current), []);
   const [reader, setReader] = useState(initialSessionId ?? null);
   const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [edit, setEdit] = useState<EditAction | null>(null);
@@ -257,7 +259,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
     return title ? { ...item, title } : item;
   });
   const selected = sessions.filter(item => selection.has(item.id));
-  const term = search.trim().toLocaleLowerCase();
+  const term = search.trim().normalize().toLocaleLowerCase();
   useEffect(() => {
     if (!term || reader || pageState.kind !== 'ready' || !pageState.page.nextCursor) return;
     const cursor = pageState.page.nextCursor;
@@ -266,8 +268,8 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
   }, [term, reader, pageState, loadPage]);
 
   const visibleSessions = sessions.filter(item => !term
-    || item.title.toLocaleLowerCase().includes(term) || item.id.toLocaleLowerCase().includes(term)
-    || item.project?.toLocaleLowerCase().includes(term));
+    || item.title.normalize().toLocaleLowerCase().includes(term) || item.id.normalize().toLocaleLowerCase().includes(term)
+    || item.project?.normalize().toLocaleLowerCase().includes(term));
   const activeSession = sessions.find(item => item.id === reader);
 
   function toggle(id: string) {
@@ -280,6 +282,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
   }
 
   function open(id: string) {
+    if (resumeOpenChat?.(id)) return;
     lastReader.current = id;
     setReader(id);
   }
@@ -375,7 +378,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
               && node.scrollHeight - node.clientHeight - node.scrollTop < 72) void loadPage(pageState.page.nextCursor);
           }}>
             <ul>
-              {visibleSessions.map(session => <HistoryRow session={session} key={session.id}
+              {visibleSessions.map(session => <HistoryRow clickDelay={clickDelay} session={session} key={session.id}
                 selected={selection.has(session.id)} onOpen={open} onToggle={onUseContext && toggle} onEdit={setEdit} />)}
             </ul>
             {pageState.kind === 'loading' && <p className="history-state" role="status">{page ? 'Loading more…' : 'Loading chats…'}</p>}
