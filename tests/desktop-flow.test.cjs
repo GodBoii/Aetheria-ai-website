@@ -1324,10 +1324,21 @@ test('the home dock, voice waveform and composer edges follow desktop motion and
 
     await home.getByRole('button', { name: 'Window controls' }).focus();
     await page.keyboard.press('Enter');
-    await home.getByRole('button', { name: 'Toggle Theme' }).click();
-    assert.equal(await home.getAttribute('data-theme'), 'light');
+    const themeToggle = home.getByRole('button', { name: 'Toggle Theme' });
+    await themeToggle.click();
+    await page.waitForFunction(() => document.querySelector('.aetheria-home')?.dataset.theme === 'light');
+    await page.waitForFunction(() => document.getAnimations().some(animation => animation.animationName === 'theme-reveal'));
+    await page.locator('html[data-theme-transition]').waitFor({ state: 'detached' });
     await capture(page, 'home-desktop-light');
+    await themeToggle.click();
+    await page.waitForFunction(() => document.querySelector('.aetheria-home')?.dataset.theme === 'dark');
+    await page.waitForFunction(() => document.getAnimations().some(animation => animation.animationName === 'theme-reveal'));
+    await page.locator('html[data-theme-transition]').waitFor({ state: 'detached' });
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await themeToggle.click();
+    assert.equal(await home.getAttribute('data-theme'), 'light');
+    assert.equal(await page.locator('html[data-theme-transition]').count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem('theme-preference')), 'light');
     assert.deepEqual(await effects(), ['none', 'none']);
     await ultra.click();
     await edge.waitFor({ state: 'hidden' });
@@ -1535,6 +1546,9 @@ test('the phone account sections preserve focus, form input, and the tablet layo
     await navigation.getByRole('button', { name: 'Appearance' }).tap();
     const theme = account.getByRole('combobox', { name: 'Theme' });
     await theme.selectOption('light');
+    await account.locator('xpath=self::*[@data-theme="light"]').waitFor();
+    await page.waitForFunction(() => document.getAnimations().some(animation => animation.animationName === 'theme-reveal'));
+    await page.locator('html[data-theme-transition]').waitFor({ state: 'detached' });
     assert.equal(await account.getAttribute('data-theme'), 'light');
     assert.equal(await rail.evaluate(element => element.inert), true);
     await sections.tap();
@@ -2915,6 +2929,8 @@ test('Account opens over home and saves desktop personalization without loading 
     await account.getByText('Settings', { exact: true }).click();
     await account.getByRole('button', { name: 'Appearance', exact: true }).click();
     await account.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('light');
+    await account.locator('xpath=self::*[@data-theme="light"]').waitFor();
+    await page.locator('html[data-theme-transition]').waitFor({ state: 'detached' });
     assert.equal(await account.getAttribute('data-theme'), 'light');
     await capture(page, 'account-phone');
     await page.keyboard.press('Escape');
