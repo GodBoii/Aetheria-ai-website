@@ -23,6 +23,7 @@ const mediaId = /^(?:image-artifact-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12
 
 function GeneratedMedia({ artifactId, kind }: { artifactId: string; kind: 'image' | 'video' }) {
   const { session } = useContext(RenderOptions);
+  const [refresh, setRefresh] = useState(0);
   const [saved, setSaved] = useState<{ id: string; url?: string }>();
   const request = session?.request;
   const sessionId = session?.id;
@@ -39,16 +40,19 @@ function GeneratedMedia({ artifactId, kind }: { artifactId: string; kind: 'image
       if (!signal.aborted) setSaved({ id: artifactId });
     });
     return () => controller.abort();
-  }, [artifactId, request, sessionId]);
+  }, [artifactId, request, sessionId, refresh]);
 
   const url = saved?.id === artifactId ? saved.url : undefined;
   if (!url && session && saved?.id !== artifactId) return <p role="status">Opening generated {kind}…</p>;
-  if (!url) return <p role="status">Generated {kind} is unavailable.</p>;
+  if (!url) return <p role="status">Generated {kind} is unavailable. {session && <button onClick={() => setRefresh(value => value + 1)}>Retry</button>}</p>;
   if (kind === 'video' && session) return <ChatVideo id={artifactId} title="Generated video" url={url}
     request={session.request} conversationId={session.id} />;
   return <div className="output-generated-media">
     <PreviewViewer title="Generated Image" panByDefault>
-      <OutputImage src={url} alt="Generated Image" />
+      <img src={url} alt="Generated Image" loading="lazy" referrerPolicy="no-referrer" onError={() => {
+        setSaved({ id: artifactId });
+        if (!refresh) setRefresh(1);
+      }} />
     </PreviewViewer>
     <a href={url} target="_blank" rel="noreferrer" download={`generated-${kind}`}>Open generated {kind}</a>
   </div>;
@@ -92,7 +96,15 @@ const components: Components = {
     }
     return <p {...props}>{children}</p>;
   },
-  a: ({ children, href }) => {
+  a: ({ node, children, href, ...props }) => {
+    if (href?.startsWith('#')) return <a {...props} href={href} onClick={event => {
+      const target = event.currentTarget.closest('.conversation-markdown')?.querySelector<HTMLElement>('#' + CSS.escape(href.slice(1)));
+      if (!target) return;
+      event.preventDefault();
+      target.tabIndex = -1;
+      target.focus();
+      target.scrollIntoView({ block: 'nearest' });
+    }}>{children}</a>;
     const deck = href && presentationLink(href, typeof children === 'string' ? children : '');
     return deck ? <PresentationCard presentation={deck} /> : <a href={href} target="_blank" rel="noreferrer">{children}</a>;
   },
