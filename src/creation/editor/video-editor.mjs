@@ -21,6 +21,8 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     let project = fresh();
     let store;
     let warning = '';
+    let recovery = false;
+    const restore = new AbortController();
     try {
         store = await draftStore(scope, blob);
         const draft = await store.read();
@@ -31,15 +33,18 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
             for (const [id, file] of draft.files) {
                 if (typeof id !== 'string' || id === 'original' || !(file instanceof Blob)) throw Error('Invalid import');
                 assets.set(id, await openMedia(file, file.name, draft.project.music?.source === id ||
-                    draft.project.tracks.some(t => t.kind === 'audio' && t.source === id), signal));
+                    draft.project.tracks.some(t => t.kind === 'audio' && t.source === id), AbortSignal.any([signal, restore.signal])));
             }
             if (!validProject(draft.project, assets)) throw Error('Invalid edit list');
             project = draft.project;
         }
     } catch (error) {
-        warning = 'Local draft unavailable. Edits will only last this session. ' + error.message;
-        store?.close();
-        store = null;
+        restore.abort();
+        assets.clear();
+        assets.set('original', original);
+        recovery = Boolean(store);
+        warning = recovery ? 'Cannot open this draft. Delete local draft to enable saving again. ' + error.message
+            : 'Local draft unavailable. Edits will only last this session. ' + error.message;
     }
     if (signal.aborted) {
         store?.close();
@@ -67,6 +72,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     for (const key of ['grid', 'focus', 'snap']) button(key).ariaPressed = String(key === 'snap');
     let panel = 'Clip';
     let playing = false;
+    let playback = 0;
     let audio;
     let stopMix;
     let animation;
@@ -92,7 +98,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     let timing;
     const current = () => timing.locate(time);
     const total = () => timing.duration;
-    status.textContent = store ? 'Local draft' : 'Session only';
+    status.textContent = store && !recovery ? 'Local draft' : 'Session only';
     message.textContent = warning;
 
     function pause() {
@@ -182,9 +188,10 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         if (time >= total()) time = 0;
         audio ??= new AudioContext();
         playing = true;
+        const attempt = ++playback;
         try {
             await audio.resume();
-            if (!playing || signal.aborted) return;
+            if (attempt !== playback || !playing || signal.aborted) return;
             const start = audio.currentTime - time;
             stopMix = mix(audio, project, assets, time);
             button('play').innerHTML = icon('pause');
@@ -196,7 +203,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
                 if (playing) animation = requestAnimationFrame(tick);
             }
             tick();
-        } catch (error) { pause(); message.textContent = error.message; }
+        } catch (error) { if (attempt === playback && playing) { pause(); message.textContent = error.message; } }
     }
 
     function highlight(animate) {
@@ -407,7 +414,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         });
     }
     function persist(defer = false) {
-        if (!store) return;
+        if (!store || recovery) return;
         revision++;
         status.textContent = 'Saving…';
         clearTimeout(pendingSave);
@@ -531,6 +538,10 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         importing = true;
         picker.setAttribute('aria-busy', 'true');
         status.textContent = 'Importing…';
+        const batch = new AbortController();
+        const batchSignal = AbortSignal.any([batch.signal, signal]);
+        const imported = new Map();
+        let committed = false;
         try {
             if (picker.accept === '.srt') {
                 const bytes = await files[0].arrayBuffer();
@@ -554,11 +565,12 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
             for (const file of files) {
                 const id = crypto.randomUUID();
                 const audioOnly = !picker.multiple || importKind === 'sound';
-                assets.set(id, await openMedia(file, file.name, audioOnly, signal));
-                const asset = assets.get(id);
+                const asset = await openMedia(file, file.name, audioOnly, batchSignal);
+                imported.set(id, asset);
                 items.push(newClip(id, asset.still ? 5 : asset.end));
             }
             signal.throwIfAborted();
+            for (const [id, asset] of imported) assets.set(id, asset);
             if (['overlay','sound','angle'].includes(importKind)) {
                 const kind = { overlay: 'overlay', sound: 'audio', angle: 'camera' }[importKind];
                 const tracks = items.map(item => makeTrack(item.source, assets.get(item.source), kind, time >= total() ? 0 : time));
@@ -580,10 +592,15 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
                 checkpoint();
                 project.music = { source: items[0].source, start: 0, in: 0, volume: .4 };
             }
+            committed = true;
             status.textContent = 'Session only';
             render();
             persist();
         } catch (error) {
+            if (!committed) {
+                for (const id of imported.keys()) assets.delete(id);
+                batch.abort();
+            }
             status.textContent = 'Import failed';
             message.textContent = error.message;
         } finally {
@@ -699,6 +716,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
             pendingSave = null;
             const clearing = ++revision;
             store.clear().then(() => {
+                recovery = false;
                 if (revision === clearing) status.textContent = 'Draft deleted';
             }, error => {
                 if (revision !== clearing) return;
@@ -831,6 +849,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
             action('focus');
             return;
         }
+        if (event.key === ' ' && event.target.closest('button')) return;
         if (event.target.matches('input,textarea,select') || event.altKey) return;
         const key = event.key.toLowerCase();
         if (panel === 'Cameras' && /^[1-9]$/.test(key) && !event.ctrlKey && !event.metaKey) {
