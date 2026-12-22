@@ -21,7 +21,12 @@ self.addEventListener('notificationclick', event => {
     event.notification.close();
     event.waitUntil(self.clients.matchAll({ type: 'window' }).then(clients => {
         const app = clients.find(client => new URL(client.url).pathname === '/');
-        return app ? app.focus() : self.clients.openWindow('/');
+        const conversationId = event.notification.data?.conversationId;
+        if (app) {
+            if (conversationId) app.postMessage({ type: 'open-conversation', conversationId });
+            return app.focus();
+        }
+        return self.clients.openWindow(conversationId ? '/?conversation=' + encodeURIComponent(conversationId) : '/');
     }));
 });
 
