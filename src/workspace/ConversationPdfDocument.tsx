@@ -39,13 +39,13 @@ async function imagePreview(blob: Blob) {
   }
 }
 
-async function previewImageUrl(source: string) {
+async function previewImageUrl(source: string, signal: AbortSignal) {
   const isInlineImage = /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(source);
   if (isInlineImage && source.length > 4 * Math.ceil(maxImageBytes / 3) + 32) throw new Error('Image is too large to preview.');
   const url = isInlineImage ? source : webUrl(source);
   if (!url) throw new Error('Invalid image URL.');
   const result = await fetch(url, {
-    credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000),
+    credentials: 'omit', referrerPolicy: 'no-referrer', signal,
   });
   if (!result.ok || Number(result.headers.get('content-length')) > maxImageBytes) {
     throw new Error('Could not load the image preview.');
@@ -89,6 +89,7 @@ const markdownComponents: Components = {
 };
 
 async function prepareResponseMedia(template: HTMLTemplateElement) {
+  const deadline = AbortSignal.timeout(5000);
   for (const placeholder of template.content.querySelectorAll<HTMLElement>('[data-image-url]')) {
     const alt = placeholder.textContent || 'Image';
     const url = placeholder.dataset.imageUrl ?? '';
@@ -96,7 +97,7 @@ async function prepareResponseMedia(template: HTMLTemplateElement) {
     try {
       const image = document.createElement('img');
       image.alt = alt;
-      image.src = await previewImageUrl(url);
+      image.src = await previewImageUrl(url, deadline);
       placeholder.replaceWith(image);
     } catch {
       placeholder.textContent = `Image preview unavailable (${alt})`;
@@ -139,13 +140,14 @@ export async function buildConversationPdfHtml(title: string, turns: readonly Ex
         <Attachments files={files} />
       </article>);
     }
-    if (turn.answer || turn.media?.length) {
+    if (turn.answer || turn.media?.length || turn.error) {
       messages.push(<article className="turn turn-assistant" aria-label="Aetheria ai response" key={count++}>
         <header className="turn-header">
           <span className="assistant-mark" aria-hidden="true">a</span><span className="speaker">Aetheria ai</span>
           <span className="speaker-detail">Response</span>
         </header>
         <div className="assistant-rich">
+          {turn.error && <p><strong>Incomplete response — {turn.error}</strong></p>}
           <Markdown remarkPlugins={[remarkGfm]} skipHtml components={markdownComponents}>{turn.answer}</Markdown>
           {turn.media?.map(({ src, title, kind }, index) => kind === 'video'
             ? <p key={index}><a href={webUrl(src)}>{title}</a></p>
