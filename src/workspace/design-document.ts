@@ -26,6 +26,7 @@ export function designDocument(html: string) {
     }
   }
   visit(doc, false);
+  const sourceStyles = nodes.map(node => node.attrs.find(a => a.name === 'style')?.value ?? '');
   function textNode(id: number) {
     const node = nodes[id];
     const [child] = node.childNodes;
@@ -49,7 +50,7 @@ export function designDocument(html: string) {
         const attr = loc.attrs?.style;
         const start = loc.startTag.startOffset + 1 + node.tagName.length;
         const holder = document.createElement('span');
-        holder.style.cssText = node.attrs.find(a => a.name === 'style')?.value ?? '';
+        holder.style.cssText = sourceStyles[id];
         for (const [property, value] of Object.entries(change.styles)) {
           holder.style.setProperty(property, value, holder.style.getPropertyPriority(property));
         }
@@ -66,19 +67,21 @@ export function designDocument(html: string) {
       const script = `<script data-design-overrides>
 (() => {
   const edits = ${data};
-  const applied = new WeakSet();
+  const key = Symbol.for('aetheria.design.edits');
+  const all = window[key] ??= new Map();
+  for (const edit of edits) all.set(edit.selector, {...all.get(edit.selector), ...edit});
+  if (all.observer) return;
   function apply() {
-    for (const {selector, text, styles} of edits) {
+    for (const {selector, text, styles} of all.values()) {
       const node = document.querySelector(selector);
-      if (!node || applied.has(node)) continue;
-      applied.add(node);
+      if (!node) continue;
       if (text !== undefined && !node.childElementCount && node.textContent !== text) node.textContent = text;
       for (const [key, value] of Object.entries(styles || {})) node.style.setProperty(key, value);
     }
   }
-  const observer = new MutationObserver(apply);
+  const observer = all.observer = new MutationObserver(apply);
   addEventListener('load', () => {
-    observer.observe(document.body, {subtree: true, childList: true});
+    observer.observe(document.body, {subtree: true, childList: true, characterData: true});
     apply();
   }, {once: true});
 })();
