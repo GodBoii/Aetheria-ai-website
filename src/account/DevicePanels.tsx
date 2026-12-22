@@ -20,7 +20,7 @@ interface Props {
   settings: DeviceSettings;
   theme: Theme;
   onChange: (settings: DeviceSettings) => void;
-  onTheme: (theme: Theme) => void;
+  onTheme: (theme: Theme, source: HTMLSelectElement) => void;
 }
 
 export function DevicePanels({ section, settings, theme, onChange, onTheme }: Props) {
@@ -92,7 +92,7 @@ export function DevicePanels({ section, settings, theme, onChange, onTheme }: Pr
         {section === 'appearance' && (
           <label className="account-setting-row">
             <span><strong>Theme</strong><small>Choose light or dark appearance.</small></span>
-            <select aria-label="Theme" value={theme} onChange={event => onTheme(event.target.value === 'light' ? 'light' : 'dark')}>
+            <select aria-label="Theme" value={theme} onChange={event => onTheme(event.target.value === 'light' ? 'light' : 'dark', event.currentTarget)}>
               <option value="dark">Dark</option><option value="light">Light</option>
             </select>
           </label>
