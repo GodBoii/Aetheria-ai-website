@@ -1,0 +1,29 @@
+.pdf-page {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+.pdf-page canvas { display: block; max-width: 100%; max-height: 62dvh; }
+.pdf-text {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: clip;
+  line-height: 1;
+  text-align: start;
+  text-size-adjust: none;
+  --min-font-size: 1;
+}
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  user-select: text;
+  transform-origin: 0 0;
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
+}
+.pdf-text ::selection { background: rgb(64 128 255 / 35%); }
