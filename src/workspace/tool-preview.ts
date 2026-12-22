@@ -8,7 +8,7 @@ export type ToolPreview =
   | { kind: 'presentation'; deck: Presentation }
   | { kind: 'search'; links: string[] }
   | { kind: 'image'; title: string; url: string; artifactId: string; expiresAt?: number }
-  | { kind: 'summary'; format?: 'terminal' | 'sheet' | 'slides' | 'text'; sheetId?: string; title: string; summary: string; lines: string[]; table?: { columns: string[]; rows: string[][] }; link?: { url: string; label: string } };
+  | { kind: 'summary'; format?: 'terminal' | 'sheet' | 'slides' | 'text'; sheetId?: string; title: string; summary: string; lines: string[]; tables?: { range: string; columns: string[]; rows: string[][]; truncated: boolean }[]; link?: { url: string; label: string } };
 
 function text(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -86,13 +86,16 @@ export function readToolPreview(name: string, output: unknown, directMetadata: u
       const url = previewUrl(metadata.spreadsheet_url);
       const link = url ? { url, label: 'Open in Google Sheets' } : undefined;
       if (type === 'sheet_table') {
-        const columns = Array.isArray(inline.columns) ? inline.columns.slice(0, 40).map(text) : [];
-        const rows = Array.isArray(inline.rows) ? inline.rows.slice(0, 100).map((row: unknown) =>
-          Array.isArray(row) ? row.slice(0, 40).map(text) : [text(row)]) : [];
+        const ranges = Array.isArray(inline.tables) ? inline.tables.filter(isRecord) : [inline];
+        const tables = ranges.map(range => ({
+          range: text(range.range),
+          columns: Array.isArray(range.columns) ? range.columns.slice(0, 40).map(text) : [],
+          rows: Array.isArray(range.rows) ? range.rows.slice(0, 100).map((row: unknown) =>
+            Array.isArray(row) ? row.slice(0, 40).map(text) : [text(row)]) : [],
+          truncated: range.truncated === true || (Array.isArray(range.rows) && range.rows.length > 100),
+        }));
         return { kind: 'summary', format: 'sheet', sheetId, title: title || 'Sheets update',
-          summary: Array.isArray(inline.rows) && inline.rows.length > rows.length
-            ? summary + ' (Showing ' + rows.length + ' of ' + inline.rows.length + ' data rows.)' : summary,
-          lines: [], link, table: { columns, rows } };
+          summary, lines: [], link, tables };
       }
       return { kind: 'summary', format: 'sheet', sheetId, title: title || 'Sheets details', summary, link,
         lines: type === 'sheet_list' ? itemLabels(inline.items, 10) : fields(inline, 10) };
