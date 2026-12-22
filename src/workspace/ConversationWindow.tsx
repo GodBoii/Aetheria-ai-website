@@ -131,7 +131,7 @@ export function ConversationWindow({
   const mode = desktop ? desktopMode ?? (creationRequested || undefined) : creationRequested || undefined;
   const run = useConversation({ request, conversationId: id, restore, resume, coder, creation: mode,
     project, context: selected, tools, visible });
-  const creationMode = mode ?? run.savedCreation;
+  const creationMode = videoNotes.length > 0 || (mode ?? run.savedCreation);
   const creation = creationMode && (!desktop || !viewerHidden);
   const desktopViewer = desktop && creation;
   const mobileCreation = !desktop && creation;
@@ -253,9 +253,11 @@ export function ConversationWindow({
   const previewedVideos = usePreview ? new Set(videos.keys()) : undefined;
   const mobileVideos = new Map(videos);
   if (mobileCreation) {
-    const savedAttachments = new Set(savedVideos.videos.filter(video => video.readOnly).map(video => video.title));
+    const savedUploads = savedVideos.videos.filter(video => video.readOnly && video.messageId);
     for (const turn of turns) for (const file of turn.files) {
-      if (isVideo(file) && !savedAttachments.has(file.name)) mobileVideos.set(fileKey(file), { id: fileKey(file), title: file.name, file, readOnly: true });
+      const match = savedUploads.findIndex(video => video.messageId === turn.id && video.title === file.name);
+      if (match >= 0) { savedUploads.splice(match, 1); continue; }
+      if (isVideo(file)) mobileVideos.set(fileKey(file), { id: fileKey(file), title: file.name, file, readOnly: true });
     }
     for (const file of draftFiles) {
       if (isVideo(file)) mobileVideos.set(fileKey(file), { id: fileKey(file), title: file.name, file, readOnly: true });
