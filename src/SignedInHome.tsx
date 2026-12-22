@@ -1,4 +1,4 @@
-import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Component, useEffectEvent, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { HomeScreen, WindowControls, type HomeRequest } from './home/HomeScreen';
 import { RunningChatsProvider } from './home/RunningChats';
@@ -73,12 +73,14 @@ const themeKey = 'theme-preference';
 const schemeQuery = '(prefers-color-scheme: light)';
 
 function readTheme(): Theme {
-  return localStorage.getItem(themeKey) === 'light' ? 'light' : 'dark';
+  try { return localStorage.getItem(themeKey) === 'light' ? 'light' : 'dark'; }
+  catch { return 'dark'; }
 }
 
 export function SignedInHome({ user, name, preferences, request, onPreferencesSaved }: Props) {
   const [device, setDevice] = useState(getBrowserDeviceSettings);
   const followSystem = device.followSystemTheme;
+  const manualTheme = useRef(readTheme());
   const [theme, setTheme] = useState<Theme>(() => followSystem ? matchMedia(schemeQuery).matches ? 'light' : 'dark' : readTheme());
   const startsInTasks = preferences.start === 'tasks';
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -129,12 +131,15 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     const onSystemTheme = () => setTheme(scheme.matches ? 'light' : 'dark');
     const onStoredTheme = (event: StorageEvent) => {
       if (event.key === deviceKey || event.key === null) setDevice(getBrowserDeviceSettings());
-      if (event.key === themeKey && !followSystem) setTheme(readTheme());
+      if (event.key === themeKey) {
+        manualTheme.current = readTheme();
+        if (!followSystem) setTheme(manualTheme.current);
+      }
     };
     if (followSystem) {
       onSystemTheme();
       scheme.addEventListener('change', onSystemTheme);
-    }
+    } else setTheme(manualTheme.current);
     window.addEventListener('storage', onStoredTheme);
     return () => {
       scheme.removeEventListener('change', onSystemTheme);
@@ -171,6 +176,23 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
     setClosingWave(undefined);
     setVisibleChat(key);
   }
+
+  const openNotification = useEffectEvent((id: unknown) => {
+    if (typeof id === 'string' && /^[\w-]{1,128}$/.test(id)) openConversation({ id, restore: true });
+  });
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.has('conversation')) {
+      openNotification(url.searchParams.get('conversation'));
+      url.searchParams.delete('conversation');
+      history.replaceState(history.state, '', url);
+    }
+    function receive(event: MessageEvent) {
+      if (event.data?.type === 'open-conversation') openNotification(event.data.conversationId);
+    }
+    navigator.serviceWorker?.addEventListener('message', receive);
+    return () => navigator.serviceWorker?.removeEventListener('message', receive);
+  }, []);
 
   function openCreation(origin?: WaveOrigin, id?: string, fresh = false) {
     if (!fresh) {
@@ -273,7 +295,8 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
 
   function chooseTheme(next: Theme) {
     if (followSystem) updateDevice({ ...getBrowserDeviceSettings(), followSystemTheme: false });
-    localStorage.setItem(themeKey, next);
+    manualTheme.current = next;
+    try { localStorage.setItem(themeKey, next); } catch { /* Keep the preference for this session. */ }
     setTheme(next);
   }
   const toggleTheme = () => chooseTheme(theme === 'dark' ? 'light' : 'dark');
@@ -347,6 +370,11 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
               conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding} />
           ) : (
             <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
+              resumeOpenChat={id => {
+                if (!conversations.some(chat => chat.id === id && chat.key !== visibleChat)) return false;
+                openConversation({ id });
+                return true;
+              }}
               onDeleted={id => {
                 const removed = conversations.find(chat => chat.id === id);
                 if (removed && removed.key === visibleChat) returnHome();
