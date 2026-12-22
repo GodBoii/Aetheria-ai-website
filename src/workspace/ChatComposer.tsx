@@ -63,10 +63,7 @@ export function ChatComposer({
   useEffect(() => {
     if (!initialFiles?.length || incomingFiles.current === initialFiles) return;
     incomingFiles.current = initialFiles;
-    setFiles(current => {
-      const existing = new Set(current.map(fileKey));
-      return [...current, ...initialFiles.filter(file => !existing.has(fileKey(file)))].slice(0, maxAttachments);
-    });
+    addFiles(initialFiles);
   }, [initialFiles]);
   const [planEnabled, setPlan] = useState(initialPlan);
   useEffect(() => { if (creationDesktop) setPlan(false); }, [creationDesktop]);
@@ -177,7 +174,7 @@ export function ChatComposer({
     return () => document.removeEventListener('pointerdown', closeOnOutside);
   }, [showTools]);
 
-  function addFiles(incoming: FileList) {
+  function addFiles(incoming: FileList | File[]) {
     const existing = new Set(files.map(fileKey));
     const next = [...files];
     const rejected: string[] = [];
@@ -287,16 +284,16 @@ export function ChatComposer({
         onDraftChange(event.target.value);
       }}
         onKeyDown={event => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }
         }}
         onPaste={event => { if (event.clipboardData.files.length) addFiles(event.clipboardData.files); }} />
-      {(restoring || notice) && <p className="chat-composer-error" role="status">
-        {restoring ? 'Restoring previous uploads…' : notice}
-      </p>}
-      {error && <p className="chat-composer-error" role="alert">{error}</p>}
+      {(restoring || notice || error) && <div className="chat-composer-error">
+        {(restoring || notice) && <div role="status">{restoring ? 'Restoring previous uploads…' : notice}</div>}
+        {error && <div role="alert">{error}</div>}
+      </div>}
       <p className="app-sr-only" role="status">{voiceStatus && (
         voiceStatus.phase === 'starting' ? 'Opening microphone…' : voiceStatus.phase === 'transcribing' ? 'Finishing transcription…' : 'Listening…'
       )}</p>
@@ -352,10 +349,13 @@ export function ChatComposer({
           ) : (
             <button type="button" className="home-send-button composer-smart-voice" aria-pressed={smart?.phase === 'listening'}
               data-voice-active={Boolean(smart && smart.phase !== 'starting')}
-              aria-label={smart?.phase === 'listening' ? 'Stop intelligent voice input' : smart?.phase === 'transcribing' ? 'Transcribing smart voice input' : 'Start intelligent voice input'}
-              title={smart?.phase === 'listening' ? 'Stop intelligent voice input' : 'Intelligent voice input'}
-              disabled={busy || Boolean(dictation) || Boolean(smart && smart.phase !== 'listening')} onClick={() => voice.toggle('smart')}>
-              {smart && smart.phase !== 'starting' ? <SmartVoiceRing status={smart} theme={theme} /> : <HomeIcon name="smart-voice" />}
+              aria-label={smart?.phase === 'starting' ? 'Cancel microphone request' : smart?.phase === 'listening' ? 'Stop intelligent voice input' : smart?.phase === 'transcribing' ? 'Transcribing smart voice input' : 'Start intelligent voice input'}
+              title={smart?.phase === 'starting' ? 'Cancel microphone request' : smart?.phase === 'listening' ? 'Stop intelligent voice input' : 'Intelligent voice input'}
+              disabled={busy || Boolean(dictation) || smart?.phase === 'transcribing'} onClick={event => {
+                event.preventDefault();
+                voice.toggle('smart');
+              }}>
+              {smart?.phase === 'starting' ? <HomeIcon name="close" /> : smart ? <SmartVoiceRing status={smart} theme={theme} /> : <HomeIcon name="smart-voice" />}
             </button>
           )}
         </div>
