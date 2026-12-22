@@ -10,8 +10,9 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="task-react-field"><span>{label}</span>{children}</label>;
 }
 
-export function TaskEditor({ task, busy, error, onClose, onSave }: {
+export function TaskEditor({ task, missing, busy, error, onClose, onSave }: {
   task?: Task;
+  missing?: boolean;
   busy: boolean;
   error?: string;
   onClose: () => void;
@@ -31,7 +32,7 @@ export function TaskEditor({ task, busy, error, onClose, onSave }: {
     <TaskModal title={task ? 'Edit Task' : 'Create Task'} size="editor" busy={busy} onClose={onClose}>
       <form className="task-react-editor" aria-busy={busy} onSubmit={event => {
         event.preventDefault();
-        if (!busy && !running) onSave(draft, id);
+        if (!missing && !busy && !running) onSave(draft, id);
       }}>
         <div className="task-react-modal-body">
           <fieldset disabled={busy || running}>
@@ -115,7 +116,7 @@ export function TaskEditor({ task, busy, error, onClose, onSave }: {
         {message && <p className="task-react-form-error" role="alert">{message}</p>}
         <footer className="task-react-modal-footer">
           <button className="task-react-button" type="button" disabled={busy} onClick={onClose}>Cancel</button>
-          <button className="task-react-button task-react-primary" type="submit" disabled={busy || running}>
+          <button className="task-react-button task-react-primary" type="submit" disabled={missing || busy || running}>
             <TaskIcon name={task ? 'check' : 'plus'} size={15} />{busy ? 'Saving…' : task ? 'Save Changes' : 'Create Task'}
           </button>
         </footer>
