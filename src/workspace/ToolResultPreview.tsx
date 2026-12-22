@@ -77,12 +77,13 @@ export function ToolResultPreview({ preview, request }: { preview: ToolPreview; 
       ? <pre className="terminal-result">{preview.lines.join('\n')}</pre>
       : preview.format === 'text' ? <div>{preview.lines.join('\n')}</div>
         : <ul className="result-lines">{preview.lines.map((line, index) => <li key={index}>{line}</li>)}</ul>)}
-    {preview.table && <div className="reasoning-preview-table" tabIndex={0} role="region" aria-label={preview.title + ' data'}><table>
-      {preview.table.columns.length > 0 && <thead><tr>{preview.table.columns.map((column, index) =>
+    {preview.tables?.map((table, position) => <div key={position} className="reasoning-preview-table" tabIndex={0} role="region" aria-label={preview.title + ' data'}><table>
+      <caption>{table.range}{table.truncated && ' (partial preview)'}</caption>
+      {table.columns.length > 0 && <thead><tr>{table.columns.map((column, index) =>
         <th key={index} scope="col">{column}</th>)}</tr></thead>}
-      <tbody>{preview.table.rows.map((row, index) => <tr key={index}>{row.map((cell, position) =>
+      <tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((cell, position) =>
         <td key={position}>{cell}</td>)}</tr>)}</tbody>
-    </table></div>}
+    </table>{!table.rows.length && !table.columns.length && 'No cells to preview.'}</div>)}
     {preview.link && <SourceLink url={preview.link.url} title={preview.link.label} />}
   </div>;
 }
