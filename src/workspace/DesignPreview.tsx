@@ -5,7 +5,7 @@ import { DesignInspector } from './DesignInspector';
 import { DesignIcon, Devices, Tool } from './DesignTools';
 import { CoderIcon } from '../coder/CoderFiles';
 
-interface Item { id: number; parent?: number; label: string; tag: string; text?: string; hint: string }
+interface Item { id: number; anchor: string; parent?: number; label: string; tag: string; text?: string; hint: string }
 interface Pin { key: string; x: number; top: number; bottom: number; offset: number }
 
 function pinPosition(pin: Pin, width: number, height: number) {
@@ -19,7 +19,10 @@ function pinPosition(pin: Pin, width: number, height: number) {
   const y = above >= 0 ? above - row * 30 : (below + 28 <= height ? below : 0) + row * 30;
   return { left, top: Math.max(0, Math.min(height - 28, y)) };
 }
-type Note = { key: string; text: string; ids: number[] };
+type Note = { key: string; text: string; targets: string[] };
+function identity(item: Item) {
+  return JSON.stringify(item.anchor ? ['id', item.anchor] : [item.tag, item.hint, item.label]);
+}
 const commentSessions = new Map<string, Note[]>();
 
 interface Props {
@@ -29,7 +32,7 @@ interface Props {
   copy: boolean;
   site: DesignSite;
   refresh: () => void;
-  navigate: (path: string) => void;
+  navigate: (path: string, fragment?: string) => void;
   onClose: () => void;
   onSubmit: (text: string) => void;
   onSave?: (html: string) => Promise<boolean | undefined>;
@@ -51,7 +54,7 @@ export default function DesignPreview({ device, setDevice, sessionKey, site, cop
   const [stageHeight, setStageHeight] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
-  const [play, setPlay] = useState(false);
+  const [play, setPlay] = useState(Boolean(site.fragment));
   const [warning, setWarning] = useState('');
   const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -74,6 +77,14 @@ export default function DesignPreview({ device, setDevice, sessionKey, site, cop
     if (commentSessions.size > 40) commentSessions.delete(commentSessions.keys().next().value!);
   }
   const [pins, setPins] = useState<Pin[]>([]);
+  const noteTargets = useMemo(() => {
+    const unique = new Map<string, number | undefined>();
+    for (const item of elements.values()) {
+      const key = identity(item);
+      unique.set(key, unique.has(key) ? undefined : item.id);
+    }
+    return new Map(notes.map(note => [note.key, note.targets.flatMap(key => unique.get(key) ?? [])]));
+  }, [notes, elements]);
   const noteIndices = useMemo(() => new Map(notes.map((note, index) => [note.key, index])), [notes]);
   const [error, setError] = useState('');
   const changes = history[position];
@@ -101,10 +112,13 @@ export default function DesignPreview({ device, setDevice, sessionKey, site, cop
   useLayoutEffect(() => { inspector.current?.scrollTo(0, 0); }, [id, commenting]);
   useEffect(() => {
     if (!ready) return;
-    const anchors = play ? [] : notes.filter(note => note.ids.length).map(note => [note.key, note.ids.at(-1)]);
+    const anchors = play ? [] : notes.flatMap(note => {
+      const ids = noteTargets.get(note.key);
+      return ids?.length ? [[note.key, ids.at(-1)]] : [];
+    });
     port.current?.postMessage({ anchors });
     if (!anchors.length) setPins([]);
-  }, [notes, play, ready]);
+  }, [notes, noteTargets, play, ready]);
 
   const viewport = width || available;
   const fitWidth = viewport && available ? available / viewport : 1;
@@ -153,10 +167,11 @@ export default function DesignPreview({ device, setDevice, sessionKey, site, cop
     }
   }
 
-  const follow = useEffectEvent((target: string) => {
+  const follow = useEffectEvent((target: string, fragment?: string) => {
     const page = site.pages.find(file => file.path === target || file.path === target + 'index.html');
     if (!page) setWarning('This link has no matching page in the project.');
-    else if (page.sourcePath !== path && discard()) navigate(page.sourcePath);
+    else if (page.sourcePath === path) port.current?.postMessage({ fragment });
+    else if (discard()) navigate(page.sourcePath, fragment);
   });
   useLayoutEffect(() => {
     dialog.current?.showModal();
@@ -166,7 +181,7 @@ export default function DesignPreview({ device, setDevice, sessionKey, site, cop
       const channel = event.ports[0];
       port.current = channel;
       channel.onmessage = ({ data }) => {
-        if (data.type === 'navigate') follow(data.path);
+        if (data.type === 'navigate') follow(data.path, data.fragment);
         if (data.type === 'focus') focusSelection(data.center, data.vertical, data.width, data.height);
         if (data.type === 'history') frameHistory(data.redo);
         if (data.type === 'pins') setPins(data.pins);
@@ -245,7 +260,6 @@ export default function DesignPreview({ device, setDevice, sessionKey, site, cop
         link.download = path.split('/').at(-1) || 'index.html';
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-        if (!onSave || copy) setSaved(changes);
       } else if ((!copy && output === model.output(saved)) || await onSave?.(output)) setSaved(changes);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to export HTML.'); }
   }
@@ -336,7 +350,7 @@ export default function DesignPreview({ device, setDevice, sessionKey, site, cop
               onClick={() => {
                 setCommenting(true);
                 setCollapsed(false);
-                choose(...note.ids);
+                choose(...noteTargets.get(note.key) ?? []);
                 requestAnimationFrame(() => document.getElementById(note.key)?.focus());
               }}>{index + 1}</button>;
           })}
@@ -403,14 +417,14 @@ export default function DesignPreview({ device, setDevice, sessionKey, site, cop
       }}>
         <label>Describe changes<textarea rows={2} maxLength={4000} value={message} onChange={e => setMessage(e.target.value)} /></label>
         <button type="button" disabled={!message.trim()} onClick={() => {
-          setNotes([...notes, { key: crypto.randomUUID(), text: comment(), ids: selected }]);
+          setNotes([...notes, { key: crypto.randomUUID(), text: comment(), targets: targets.map(identity) }]);
           setMessage('');
           choose();
         }}>Add comment</button>
         <button className="design-save" disabled={busy || (!message.trim() && !notes.length)}>Send to Coder</button>
         {notes.map((note, index) => <div className="design-note" key={note.key}>
-          <button type="button" id={note.key} onClick={() => {
-            choose(...note.ids);
+          <button type="button" id={note.key} disabled={Boolean(note.targets.length && !noteTargets.get(note.key)?.length)} onClick={() => {
+            choose(...noteTargets.get(note.key) ?? []);
           }}><b>{index + 1}</b>{note.text}</button>
           <button type="button" aria-label={'Remove comment ' + (index + 1)}
             onClick={() => setNotes(notes.filter(item => item !== note))}>×</button>
