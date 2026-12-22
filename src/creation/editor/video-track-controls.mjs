@@ -174,10 +174,19 @@ export function trackLanes(root, project, assets, selected, select, move, jump) 
         const row = lane();
         for (const [i, cut] of project.cuts.entries()) {
             if (cut.time >= seconds) continue;
-            const end = project.cuts[i+1]?.time ?? seconds;
-            const btn = block(row, cut.time, end-cut.time, cut.source ? assets.get(cut.source).name : 'Main');
-            btn.dataset.kind = 'camera';
-            btn.onclick = () => jump(cut.time);
+            const end = Math.min(project.cuts[i+1]?.time ?? seconds, seconds);
+            const track = project.tracks.find(t => t.kind === 'camera' && t.source === cut.source);
+            const boundaries = [cut.time, end];
+            if (track) for (const point of [track.start, track.start + lengthOf(track)]) {
+                if (point > cut.time && point < end) boundaries.push(point);
+            }
+            boundaries.sort((a, b) => a - b);
+            for (const [index, start] of boundaries.slice(0, -1).entries()) {
+                const camera = cameraAt(project, start);
+                const btn = block(row, start, boundaries[index + 1] - start, camera ? assets.get(camera.source).name : 'Main');
+                btn.dataset.kind = 'camera';
+                btn.onclick = () => jump(start);
+            }
         }
     }
 }
