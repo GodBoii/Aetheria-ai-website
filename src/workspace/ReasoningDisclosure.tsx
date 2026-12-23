@@ -33,7 +33,7 @@ function ToolIcon({ preview }: { preview: ToolPreview }) {
   const icon = group === 'search' ? 'search' : group === 'presentation' || group === 'slides' ? 'presentation'
     : group === 'terminal' || group === 'repos' || group === 'pulls' ? 'code' : group === 'websites' ? 'browser'
     : group === 'sheet' || group === 'sheets' ? 'chart' : group === 'image' || group === 'images' ? 'design'
-    : group.startsWith('mail') ? 'send' : group === 'deployments' ? 'rocket'
+    : group.startsWith('mail') ? 'send' : group === 'deployments' ? 'rocket' : group === 'projects' ? 'case'
     : group === 'written-files' ? 'pencil' : group === 'read-files' || group === 'vault' ? 'book' : 'list';
   return <span className="reasoning-tool-icon" data-tool-icon={icon} aria-hidden="true"><HomeIcon name={icon} /></span>;
 }
