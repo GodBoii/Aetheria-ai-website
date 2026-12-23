@@ -3047,6 +3047,77 @@ test('Coder merges cloud deltas without overwriting an open editor', async t => 
     assert.deepEqual(errors, []);
 });
 
+test('Arsenal workspace projects and deployments survive live, catchup and history views', async t => {
+    const sent = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, onChat: packet => {
+        packet.receipt({});
+        sent.resolve(packet);
+        return true;
+    } });
+    const events = [];
+    const project = 'studio-' + 'launch'.repeat(9);
+    function result(agent_name, name, tool_output, tool_call_error = false) {
+        const tool_call_id = String(events.length);
+        for (const type of ['tool_start', 'tool_end']) {
+            const tool = { tool_name: name, tool_call_id };
+            if (type === 'tool_end') Object.assign(tool, { tool_output, tool_call_error });
+            events.push({ channel: 'agent_step', type, name, agent_name, tool_call_id, tool, sequence: events.length });
+        }
+    }
+    result('Aetheria_Coder', 'arsenal_search', 'private-catalog');
+    result('Aetheria_Coder', 'list_projects', 'Here are your Vercel projects:\n- **' + project + '** (ID: `private-id`, Framework: nextjs)');
+    result('Aetheria_Coder', 'list_projects', 'Here are your Supabase projects:\n- **media** (Ref: `private-ref`, Region: us-east-1)');
+    result('Aetheria_Computer', 'get_project_details', "Details for project 'web':\n**Name**: web\n**ID**: `private-id`\n**Framework**: vite\n**Domains**: private-domain");
+    result('Creation workflow', 'get_project_details', "Details for project 'clips':\n**Name**: clips\n**ID/Ref**: `private-ref`\n**Region**: eu-west-1\n**Database Host**: private-host");
+    result('Creation workflow', 'list_projects', 'Here are your Vercel projects:\n- **private-failed** (ID: `id`, Framework: vite)', true);
+    result('Creation workflow', 'get_project_details', 'Error:\n**Name**: private-name\n**Framework**: vite');
+    result('Creation workflow', 'list_deployments', "Recent deployments for 'web':\n- **READY**: private-commit\nprivate-body (Deployed on 2026-12-23 12:00:00 UTC)");
+    const expected = [project + 'Vercel · nextjs', 'mediaSupabase · us-east-1', 'webVercel · vite',
+        'clipsSupabase · eu-west-1', 'webREADY · 2026-12-23 12:00:00 UTC'];
+    async function check() {
+        const panel = page.locator('.reasoning-disclosure');
+        await panel.locator('.reasoning-summary').click();
+        await panel.getByText('Reviewed projects · 2').waitFor({ timeout: 3000 });
+        for (const button of await panel.locator('.reasoning-tool-row').all()) await button.click();
+        const rows = panel.locator('.activity-results li');
+        await rows.nth(expected.length - 1).waitFor();
+        assert.deepEqual(await rows.allTextContents(), expected);
+        assert.deepEqual(await panel.locator('[data-tool-icon]').evaluateAll(icons => icons.map(icon => icon.dataset.toolIcon)),
+            ['case', 'case', 'case', 'rocket']);
+        assert.doesNotMatch(await panel.textContent(), /private-|arsenal/i);
+        assert.equal(await rows.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth)), true);
+    }
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Check projects');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    const { body, emit } = await sent.promise;
+    for (const event of events) emit(event.channel, { id: body.id, ...event });
+    await check();
+    await capture(page, 'workspace-projects');
+    result('Creation workflow', 'list_deployments', "Recent deployments for 'web':\n- **ERROR**: private-message (Deployed on 2026-12-22 11:00:00 UTC)");
+    emit('run_catchup', { conversationId: body.conversationId, messageId: body.id, status: 'completed', content: 'Checked.', events });
+    await page.getByText('Checked.', { exact: true }).waitFor();
+    expected.push('webERROR · 2026-12-22 11:00:00 UTC');
+    await page.getByText('Reviewed deployments · 2').waitFor();
+    assert.deepEqual(await page.locator('.activity-results li').allTextContents(), expected);
+    await page.route(backendOrigin + '/api/sessions/saved-chat/history*', route => route.fulfill({ json: { runs: [
+        { run_id: 'projects', user_message: 'Check projects', content: 'Checked.', metadata: { activity_events: events } },
+    ] } }));
+    await page.reload();
+    await page.getByRole('button', { name: 'Window controls' }).click();
+    await page.getByRole('button', { name: 'Toggle Theme' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await check();
+    await capture(page, 'workspace-projects-mobile');
+    await page.locator('.activity-results li').last().evaluate(row => row.scrollIntoView({ block: 'center' }));
+    await capture(page, 'workspace-deployments-mobile');
+    assert.deepEqual(errors, []);
+});
+
 test('Arsenal groups parallel worker results in live chat and saved history', async t => {
     const sent = Promise.withResolvers();
     const { page, errors } = await fixture(t, { finished: true, onChat: packet => {
