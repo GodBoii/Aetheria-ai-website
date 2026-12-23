@@ -83,6 +83,23 @@ export function RunningChatsProvider({ request, currentId, onOpen, children }: {
   );
 }
 
+function ChatStatus({ status }: Pick<RunningChat, 'status'>) {
+  if (status === 'waiting_for_input') {
+    return (
+      <small className="running-chat-waiting">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 17V5h16v12h-7l-5 4v-4zM12 8v3m0 3v.1" /></svg>
+        Needs your answer
+      </small>
+    );
+  }
+  return (
+    <small>
+      <span className="running-chat-activity" aria-hidden="true"><i /><i /><i /></span>
+      Running
+    </small>
+  );
+}
+
 export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect: () => void }) {
   const discovery = useContext(RunningChatsContext);
   const panelId = useId();
@@ -153,7 +170,6 @@ export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect
         {chats.length > 0 && <span className="running-chats-count" aria-hidden="true">{chats.length > 99 ? '99+' : chats.length}</span>}
       </button>
       <section className="running-chats-panel" ref={panel} id={panelId} aria-label="Running chats" hidden={!open}>
-        <h2>Running chats</h2>
         {status === 'loading' && <p role="status">Loading chats…</p>}
         {status === 'error' && <p role="status">Could not refresh running chats. {chats.length > 0 && 'Showing the last known status. '}<button type="button" onClick={refresh}>Retry</button></p>}
         {status === 'ready' && chats.length === 0 && <p role="status">No background task is running.</p>}
@@ -169,7 +185,10 @@ export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect
                 onSelect();
               }}>
               <span>{chat.title}</span>
-              <small>{chat.status === 'waiting_for_input' ? 'Needs your answer' : 'Running'}</small>
+              <ChatStatus status={chat.status} />
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d={currentId === chat.conversationId ? 'm4 12 5 5L20 6' : 'm9 6 6 6-6 6'} />
+              </svg>
             </button>
           </li>
         ))}</ul>}
