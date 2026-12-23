@@ -49,6 +49,38 @@ export function servicePreview(name: string, value: unknown, parameters: unknown
     add(output.path || args.path || args.file_path, output.hostname);
     return list(changed ? 'Updated files' : 'Read files', changed ? 'written-files' : 'read-files');
   }
+  // Vercel and Supabase share native tool names after Arsenal resolves the capability.
+  if (name === 'list_projects') {
+    const [header, ...lines] = text.split(/\r?\n/);
+    const provider = /^Here are your (Vercel|Supabase) projects:$/.exec(header)?.[1];
+    if (!provider) return;
+    const pattern = provider === 'Vercel'
+      ? /^- \*\*(.+?)\*\* \(ID: `[^`]+`, Framework: ([\w./ -]+)\)$/
+      : /^- \*\*(.+?)\*\* \(Ref: `[^`]+`, Region: ([\w-]+)\)$/;
+    for (const line of lines) {
+      const match = pattern.exec(line);
+      if (match) add(match[1], provider + ' · ' + match[2]);
+    }
+    return list('Reviewed projects', 'projects');
+  }
+  if (name === 'get_project_details') {
+    if (!/^Details for project '.+':\r?\n/.test(text)) return;
+    const project = /^\*\*Name\*\*: (.+)$/m.exec(text)?.[1];
+    const detail = /^\*\*(Framework|Region)\*\*: ([\w./ -]+)$/m.exec(text);
+    if (detail) add(project, (detail[1] === 'Region' ? 'Supabase' : 'Vercel') + ' · ' + detail[2]);
+    return list('Reviewed projects', 'projects');
+  }
+  if (name === 'list_deployments') {
+    const project = /^Recent deployments for '(.+)':\r?\n/.exec(text)?.[1];
+    if (!project) return;
+    // Commit messages may span lines. Only render the state and formatted timestamp.
+    for (const entry of text.split(/^- \*\*(?=(?:[A-Z_]+|N\/A)\*\*: )/m).slice(1)) {
+      const state = /^([A-Z_]+|N\/A)\*\*: /.exec(entry)?.[1];
+      const date = / \(Deployed on (\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2} UTC)?|N\/A)\)\s*$/.exec(entry)?.[1];
+      if (state && date) add(project, state + ' · ' + date);
+    }
+    return list('Reviewed deployments', 'deployments');
+  }
   if (['get_deployed_projects', 'get_deployment'].includes(name) && output.ok === true) {
     for (const project of Array.isArray(output.projects) ? output.projects : [output]) {
       const host = project?.hostname;
