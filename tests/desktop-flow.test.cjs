@@ -1738,6 +1738,45 @@ test('long conversations follow new replies until the reader scrolls back', asyn
     assert.deepEqual(errors, []);
 });
 
+test('running chats distinguish prompts and keep a pinned list accessible with reduced motion', async t => {
+    const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference' });
+    const runs = [
+        { conversationId: 'report', messageId: 'one', title: 'Quarterly report', status: 'running' },
+        { conversationId: 'trip', messageId: 'two', title: 'Plan a weekend in Kyoto', status: 'waiting_for_input' },
+        { conversationId: 'site', messageId: 'three', title: 'Review the accessibility of the new checkout page', status: 'running' },
+    ];
+    await page.route(`${backendOrigin}/api/conversations/active`, route => route.fulfill({ json: { runs } }));
+    await page.goto(origin);
+    await signIn(page);
+    const toggle = page.getByRole('button', { name: 'Running chats', exact: true });
+    const panel = page.getByRole('region', { name: 'Running chats' });
+    const report = panel.getByRole('button', { name: 'Quarterly report Running' });
+    const trip = panel.getByRole('button', { name: 'Plan a weekend in Kyoto Needs your answer' });
+    await toggle.hover();
+    await report.waitFor();
+    await toggle.click();
+    await trip.hover();
+    await trip.locator('small svg').waitFor();
+    const activity = report.locator('.running-chat-activity');
+    assert.equal(await activity.evaluate(node => node.getAnimations({ subtree: true }).length), 3);
+    await capture(page, 'running-chats-mixed');
+    await page.mouse.move(600, 400);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await activity.evaluate(node => node.getAnimations({ subtree: true }).length), 0);
+    await page.keyboard.press('Tab');
+    assert.equal(await report.evaluate(node => node === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Window controls' }).click();
+    await page.getByRole('button', { name: 'Toggle Theme' }).click();
+    await page.locator('.aetheria-home[data-theme="light"]').waitFor();
+    await toggle.hover();
+    await trip.waitFor();
+    await capture(page, 'running-chats-light');
+    await page.mouse.click(600, 400);
+    await panel.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+});
+
 test('running chats reopen an account response after reload and replace its live snapshot', async t => {
     const { page, calls, errors } = await fixture(t, { finished: true, hasTouch: true, retryAnswer: true });
     const chat = { conversationId: 'remote-chat', messageId: 'remote-message', title: 'Quarterly report', status: 'running' };
@@ -1787,6 +1826,11 @@ test('running chats reopen an account response after reload and replace its live
     assert.equal(await conversation.getByText('Saved checkpoint.', { exact: true }).count(), 0);
 
     phase = 'waiting_for_input';
+    await homeToggle.click();
+    await panel.getByRole('button', { name: 'Quarterly report Needs your answer' }).waitFor();
+    assert.equal(await panel.locator('button').getAttribute('aria-current'), 'true');
+    await capture(page, 'running-chats-current');
+    await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 390, height: 660 });
     await page.reload();
     await page.getByRole('button', { name: 'Workspace sidebar' }).tap();
