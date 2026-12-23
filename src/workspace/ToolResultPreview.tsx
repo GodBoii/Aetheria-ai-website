@@ -46,6 +46,7 @@ export function ToolResultPreview({ preview, request }: { preview: ToolPreview; 
   if (preview.kind === 'results') {
     const { group, rows } = preview;
     const icon = group === 'mail' ? 'send' : group === 'pulls' ? 'code'
+      : group === 'projects' ? 'case' : group === 'deployments' ? 'rocket'
       : group === 'read-files' || group === 'vault' ? 'book' : group === 'written-files' ? 'pencil'
       : group === 'mail-actions' || group === 'changes' ? 'check' : 'list';
     return <ul className="activity-results">
