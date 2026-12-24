@@ -121,10 +121,8 @@ export function ConversationWindow({
   const [videoNotes, setVideoNotes] = useState<VideoNote[]>([]);
   const [selectedImage, setSelectedImage] = useState<{ src: string; title: string }>();
   const workspace = useRef<HTMLElement>(null);
-  const { scroll, thread } = useThreadScroll(visible, true);
   const heading = useRef<HTMLHeadingElement>(null);
   const composerSlot = useRef<HTMLElement>(null);
-  const firstMessage = useRef<HTMLDivElement>(null);
   const handled = useRef<string>(undefined);
   const [handledPromptId, setHandledPromptId] = useState<string>();
   const mode = desktop ? desktopMode ?? (creationRequested || undefined) : creationRequested || undefined;
@@ -158,6 +156,8 @@ export function ConversationWindow({
     : undefined;
   const turns = queuedTurn ? [...run.turns, queuedTurn] : run.turns;
   const activeTurnId = run.activeTurnId ?? queuedTurn?.id;
+  const latestId = turns.at(-1)?.id;
+  const { scroll, thread, prepareSend } = useThreadScroll(visible, true, latestId, composerOrigin);
 
   function handlePrompt(promptId: string) {
     handled.current = promptId;
@@ -198,13 +198,6 @@ export function ConversationWindow({
           { transform: 'none' },
         ], motion));
       }
-    }
-    const message = firstMessage.current;
-    if (message) {
-      const rect = message.getBoundingClientRect();
-      const x = composerOrigin.left - rect.left + 16;
-      const y = composerOrigin.top - rect.top + 24;
-      animations.push(message.animate([{ transform: `translate(${x}px, ${y}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], motion));
     }
     return () => animations.forEach(animation => animation.cancel());
   }, [composerOrigin]);
@@ -356,7 +349,7 @@ export function ConversationWindow({
           {run.readStatus === 'error' && <button type="button" onClick={run.retryRead}>Retry loading conversation</button>}
           {turns.map(turn => (
             <section className="conversation-turn" key={turn.id}>
-              {(turn.prompt || turn.files.length > 0) && <div className="conversation-user-message" ref={turn.id === initialPromptId ? firstMessage : undefined}>
+              {(turn.prompt || turn.files.length > 0) && <div className="conversation-user-message" data-latest-prompt={turn.id === latestId || undefined}>
                 {turn.prompt && <p>{turn.prompt}</p>}
                 <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
@@ -442,7 +435,8 @@ export function ConversationWindow({
           template={retryTemplate && { name: retryTemplate.name, remove: () => setRetryTemplateId(undefined) }}
           initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
-          onSend={async input => {
+          onSend={async (input, bounds) => {
+            prepareSend(bounds);
             setLocalError('');
             const notes = creationMode ? videoNotes : [];
             const submission = { ...input, templateId: retryTemplate?.id };
