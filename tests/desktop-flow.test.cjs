@@ -2808,7 +2808,8 @@ test('saved chats show selected tool previews and can continue from the reply pi
         return style.justifySelf === 'end' && style.color === 'rgb(240, 240, 240)' && style.borderTopWidth === '1px';
     }), true);
     const toolbar = history.locator('.history-reader-actions');
-    assert.deepEqual(await toolbar.getByRole('button').allTextContents(), ['', '', '']);
+    assert.deepEqual(await toolbar.getByRole('button').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))),
+        ['More options for Saved conversation', 'Rename', 'Delete', 'Content']);
     await capture(page, 'history-reader-desktop');
     const rename = toolbar.getByRole('button', { name: 'Rename' });
     await rename.press('Enter');
@@ -4853,7 +4854,7 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     await page.locator('.conversation-artifact').getByRole('button', { name: 'Preview' }).click();
     await page.getByText('Downloaded report fixture.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Close attachment preview' }).click();
-    assert.equal(await page.locator('.conversation-topbar button').count(), 0);
+    assert.equal(await page.locator('.conversation-topbar').getByRole('button', { name: /^More options for/ }).count(), 1);
     assert.equal(await page.getByRole('button', { name: 'View session content' }).count(), 1);
     const actions = page.getByRole('group', { name: 'Response actions' });
     assert.deepEqual(await actions.getByRole('button').allTextContents(), ['', '', '']);
@@ -5794,4 +5795,119 @@ test('audit regression: task creation retries cannot confirm different instructi
     await instructions.fill('Original instructions');
     await button('Create Task').click();
     await page.getByText('Task created.', { exact: true }).waitFor();
+});
+
+const pasteChat = (input, text) => input.evaluate((element, value) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', value);
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+}, text);
+
+test('private chat library, pasted context and agent citations', { timeout: 45000 }, async t => {
+    const { page, calls, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference',
+        onChat({ body, emit, receipt }) {
+            receipt({});
+            emit('response', { id: body.id, content: 'Read [the original chat](aios://chat/saved-chat).', streaming: true });
+            emit('response', { id: body.id, done: true });
+            return true;
+        },
+    });
+    const saved = { session_id: 'saved-chat', session_title: 'Launch notes', link: 'aios://chat/saved-chat' };
+    await page.route(backendOrigin + '/api/sessions/page?*', route => {
+        const archived = new URL(route.request().url()).searchParams.get('view') === 'archived';
+        return route.fulfill({ json: { sessions: archived === Boolean(saved.archived_at) ? [saved] : [], next_cursor: null } });
+    });
+    await page.route(backendOrigin + '/api/sessions/*/reference', route => {
+        const req = route.request();
+        if (req.method() === 'OPTIONS') return route.fulfill({ status: 204 });
+        assert.equal(req.headers().authorization, 'Bearer ' + token);
+        const id = req.url().split('/').at(-2);
+        if (req.method() === 'PATCH') {
+            for (const [key, on] of Object.entries(req.postDataJSON())) saved[key + '_at'] = on ? 123 : null;
+        }
+        return route.fulfill({ json: { ...saved, session_id: id, link: 'aios://chat/' + id } });
+    });
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async value => { window.copied = value; } },
+    }));
+    await page.goto(origin);
+    await signIn(page);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('View chat history').click();
+    const more = button('More options for Launch notes');
+    await more.click();
+    await button('Pin').click();
+    await page.locator('[aria-label="Pinned"]').waitFor();
+    await more.click();
+    await capture(page, 'private-menu');
+    await button('Copy deep link').click();
+    await page.getByText('Link copied').waitFor();
+    assert.equal(await page.evaluate(() => window.copied), saved.link);
+    await page.locator('.chat-options:popover-open').getByRole('button', { name: 'Archive' }).click();
+    await more.waitFor({ state: 'hidden' });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await button('Archive').press('Enter');
+    await more.waitFor();
+    await capture(page, 'private-archive');
+    await more.click();
+    await button('Unarchive').click();
+    await page.locator('.chat-archive-panel .history-row').waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    const input = page.locator('.home-composer textarea:visible').first();
+    await pasteChat(input, 'Review aios://chat/saved-chat aios://chat/saved-chat');
+    await button('Remove Launch notes link').click();
+    await pasteChat(input, saved.link);
+    await button('Remove Launch notes link').waitFor();
+    await button('Send message').click();
+    const citation = page.getByRole('link', { name: 'the original chat' });
+    await citation.waitFor();
+    const sent = calls.find(call => call.event === 'send_message').body;
+    assert.deepEqual(sent.linked_session_ids, ['saved-chat']);
+    assert.deepEqual(sent.context_session_ids, ['saved-chat']);
+    assert.equal(sent.message, 'Review');
+    await page.locator('.chat-heading .chat-more').click();
+    await capture(page, 'private-live');
+    await button('Unpin').click();
+    await citation.click();
+    await button('Rename').waitFor();
+    await capture(page, 'private-reader');
+    await button('Ask anything').click();
+    await pasteChat(page.locator('.history-reply textarea'), saved.link);
+    await button('Remove Launch notes link').click();
+    assert.deepEqual(errors, []);
+});
+
+test('private chat library validates mobile links and preserves them through plan approval', async t => {
+    const { page, calls, errors } = await fixture(t, { finished: true, width: 375, height: 740, hasTouch: true });
+    const chat = { session_id: 'saved-chat', session_title: 'Launch notes', link: 'aios://chat/saved-chat' };
+    await page.route(backendOrigin + '/api/sessions/*/reference', route => route.request().url().endsWith('/saved-chat/reference')
+        ? route.fulfill({ json: chat }) : route.fulfill({ status: 404, json: { error: 'Conversation unavailable.' } }));
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    const composer = home.getByRole('form', { name: 'New conversation' });
+    const input = home.getByRole('textbox', { name: 'Message' });
+    await input.fill('Plan the next release');
+    await pasteChat(input, 'aios://chat/bad/path');
+    await home.getByText(/Invalid chat link/).waitFor();
+    await pasteChat(input, 'aios://chat/missing');
+    await home.getByText(/Could not attach/).waitFor();
+    assert.equal(await input.inputValue(), 'Plan the next release');
+    await pasteChat(input, chat.link);
+    await home.getByRole('button', { name: 'Remove Launch notes link' }).waitFor();
+    await capture(page, 'private-mobile');
+    await clickComposerAction(composer, 'Plan Mode');
+    await page.keyboard.press('Escape');
+    await home.getByRole('button', { name: 'Send message', exact: true }).click();
+    const submit = page.getByRole('button', { name: 'Submit plan' });
+    await submit.waitFor();
+    assert.deepEqual(calls.find(call => call.event === 'plan_request').body.selected_sessions,
+        [{ session_id: 'saved-chat', title: 'Launch notes', linked: true }]);
+    await submit.click();
+    await page.getByText('Fixture answer.', { exact: true }).waitFor();
+    assert.deepEqual(calls.find(call => call.event === 'send_message').body.linked_session_ids, ['saved-chat']);
+    await page.locator('.conversation-topbar .chat-more').click();
+    await page.getByText('Chat unavailable. Try again.').waitFor();
+    await capture(page, 'private-mobile-chat');
+    assert.deepEqual(errors, []);
 });
