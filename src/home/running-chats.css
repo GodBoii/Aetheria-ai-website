@@ -91,18 +91,38 @@
   opacity: 0; color: var(--chat-muted);
 }
 .running-chats-panel li button:is(:hover, :focus-visible, [aria-current='true']) > svg { opacity: 1; }
-.running-chat-activity {
-  display: flex; width: 13px; gap: 2px; align-items: center; justify-content: center;
+.running-chat-activity svg { width: 17px; height: 17px; color: var(--chat-activity); }
+.running-chat-activity path + path { transform-origin: center; }
+.running-chats-panel :is([data-status="looking"], [data-status="reviewing"], [data-status="browsing"]) path + path {
+  fill: currentColor; stroke: none;
 }
-.running-chat-activity i { width: 2px; height: 9px; border-radius: 2px; background: var(--chat-activity); }
-.running-chat-activity i:nth-child(2) { height: 12px; animation-delay: -.64s; }
-.running-chat-activity i:nth-child(3) { height: 7px; animation-delay: -.32s; }
-@keyframes running-chat-beat { to { transform: scaleY(.34); } }
+@keyframes chat-thought {
+  0%, 100% { opacity: .35; }
+  50% { opacity: 1; stroke-width: 3; }
+}
+@keyframes chat-glance {
+  0%, 12%, 88%, 100% { transform: translateX(0); }
+  23%, 43% { transform: translateX(-4px); }
+  55%, 76% { transform: translateX(4px); }
+}
+@keyframes chat-pencil {
+  25% { transform: translate(2px, -2px); }
+  50% { transform: translate(2px, 0); }
+  75% { transform: translate(4px, -2px); }
+}
+@keyframes chat-scan { 50% { transform: translateY(7px); } }
+@keyframes chat-lens { 50% { transform: translate(2px, 2px); } }
 @media (prefers-reduced-motion: no-preference) {
   .running-chats-panel li button { transition: background-color .14s; }
   .running-chats-panel li button > svg { transition: opacity .13s, transform .13s; }
-  .running-chats-panel li button:not(:hover, :focus-visible, [aria-current='true']) > svg { transform: translateX(-3px); }
-  .running-chat-activity i { animation: running-chat-beat .72s ease-in-out infinite alternate; }
+  .running-chats-panel li button:not(:hover, :focus-visible, [aria-current="true"]) > svg { transform: translateX(-3px); }
+  .running-chats-panel :is([data-status="looking"], [data-status="reviewing"], [data-status="browsing"]) { --chat-motion: chat-glance 3s; }
+  .running-chats-panel :is([data-status="writing"], [data-status="editing"]) { --chat-motion: chat-pencil 1s; }
+  .running-chats-panel :is([data-status="searching"], [data-status="finding"]) { --chat-motion: chat-lens 1.5s; }
+  .running-chats-panel [data-status="reading"] { --chat-motion: chat-scan 1.8s; }
+  .running-chats-panel:not([hidden]) .running-chat-activity path + path {
+    animation: var(--chat-motion, chat-thought 1.6s) ease-in-out infinite;
+  }
 }
 
 @media (max-width: 720px) {
