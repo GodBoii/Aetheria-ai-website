@@ -1689,6 +1689,36 @@ test('the phone composer fits at the bottom and opens its tools without changing
     assert.deepEqual(errors, []);
 });
 
+test('a follow-up clears and shows reasoning before delivery, preserving newer edits on rejection', async t => {
+    let reject;
+    const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference', onChat({ body, emit, receipt }) {
+        if (body.message === 'Start') {
+            receipt({});
+            emit('response', { id: body.id, content: 'Ready', done: true });
+        } else reject = () => receipt({ accepted: false, message: 'Already running' });
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('Start');
+    await input.press('Enter');
+    await page.getByRole('button', { name: 'Copy response', exact: true }).waitFor();
+    await input.fill('Check this again');
+    await input.press('Enter');
+    const row = page.locator('.conversation-turn').last().locator('.reasoning-summary');
+    await row.getByText('Confirming delivery…').waitFor();
+    await row.screenshot({ path: path.join(screenshots, 'pending-row.png') });
+    assert.equal(await input.inputValue(), '');
+    assert.equal((await row.locator('canvas').boundingBox()).width, 64);
+    await input.fill('Another draft');
+    reject();
+    await page.getByText('Already running', { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), 'Another draft');
+    assert.equal(await page.locator('.conversation-turn').count(), 1);
+    assert.deepEqual(errors, []);
+});
+
 test('a burst of streamed tokens is ordered and complete before reply actions appear', async t => {
     const chunks = Array.from({ length: 120 }, (_, index) => 'part' + index + ' ');
     const { page, errors } = await fixture(t, { finished: true, onChat({ body, emit, receipt }) {
