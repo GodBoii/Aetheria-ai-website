@@ -147,7 +147,19 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.chat-composer[data-theme] .home-toolbar-group button.home-send-button.chat-composer-stop,
+.history-reply-pill .history-reply-controls button.history-reply-send[type="button"] {
+  background: #c92e3e;
+  border-color: transparent;
+  color: #fff;
+  box-shadow: none;
+  transition-property: transform;
+}
 .chat-composer .chat-composer-stop > span { width: 12px; height: 12px; border-radius: 3px; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-composer-stop > span, .history-reply-send[type="button"] > svg { animation: stop-appear 180ms ease-out; }
+}
+@keyframes stop-appear { from { transform: scale(.65); opacity: .5; } }
 .chat-composer .home-toolbar-group > button[aria-pressed="true"]:not(.home-mode-button) { color: var(--composer-voice); }
 
 .chat-composer-chip {
