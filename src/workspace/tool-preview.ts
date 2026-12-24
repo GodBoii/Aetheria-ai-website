@@ -18,7 +18,22 @@ function text(value: unknown): string {
 
 export function parseToolOutput(value: unknown): unknown {
   if (typeof value !== 'string' || !/^[\[{]/.test(value.trimStart())) return value;
-  try { return JSON.parse(value); } catch { return value; }
+  try { return JSON.parse(value); } catch { /* Native toolkit result. */ }
+  if (value.length > 512_000) return value;
+  // Agno can serialize native lists and dictionaries as Python literals. Only accept data tokens.
+  const tokens = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|True|False|None|[\s{}[\]:,0-9.eE+-]+/gy;
+  const literals: Record<string, string> = { True:'true', False:'false', None:'null' };
+  let json = '';
+  while (tokens.lastIndex < value.length) {
+    const match = tokens.exec(value);
+    if (!match) return value;
+    const token = match[0];
+    if (token.startsWith("'")) {
+      json += '"' + token.slice(1, -1).replace(/\\.|"/g, part =>
+        part === "\\'" ? "'" : part === '"' ? '\\"' : part) + '"';
+    } else json += literals[token] ?? token;
+  }
+  try { return JSON.parse(json); } catch { return value; }
 }
 
 export function previewUrl(value: unknown, httpsOnly = false): string {
@@ -57,7 +72,7 @@ function fields(inline: Record<string, unknown>, limit: number): string[] {
 }
 
 export function readToolPreview(name: string, output: unknown, directMetadata: unknown, failed: boolean, args?: unknown): ToolPreview | undefined {
-  if (failed) return;
+  if (failed || name.startsWith('arsenal_') || ['create_subagent', 'manage_subagents', 'read_conversation', 'search_conversations'].includes(name)) return;
   const metadata = parseToolOutput((isRecord(output) ? output.metadata : undefined) ?? directMetadata);
   if (!isRecord(metadata)) {
     if (!searchTools.has(name)) return servicePreview(name, output, args, previewUrl);
