@@ -4506,7 +4506,8 @@ test('the vault grid shows large images, first PDF pages and text snippets', asy
 for (const width of [1280, 390]) {
     test(`browser activity follows only the current run at ${width}px`, async t => {
         let sendFrame, finish;
-        const { page, errors } = await fixture(t, { width, hasTouch: width === 390, finished: true, onChat({ body, emit, receipt }) {
+        const { page, errors } = await fixture(t, { width, hasTouch: width === 390, finished: true,
+            reducedMotion: width === 390 ? 'reduce' : 'no-preference', onChat({ body, emit, receipt }) {
             receipt({});
             const ids = { session_id: body.conversationId, message_id: body.id };
             sendFrame = fields => emit('browser_screenshot', { ...ids, ...fields });
@@ -4516,10 +4517,18 @@ for (const width of [1280, 390]) {
             emit('response', { id: body.id, content: 'Working…', streaming: true });
             return true;
         } });
+        if (width === 1280) await page.addInitScript(() => localStorage.setItem('theme-preference', 'light'));
         await page.goto(origin);
         await signIn(page);
         await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor();
-        const screenshot = await page.screenshot({ type: 'jpeg' });
+        const site = await page.context().newPage();
+        await site.setViewportSize({ width: 1280, height: 720 });
+        await site.setContent(`<body style="background:#f3f6fb;color:#182743;font:28px system-ui;margin:100px">
+            <small>WORKSPACE / PROJECTS</small><h1>Project notes</h1>
+            <p>Review the draft before sharing it with the team.</p>
+            <button style="font:inherit;background:#3449ad;color:white;border:0;padding:14px 24px;border-radius:10px">Open draft</button>`);
+        const screenshot = await site.screenshot({ type: 'jpeg' });
+        await site.close();
         const url = 'https://preview.example.test/browser.jpg';
         await page.route(url, route => route.fulfill({ contentType: 'image/jpeg', body: screenshot,
             headers: { 'Access-Control-Allow-Origin': '*' } }));
@@ -4531,8 +4540,22 @@ for (const width of [1280, 390]) {
         sendFrame({ message_id: 'other', screenshot_url: url });
         sendFrame({ session_id: 'other', screenshot_url: url });
         sendFrame({ screenshot_url: 'http://invalid.test' });
-        sendFrame({ screenshot_url: url });
+        sendFrame({ screenshot_url: url, action: 'scroll', page_url: 'https://docs.example.test/project?private=value' });
         await trigger.waitFor();
+        const summary = page.locator('.browser-summary');
+        await summary.getByText('docs.example.test', { exact: true }).waitFor();
+        assert.doesNotMatch(await summary.innerText(), /private/);
+        await summary.getByText('Scrolled').waitFor();
+        await trigger.locator('img').waitFor();
+        await capture(page, 'browser-preview-' + width);
+        assert.ok((await trigger.boundingBox()).width <= 360);
+        if (width === 390) await summary.tap();
+        else await summary.press('Enter');
+        await page.waitForFunction(() => document.querySelector('.browser-fold').offsetHeight === 0);
+        assert.equal(await summary.getAttribute('aria-expanded'), 'false');
+        await capture(page, 'browser-folded-' + width);
+        await summary.click();
+        await page.waitForFunction(() => document.querySelector('.browser-fold').offsetHeight > 100);
         const button = await trigger.boundingBox();
         const composer = await page.locator('.conversation-composer-slot .chat-composer').boundingBox();
         assert.ok(button.y + button.height <= composer.y);
@@ -4557,9 +4580,14 @@ for (const width of [1280, 390]) {
         await page.keyboard.press('Escape');
         await viewer.waitFor({ state: 'detached' });
         assert.ok(await trigger.evaluate(node => node === document.activeElement));
+        await summary.click();
+        sendFrame({ action: 'unknown', page_url: 'data:text/plain,secret', image_base64: 'AAAA' });
+        await summary.getByText('Browser preview').waitFor();
+        assert.equal(await summary.getAttribute('aria-expanded'), 'false');
+        await summary.click();
+        await trigger.getByText('This screenshot is unavailable.').waitFor();
         await trigger.click();
-        await viewer.getByText('3 of 3').waitFor();
-        sendFrame({ image_base64: 'AAAA' });
+        await viewer.getByText('4 of 4').waitFor();
         await viewer.getByText('This screenshot is unavailable.').waitFor();
         await viewer.getByRole('button', { name: 'Previous screenshot' }).click();
         await viewer.getByText('3 of 4').waitFor();
