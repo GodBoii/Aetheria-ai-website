@@ -45,12 +45,13 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
   async function send() {
     if (!expanded || !canSubmit) return;
     setSubmitting(true);
+    setDraft('');
     setError('');
     try {
       await onSend({ prompt: draft.trim(), files, memory: true, plan: false, ultra: false });
-      setDraft('');
       setFiles([]);
     } catch (failure) {
+      setDraft(draft);
       if (!(failure instanceof DOMException && failure.name === 'AbortError')) {
         setError(failure instanceof Error ? failure.message : 'Could not send your message.');
       }
