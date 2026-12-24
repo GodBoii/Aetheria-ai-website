@@ -2,8 +2,11 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import { attachmentError, fileKey, maxAttachments } from '../workspace/attachment-files';
 import type { RunStatus, TurnRequest } from '../workspace/useConversation';
+import { useChatLinks } from './chat-links';
+import type { ApiRequest } from '../account-api';
 
 interface Props {
+  request: ApiRequest;
   onSend: (input: TurnRequest, bounds: DOMRect) => Promise<void>;
   onStop: () => void;
   inactive: boolean;
@@ -11,7 +14,7 @@ interface Props {
   stage: RunStatus;
 }
 
-export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Props) {
+export function HistoryReply({ request, onSend, onStop, inactive, connected, stage }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -20,8 +23,9 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
   const editor = useRef<HTMLTextAreaElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const canSend = Boolean(draft.trim() || files.length);
-  const canSubmit = canSend && connected && !submitting && stage === 'ready';
+  const chats = useChatLinks(request, setError);
+  const canSend = Boolean(chats.links.length || draft.trim() || files.length);
+  const canSubmit = canSend && !chats.loading && connected && !submitting && stage === 'ready';
   const busy = submitting || stage !== 'ready';
 
   useLayoutEffect(() => {
@@ -49,7 +53,8 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
     setError('');
     try {
       if (navigator.maxTouchPoints > 0 || matchMedia('(width < 600px)').matches) editor.current?.blur();
-      await onSend({ prompt: draft.trim(), files, memory: true, plan: false, ultra: false }, bounds);
+      await onSend({ links: chats.links, prompt: draft.trim(), files, memory: true, plan: false, ultra: false }, bounds);
+      chats.clear();
       setFiles([]);
     } catch (failure) {
       setDraft(draft);
@@ -62,7 +67,7 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
   }
 
   return (
-    <footer className="history-reply" inert={inactive} data-has-draft={Boolean(draft || files.length) || undefined} data-update-blocked={Boolean(draft || canSend || busy) || undefined}>
+    <footer className="history-reply" inert={inactive} data-has-draft={Boolean(draft || canSend || chats.loading) || undefined} data-update-blocked={Boolean(draft || canSend || busy) || undefined}>
       <form className="history-reply-pill" data-expanded={expanded} aria-label="Continue conversation"
         onSubmit={event => {
           event.preventDefault();
@@ -81,7 +86,12 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
             onClick={() => setExpanded(true)}>{canSend ? 'Continue your draft' : 'Ask anything'}</button>
         ) : (
           <>
-            {files.length > 0 && <ul className="history-reply-files" aria-label="Attachments">
+            {chats.loading && <p role="status">Attaching chats…</p>}
+            {(files.length > 0 || chats.links.length > 0) && <ul className="history-reply-files" aria-label="Attachments">
+              {chats.links.map(item => <li key={item.id}>
+                <span title={item.title}>{item.title}</span>
+                <button type="button" disabled={submitting} aria-label={`Remove ${item.title} link`} onClick={() => chats.remove(item.id)}><HomeIcon name="close" /></button>
+              </li>)}
               {files.map(file => <li key={fileKey(file)}>
                 <span title={file.name}>{file.name}</span>
                 <button type="button" disabled={submitting} aria-label={`Remove ${file.name}`} onClick={() => {
@@ -98,7 +108,7 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
               }} />
               <button className="history-reply-add" type="button" disabled={submitting} aria-label="Attach files" title="Attach files"
                 onClick={() => picker.current?.click()}><HomeIcon name="plus" /></button>
-              <textarea ref={editor} aria-label="Ask anything" placeholder="Ask anything" rows={1}
+              <textarea ref={editor} onPaste={event => chats.paste(event, setDraft)} aria-label="Ask anything" placeholder="Ask anything" rows={1}
                 enterKeyHint="send" value={draft} readOnly={submitting} onChange={event => setDraft(event.target.value)}
                 onKeyDown={event => {
                   if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
