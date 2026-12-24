@@ -255,6 +255,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
                 <PromptActions prompt={turn.prompt} actions={replyActions} />
                 <section aria-label="Aetheria’s response">
                   <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={active}
+                    browserFrames={active ? run.browserFrames : undefined}
                     status={!active ? undefined : run.state === 'stopping' ? 'Stopping response…'
                       : run.confirming ? 'Confirming delivery…' : undefined} />
                   {run.plan?.run.id === turn.id && <PlanReviewForm key={run.plan.run.id} run={run} onError={setEarlierError} />}
@@ -294,7 +295,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         {!run.notice && run.connection !== 'connected' && <p className="history-reply-status" role="status">
           {run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}
         </p>}
-        <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state} browserFrames={run.browserFrames}
+        <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state}
           onStop={() => void run.stop()} onSend={input => {
             followLatest();
             return run.send(input);
