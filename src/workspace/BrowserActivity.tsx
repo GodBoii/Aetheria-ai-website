@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
+import type { BrowserSnapshot } from './useConversation';
 import './browser-activity.css';
 
-function BrowserFrame({ src, number }: { src: string; number: number }) {
-  const [image, setImage] = useState<string | null>(src.startsWith('data:') ? src : '');
-  const [aspectRatio, setAspectRatio] = useState<number>();
+function useScreenshot(src: string) {
+  const [loaded, setLoaded] = useState<{ src: string; image: string | null }>();
 
   useEffect(() => {
-    if (src.startsWith('data:')) return;
+    if (!src || src.startsWith('data:')) return;
     const controller = new AbortController();
     let url: string | undefined;
     async function load() {
@@ -19,34 +19,46 @@ function BrowserFrame({ src, number }: { src: string; number: number }) {
         const blob = await response.blob();
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        setImage(url);
+        setLoaded({ src, image: url });
       } catch {
-        if (!controller.signal.aborted) setImage(null);
+        if (!controller.signal.aborted) setLoaded({ src, image: null });
       }
     }
     void load();
     return () => {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
+      setLoaded(undefined);
     };
   }, [src]);
 
-  return <div className="browser-frame" style={{ aspectRatio }}>
-    {image === null ? <span role="status">This screenshot is unavailable.</span>
-      : !aspectRatio && <span role="status">Loading screenshot…</span>}
-    {image && <img src={image} alt={`Browser screenshot ${number}`} draggable={false}
-      onLoad={({ currentTarget }) => setAspectRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
-      onError={() => setImage(null)} />}
-  </div>;
+  return src.startsWith('data:') ? src : loaded?.src === src ? loaded.image : '';
 }
 
-export function BrowserActivity({ frames }: { frames: readonly string[] }) {
+function BrowserFrame({ image, number, compact = false }: { image: string | null; number: number; compact?: boolean }) {
+  const [aspectRatio, setAspectRatio] = useState<number>();
+  const [failed, setFailed] = useState(false);
+  return <span className="browser-frame" style={compact ? undefined : { aspectRatio }}>
+    {image === null || failed ? <span role="status">This screenshot is unavailable.</span>
+      : !aspectRatio && <span role="status">Loading screenshot…</span>}
+    {image && !failed && <img src={image} alt={`Browser screenshot ${number}`} draggable={false}
+      onLoad={({ currentTarget }) => setAspectRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
+      onError={() => setFailed(true)} />}
+  </span>;
+}
+
+export function BrowserActivity({ frames }: { frames: readonly BrowserSnapshot[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const [foldedAt, setFoldedAt] = useState<number | null>(null);
+  const expanded = foldedAt === null;
   const [selected, setSelected] = useState<number | null>(null);
   const latest = frames.length - 1;
   const index = selected ?? latest;
-  const src = frames[index];
+  const current = frames[latest];
+  const previewIndex = Math.min(foldedAt ?? latest, latest);
+  const liveImage = useScreenshot(frames[previewIndex].src);
+  const pastImage = useScreenshot(open && selected !== null ? frames[index].src : '');
 
   useLayoutEffect(() => {
     const panel = dialog.current;
@@ -63,14 +75,32 @@ export function BrowserActivity({ frames }: { frames: readonly string[] }) {
   function close() {
     dialog.current?.close();
     setOpen(false);
+    setSelected(null);
   }
 
   return <div className="browser-activity">
-    <button type="button" className="home-icon-button browser-trigger" aria-label="View browser activity"
-      title="View browser activity" aria-haspopup="dialog" onClick={() => { setSelected(null); setOpen(true); }}>
-      <HomeIcon name="computer" />
-    </button>
-    {open && src && <dialog className="browser-viewer" ref={dialog} aria-label="Browser activity"
+    <div className="browser-preview">
+      <button type="button" className="browser-summary" aria-expanded={expanded}
+        aria-label={expanded ? 'Collapse browser preview' : 'Expand browser preview'}
+        aria-description={[current.host, current.action || 'Live'].filter(Boolean).join(', ')}
+        onClick={() => setFoldedAt(expanded ? latest : null)}>
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <circle cx="8" cy="8" r="3" />
+          <path d="M8 0Q9 7 16 8Q9 9 8 16Q7 9 0 8Q7 7 8 0Z" />
+        </svg>
+        <strong dir="ltr">{current.host || 'Browser preview'}</strong>
+        <span>{current.action || 'Live'}</span>
+        <HomeIcon name="down" />
+      </button>
+      <div className="browser-fold" inert={!expanded}>
+        <button type="button" className="browser-trigger" aria-label="View browser activity"
+          title="View browser activity" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <BrowserFrame compact key={previewIndex} image={liveImage} number={previewIndex + 1} />
+          <HomeIcon name="viewer-expand" />
+        </button>
+      </div>
+    </div>
+    {open && <dialog className="browser-viewer" ref={dialog} aria-label="Browser activity"
       onCancel={close} onClick={event => {
         if (event.target === event.currentTarget) close();
       }} onKeyDown={event => {
@@ -82,7 +112,7 @@ export function BrowserActivity({ frames }: { frames: readonly string[] }) {
         <button className="home-icon-button" type="button" aria-label="Close browser activity"
           onClick={close}><HomeIcon name="close" /></button>
       </header>
-      <BrowserFrame key={index} src={src} number={index + 1} />
+      <BrowserFrame key={index} image={selected === null ? liveImage : pastImage} number={index + 1} />
       <div className="browser-controls">
         <button className="home-icon-button" type="button" aria-label="Previous screenshot"
           disabled={index === 0} onClick={() => step(-1)}><HomeIcon name="left" /></button>
