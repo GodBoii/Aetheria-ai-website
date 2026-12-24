@@ -1,6 +1,7 @@
 import { Component, useEffectEvent, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { User } from '@supabase/supabase-js';
+import { OpenChat } from './history/chat-links';
 import { HomeScreen, WindowControls, type HomeRequest } from './home/HomeScreen';
 import { RunningChatsProvider } from './home/RunningChats';
 import { PresentationProvider } from './workspace/PresentationCard';
@@ -54,7 +55,7 @@ interface Props {
 }
 
 type Theme = 'light' | 'dark';
-type Overlay = { kind: 'account'; origin?: WaveOrigin } | { kind: 'history' } | { kind: 'tasks' }
+type Overlay = { kind: 'account'; origin?: WaveOrigin } | { kind: 'history'; id?: string } | { kind: 'tasks' }
   | { kind: 'coder'; project?: DeploymentProject; conversationId?: string; origin?: WaveOrigin };
 type Conversation = {
   key: string;
@@ -358,6 +359,11 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       setTools(previous => ({ ...previous, ...Object.fromEntries(keys.map(key => [key, enabled])) }));
     } }}>
       <RunningChatsProvider request={request} currentId={conversations.find(chat => chat.key === visibleChat)?.id} onOpen={openRunningChat}>
+      <OpenChat.Provider value={id => {
+        overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (conversations.some(chat => chat.id === id)) openConversation({ id });
+        else setOverlay({ kind: 'history', id });
+      }}>
       <PresentationProvider request={request} theme={theme} systemAccent={device.presentationSystemAccent}>
       <div ref={waveLayer} aria-hidden="true" />
       <div ref={home} hidden={conversationVisible} inert={overlay !== null}>
@@ -413,7 +419,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
             <CoderWindow request={request} userId={user.id} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
               conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding} />
           ) : (
-            <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
+            <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow initialSessionId={overlay.id} request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
               resumeOpenChat={id => {
                 if (!conversations.some(chat => chat.id === id && chat.key !== visibleChat)) return false;
                 openConversation({ id });
@@ -437,6 +443,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
         </Suspense>
       )}
       </PresentationProvider>
+      </OpenChat.Provider>
       </RunningChatsProvider>
     </ToolPreferences.Provider>
   );
