@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import { BrowserActivity } from '../workspace/BrowserActivity';
 import { attachmentError, fileKey, maxAttachments } from '../workspace/attachment-files';
-import type { RunStatus, TurnRequest } from '../workspace/useConversation';
+import type { BrowserSnapshot, RunStatus, TurnRequest } from '../workspace/useConversation';
 
 interface Props {
   onSend: (input: TurnRequest) => Promise<void>;
@@ -10,7 +10,7 @@ interface Props {
   inactive: boolean;
   connected: boolean;
   stage: RunStatus;
-  browserFrames: readonly string[];
+  browserFrames: readonly BrowserSnapshot[];
 }
 
 export function HistoryReply({ onSend, onStop, inactive, connected, stage, browserFrames }: Props) {
