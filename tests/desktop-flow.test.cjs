@@ -4672,7 +4672,7 @@ for (const width of [1280, 390]) {
         const viewer = page.getByRole('dialog', { name: 'Browser activity' });
         await viewer.getByText('1 of 1').waitFor();
         await viewer.getByText('Clicked', { exact: true }).waitFor();
-        await viewer.locator('.browser-pointer span').waitFor();
+        await viewer.locator('.browser-pointer-label').waitFor();
         await capture(page, 'browser-cursor-' + width);
         for (const area of [page.locator('.browser-trigger'), viewer]) {
             const bounds = await area.locator('.browser-frame').boundingBox();
@@ -4684,14 +4684,21 @@ for (const width of [1280, 390]) {
         }
         await page.waitForFunction(() => document.querySelector('.browser-frame img')?.naturalWidth > 0);
         const inline = { image_base64: screenshot.toString('base64'), mime_type: 'image/jpeg' };
-        sendFrame({ ...inline, cursor: { x: 1, y: -1 } });
+        const pointer = await viewer.locator('.browser-pointer').elementHandle();
+        sendFrame({ ...inline, action: 'scroll', cursor: { x: 1, y: -1 } });
         await viewer.getByText('2 of 2').waitFor();
-        assert.equal(await viewer.locator('.browser-pointer').count(), 0);
+        const scrollLabel = viewer.locator('[data-parked=true] [data-reaction=scroll] .browser-pointer-label');
+        await scrollLabel.waitFor();
+        assert.equal(await scrollLabel.innerText(), '✦ Aetheria · Scrolled');
+        assert.equal(await scrollLabel.evaluate(node => getComputedStyle(node.parentElement).animationName),
+            width === 390 ? 'none' : 'browser-scroll');
+        assert.ok(await pointer.evaluate(node => node.isConnected));
         await page.keyboard.press('ArrowLeft');
-        sendFrame(inline);
+        sendFrame({ ...inline, action: 'scroll' });
         await viewer.getByText('1 of 3').waitFor();
         await viewer.getByRole('button', { name: 'Go live' }).press('Enter');
         await viewer.getByText('3 of 3').waitFor();
+        await scrollLabel.waitFor();
         assert.ok(await viewer.evaluate(dialog => dialog.contains(document.activeElement)));
         await page.keyboard.press('ArrowLeft');
         await viewer.getByText('2 of 3').waitFor();
@@ -4700,6 +4707,12 @@ for (const width of [1280, 390]) {
         await page.keyboard.press('Escape');
         await viewer.waitFor({ state: 'detached' });
         assert.ok(await trigger.evaluate(node => node === document.activeElement));
+        await trigger.locator('[data-reaction=scroll] .browser-pointer-label').waitFor();
+        await capture(page, 'browser-parked-' + width);
+        for (const [action, reaction] of [['navigate', 'page'], ['type_text', 'type'], ['click_by_text', 'click']]) {
+            sendFrame({ ...inline, action });
+            await trigger.locator(`[data-parked=true] [data-reaction=${reaction}] .browser-pointer-label`).waitFor();
+        }
         await summary.click();
         sendFrame({ action: 'unknown', page_url: 'data:text/plain,secret', image_base64: 'AAAA' });
         await summary.getByText('Cloud').waitFor();
@@ -4707,10 +4720,10 @@ for (const width of [1280, 390]) {
         await summary.click();
         await trigger.getByText('This screenshot is unavailable.').waitFor();
         await trigger.click();
-        await viewer.getByText('4 of 4').waitFor();
+        await viewer.getByText('7 of 7').waitFor();
         await viewer.getByText('This screenshot is unavailable.').waitFor();
         await viewer.getByRole('button', { name: 'Previous screenshot' }).click();
-        await viewer.getByText('3 of 4').waitFor();
+        await viewer.getByText('6 of 7').waitFor();
         finish();
         await trigger.waitFor({ state: 'detached' });
         assert.equal(await viewer.count(), 0);
