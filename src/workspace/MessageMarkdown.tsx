@@ -1,6 +1,7 @@
 import { ChatVideo } from '../creation/VideoEditButton';
 import { createContext, memo, useContext, useEffect, useState } from 'react';
-import Markdown, { type Components } from 'react-markdown';
+import { OpenChat, chatUrl } from '../history/chat-links';
+import Markdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApiRequest } from '../account-api';
 import { parseHistoryFiles } from '../history/history-data';
@@ -97,6 +98,8 @@ const components: Components = {
     return <p {...props}>{children}</p>;
   },
   a: ({ node, children, href, ...props }) => {
+    const id = href && chatUrl.exec(href)?.[1];
+    if (id) return <ChatCitation id={id}>{children}</ChatCitation>;
     if (href?.startsWith('#')) return <a {...props} href={href} onClick={event => {
       const target = event.currentTarget.closest('.conversation-markdown')?.querySelector<HTMLElement>('#' + CSS.escape(href.slice(1)));
       if (!target) return;
@@ -112,9 +115,18 @@ const components: Components = {
   table: ({ children }) => <div className="message-table"><table>{children}</table></div>,
 };
 
+function ChatCitation({ id, children }: { id: string; children: React.ReactNode }) {
+  const open = useContext(OpenChat);
+  if (!open) return <>{children}</>;
+  return <a href={`aios://chat/${id}`} onClick={event => {
+    event.preventDefault();
+    open(id);
+  }}>{children}</a>;
+}
+
 // Media and controls may change while the Markdown syntax tree stays identical.
 const ParsedMessage = memo(function ParsedMessage({ text }: { text: string }) {
-  return <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</Markdown>;
+  return <Markdown urlTransform={(url, key) => key === 'href' && chatUrl.test(url) ? url : defaultUrlTransform(url)} remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</Markdown>;
 });
 
 export function MessageMarkdown({ text, complete = true, media = [], session, previewedVideos, onOpenVideo }: {
