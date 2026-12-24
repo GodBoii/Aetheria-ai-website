@@ -42,6 +42,7 @@ function browserHost(value: unknown) {
 }
 
 export interface TurnRequest {
+  links?: readonly SelectedChat[];
   prompt: string;
   files: File[];
   plan: boolean;
@@ -51,6 +52,7 @@ export interface TurnRequest {
   videoNotes?: readonly VideoNote[];
 }
 export interface Turn {
+  links?: readonly SelectedChat[];
   exportStage?: { label: string; step: number };
   id: string;
   prompt: string;
@@ -723,7 +725,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
     const transport = wire.current;
     if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     if (active.current || remote.current) throw new Error('Wait for the current response to finish.');
-    if (!input.prompt.trim() && !input.files.length && !context.length && !approved && !retry && !retryOf) return;
+    if (!input.prompt.trim() && !input.files.length && !context.length && !input.links?.length && !approved && !retry && !retryOf) return;
     const useCreation = Boolean(input.videoNotes?.length) || (creation ?? savedCreation);
     const usePlan = input.plan;
     const id = retry?.uncertain && !retryOf ? retry.id : queuedId ?? crypto.randomUUID();
@@ -736,7 +738,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       questionRevision: 0,
       answered: new Set(),
       attachments: retry?.attachments ?? approved?.attachments ?? [],
-      context: approved?.context ?? context,
+      context: approved?.context ?? retry?.context ?? context,
       config: approved?.config ?? { ...defaults, ...tools, use_memory: input.memory, enable_computer_control: false },
       planText: '',
       activity: createActivityStream(),
@@ -747,7 +749,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
     setNotice('');
     setActiveTurnId(id);
     setTurns(current => [...current.filter(turn => turn.id !== id),
-      blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files)]);
+      { ...blankTurn(id, approved ? 'Approved plan' : input.prompt, (approved?.request ?? input).files), links: input.links }]);
     lastRun.current = run;
     try {
       run.inlineText = approved?.inlineText ?? retry?.inlineText ?? '';
@@ -767,13 +769,17 @@ export function useConversation({ request, conversationId, restore, resume, cont
         message += '\n\nVideo review notes (timestamp in seconds; pen coordinates normalized from top left):\n'
           + JSON.stringify(notes);
       }
-      const selected = run.context.map(item => ({ session_id: item.id, title: item.title }));
+      const links = (approved?.request ?? input).links ?? [];
+      const linkedIds = new Set(links.map(link => link.id));
+      const selected = [...links, ...run.context.filter(item => !linkedIds.has(item.id))]
+        .map(item => ({ session_id: item.id, title: item.title, ...(linkedIds.has(item.id) && { linked: true }) }));
       run.payload = retryOf ? { id, conversationId, retryOf, requestId: run.requestId }
         : retry?.payload ? { ...retry.payload, id } : {
         ...(usePlan ? { requestId: run.requestId, messageId: id, selected_sessions: selected } : { id }),
         conversationId,
         message,
         config: run.config,
+        ...(links.length && { linked_session_ids: [...linkedIds] }),
         context_session_ids: selected.map(item => item.session_id),
         files: run.attachments,
         thinking_mode: input.ultra ? 'ultra' : 'standard',
