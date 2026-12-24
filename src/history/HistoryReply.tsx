@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
-import { BrowserActivity } from '../workspace/BrowserActivity';
 import { attachmentError, fileKey, maxAttachments } from '../workspace/attachment-files';
-import type { BrowserSnapshot, RunStatus, TurnRequest } from '../workspace/useConversation';
+import type { RunStatus, TurnRequest } from '../workspace/useConversation';
 
 interface Props {
   onSend: (input: TurnRequest) => Promise<void>;
@@ -10,10 +9,9 @@ interface Props {
   inactive: boolean;
   connected: boolean;
   stage: RunStatus;
-  browserFrames: readonly BrowserSnapshot[];
 }
 
-export function HistoryReply({ onSend, onStop, inactive, connected, stage, browserFrames }: Props) {
+export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -63,7 +61,6 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage, brows
 
   return (
     <footer className="history-reply" inert={inactive} data-has-draft={Boolean(draft || files.length) || undefined} data-update-blocked={Boolean(draft || canSend || busy) || undefined}>
-      {browserFrames.length > 0 && <BrowserActivity frames={browserFrames} />}
       <form className="history-reply-pill" data-expanded={expanded} aria-label="Continue conversation"
         onSubmit={event => {
           event.preventDefault();
