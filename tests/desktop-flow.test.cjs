@@ -3227,9 +3227,14 @@ test('Arsenal workspace projects and deployments survive live, catchup and histo
     result('Creation workflow', 'get_project_details', "Details for project 'clips':\n**Name**: clips\n**ID/Ref**: `private-ref`\n**Region**: eu-west-1\n**Database Host**: private-host");
     result('Creation workflow', 'list_projects', 'Here are your Vercel projects:\n- **private-failed** (ID: `id`, Framework: vite)', true);
     result('Creation workflow', 'get_project_details', 'Error:\n**Name**: private-name\n**Framework**: vite');
+    result('Aetheria_Coder', 'search_code', "{'status': 'success', 'matches': [{'path': 'app.ts', 'line': 7, 'text': 'private-source'}]}");
+    result('Aetheria_Computer', 'list_tabs', { status: 'success', tabs: [{ url: 'https://example.test/docs' }] });
+    result('Creation workflow', 'read_timeline', { scene_frames: [12, 18], fps: 30, script: 'private-script' });
+    result('Cyber', 'inspect_runtime_logs', { status: 'ok', unverified_summary: { records: 3, body: 'private-log' } });
     result('Creation workflow', 'list_deployments', "Recent deployments for 'web':\n- **READY**: private-commit\nprivate-body (Deployed on 2026-12-23 12:00:00 UTC)");
     const expected = [project + 'Vercel · nextjs', 'mediaSupabase · us-east-1', 'webVercel · vite',
-        'clipsSupabase · eu-west-1', 'webREADY · 2026-12-23 12:00:00 UTC'];
+        'clipsSupabase · eu-west-1', 'app.tsLine 7', 'example.test/docs', '2 scenes30 frames · 30 fps',
+        'Log records3', 'webREADY · 2026-12-23 12:00:00 UTC'];
     async function check() {
         const panel = page.locator('.reasoning-disclosure');
         await panel.locator('.reasoning-summary').click();
@@ -3239,7 +3244,7 @@ test('Arsenal workspace projects and deployments survive live, catchup and histo
         await rows.nth(expected.length - 1).waitFor();
         assert.deepEqual(await rows.allTextContents(), expected);
         assert.deepEqual(await panel.locator('[data-tool-icon]').evaluateAll(icons => icons.map(icon => icon.dataset.toolIcon)),
-            ['case', 'case', 'case', 'rocket']);
+            ['case', 'case', 'case', 'code', 'browser', 'film', 'list', 'rocket']);
         assert.doesNotMatch(await panel.textContent(), /private-|arsenal/i);
         assert.equal(await rows.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth)), true);
     }
