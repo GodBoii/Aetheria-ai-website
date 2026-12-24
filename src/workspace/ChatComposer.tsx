@@ -49,8 +49,8 @@ interface ChatComposerProps {
   creationDesktop?: boolean;
   initialUltra?: boolean;
   initialMemory?: boolean;
-  initialFiles?: File[];
   failedLinks?: readonly ChatLink[];
+  initialFiles?: File[];
   theme?: 'dark' | 'light';
 }
 
@@ -159,8 +159,8 @@ export function ChatComposer({
       setUltra(false);
       setMemory(true);
       setError('');
-    }
       chats.clear();
+    }
     onNewChat();
   }
 
@@ -222,8 +222,8 @@ export function ChatComposer({
       if (phone || navigator.maxTouchPoints > 0) textarea.current?.blur();
       await onSend(outgoing, bounds);
       if (submission.current !== transaction) return;
-      clearNotice();
       chats.clear();
+      clearNotice();
       setFiles(current => current.filter(file => !outgoing.files.includes(file)));
       if (surface === 'home') {
         setPlan(false);
@@ -276,13 +276,13 @@ export function ChatComposer({
             {template && <button type="button" aria-label={`Remove ${template.name} template`} onClick={template.remove}>
               <HomeIcon name="presentation" /><span>{template.name}</span><HomeIcon name="close" />
             </button>}
-            {context.map(item => (
             {chats.links.map(item => (
               <div className="chat-composer-chip" key={item.id}>
                 <HomeIcon name="chats" /><span title={item.title}>{item.title}</span>
                 <button type="button" disabled={pending} aria-label={`Remove ${item.title} link`} onClick={() => chats.remove(item.id)}><HomeIcon name="close" /></button>
               </div>
             ))}
+            {context.map(item => (
               <div className="chat-composer-chip" key={item.id}>
                 <HomeIcon name="chats" /><span title={item.title}>{item.title}</span>
                 {onRemoveContext && <button type="button" aria-label={`Remove ${item.title} from context`} onClick={() => onRemoveContext(item.id)}><HomeIcon name="close" /></button>}
