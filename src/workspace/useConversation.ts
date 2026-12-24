@@ -13,7 +13,18 @@ import { readRunningChatView, turnOutcome, type RunningChat } from './running-ch
 import type { VideoNote } from '../creation/creation-data';
 
 export interface SelectedChat { id: string; title: string }
-export interface BrowserSnapshot { src: string; host: string; action: string }
+export interface BrowserSnapshot {
+  src: string;
+  host: string;
+  action: string;
+  cursor?: { x: number; y: number };
+}
+
+function browserCursor(value: unknown) {
+  if (!isRecord(value)) return;
+  const { x, y } = value;
+  if (typeof x === 'number' && x >= 0 && x < 1 && typeof y === 'number' && y >= 0 && y < 1) return { x, y };
+}
 
 const browserActions = new Map([
   ['navigate', 'Opened page'], ['get_current_view', 'Viewed page'], ['scroll', 'Scrolled'],
@@ -639,7 +650,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (!src) return;
       const host = browserHost(value.page_url);
       const action = typeof value.action === 'string' ? browserActions.get(value.action) : undefined;
-      setBrowserFrames(frames => [...frames, { src, host, action: action ?? '' }]);
+      const cursor = browserCursor(value.cursor);
+      setBrowserFrames(frames => [...frames, { src, host, action: action ?? '', cursor }]);
     });
     socket.on('error', (value: unknown) => {
       const run = active.current;
