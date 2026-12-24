@@ -7,6 +7,7 @@ import { createChatConnection, prepareMessageFiles, type ChatFile } from './tran
 import { workspaceTools, type ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
 import { parsePresentation, type Presentation } from './presentation';
+import { notifyChat } from '../notification-pet';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
 import { createActivityStream, readActivity, type ActivityEntry } from './conversation-activity';
 import { chatStep, ReportChatStep } from './chat-step';
@@ -239,16 +240,27 @@ export function useConversation({ request, conversationId, restore, resume, cont
     });
   }
 
-  function finishRun(id: string, completed = false) {
+  function finishRun(id: string, outcome?: 'completed' | 'failed') {
     flushStream();
     if (active.current?.id !== id) return;
-    if (completed && !active.current.requestId && (!visibleRef.current || document.hidden)) {
+    if (outcome === 'failed' && !visibleRef.current) {
+      notifyChat('Aetheria couldn’t finish a response.', 'error', conversationId);
+    }
+    if (outcome === 'completed' && !active.current.requestId) {
       const settings = readBrowserDevicePreferences();
-      if (settings.runCompleteNotifications !== false && settings.nativeNotifications !== false
-        && 'Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
-        void navigator.serviceWorker.getRegistration().then(registration => registration?.showNotification('Aetheria AI', {
-          body: 'Your response is ready.', data: { conversationId }, icon: '/assets/icon.png', tag: `aetheria-${conversationId}`,
-        })).catch(() => {});
+      const nativeAlert = settings.nativeNotifications !== false && 'Notification' in window
+        && Notification.permission === 'granted' && 'serviceWorker' in navigator;
+      const useNative = nativeAlert && (document.hidden || (!visibleRef.current && settings.notificationPet === false));
+      if (settings.runCompleteNotifications !== false && useNative) {
+        const fallback = () => notifyChat('Your response is ready.', 'success', conversationId);
+        void navigator.serviceWorker.getRegistration().then(registration => {
+          if (!registration) return fallback();
+          return registration.showNotification('Aetheria AI', {
+            body: 'Your response is ready.', data: { conversationId }, icon: '/assets/icon.png', tag: `aetheria-${conversationId}`,
+          });
+        }).catch(fallback);
+      } else if (settings.runCompleteNotifications !== false) {
+        notifyChat('Your response is ready.', 'success', visibleRef.current ? undefined : conversationId);
       }
     }
     active.current = null;
@@ -421,7 +433,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           fetchReplay({ conversationId, messageId: id });
           return;
         }
-        finishRun(id, true);
+        finishRun(id, 'completed');
       }
     }
     function activity(channel: 'agent_step' | 'reasoning_step' | 'computer_tool_result_preview', value: unknown) {
@@ -440,7 +452,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if ((value.requestId != null && value.requestId !== run.requestId) || (value.messageId != null && value.messageId !== run.id)) return;
       if (value.success === false) {
         updateTurn(run.id, turn => ({ ...turn, ...turnOutcome('failed', value.failure) }));
-        finishRun(run.id);
+        finishRun(run.id, 'failed');
         return;
       }
       const activity = run.activity.append({ ...value, channel: 'plan_response' });
@@ -466,7 +478,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (value.status === 'cancelled' || value.status === 'failed' || value.status === 'expired') {
         if (active.current?.id === value.messageId) {
           updateTurn(value.messageId, turn => ({ ...turn, ...turnOutcome(value.status, value.failure) }));
-          finishRun(value.messageId);
+          finishRun(value.messageId, value.status === 'cancelled' ? undefined : 'failed');
         }
       }
       if ((value.status === 'failed' || value.status === 'expired') && interruptedRun?.id === value.messageId) interruptedRun = undefined;
@@ -495,7 +507,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         interruptedRun = undefined;
         setNotice('');
       }
-      finishRun(id, value.status === 'completed');
+      finishRun(id, value.status === 'completed' ? 'completed' : undefined);
     }
     let refreshRetry: number | undefined;
     async function reconcileLocal() {
@@ -524,7 +536,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         updateTurn(id, turn => ({ ...turn, answer: run.requestId ? turn.answer : view.answer || turn.answer,
           activity: view.activity?.length ? view.activity : turn.activity, error: view.error, retryable: view.retryable, retryId: view.retryId, retryPlan: view.retryPlan }));
         if (run.requestId && view.status === 'completed' && view.answer) setPlan({ run, text: view.answer });
-        finishRun(id, view.status === 'completed');
+        finishRun(id, view.status === 'cancelled' ? undefined : view.status === 'completed' ? 'completed' : 'failed');
       } catch (error) {
         if (active.current !== run || wire.current !== transport) return;
         const status = isRecord(error) ? error.status : undefined;
@@ -675,7 +687,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
           || (value.id && value.id !== run.id) || (value.messageId && value.messageId !== run.id)) return;
       if (value.conversationId === conversationId && (value.messageId === run.id || value.id === run.id)) {
         updateTurn(run.id, turn => ({ ...turn, ...turnOutcome('failed', value.failure) }));
-        finishRun(run.id);
+        finishRun(run.id, 'failed');
         return;
       }
       checkLocal();
@@ -685,6 +697,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         const parsed = parseQuestions(value);
         const run = active.current;
         if (parsed && run?.id === parsed.messageId && !run.answered.has(parsed.requestId)) {
+          if (!visibleRef.current) notifyChat('Aetheria needs your answer to continue.', 'warning', conversationId);
           run.questionRevision++;
           setQuestions(parsed);
         }
