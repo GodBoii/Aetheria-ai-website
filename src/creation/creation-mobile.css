@@ -290,10 +290,9 @@
     width: 100%;
     min-height: 64px;
     box-sizing: border-box;
-    padding: 8px 0;
-    border: 0;
-    border-bottom: 1px solid var(--canvas-line);
-    border-radius: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--canvas-line);
+    border-radius: 10px;
     background: transparent;
     color: inherit;
     font: inherit;
