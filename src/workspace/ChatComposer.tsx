@@ -11,11 +11,13 @@ import { useComposerVoice } from './useDictation';
 import { usePhoneComposer } from './usePhoneComposer';
 import { attachmentError, fileKey, isVideo, maxAttachments } from './attachment-files';
 import type { ApiRequest } from '../account-api';
+import { useChatLinks, type ChatLink } from '../history/chat-links';
 import './chat-composer.css';
 import './composer-motion.css';
 import './mobile-composer.css';
 
 export interface ComposerSubmission {
+  links?: readonly ChatLink[];
   prompt: string;
   files: File[];
   plan: boolean;
@@ -48,13 +50,14 @@ interface ChatComposerProps {
   initialUltra?: boolean;
   initialMemory?: boolean;
   initialFiles?: File[];
+  failedLinks?: readonly ChatLink[];
   theme?: 'dark' | 'light';
 }
 
 export function ChatComposer({
   request, active, surface = 'conversation', inputRef, template, attachmentAddon, hasFrameNotes, draft, onDraftChange, onFilesChange, onSend, onStop,
   stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenContent, onNewChat,
-  initialPlan = false, allowPlan = true, creationDesktop, initialUltra = false, initialMemory = true, initialFiles, theme = 'dark',
+  initialPlan = false, allowPlan = true, creationDesktop, initialUltra = false, initialMemory = true, failedLinks, initialFiles, theme = 'dark',
 }: ChatComposerProps) {
   const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   useEffect(() => { onFilesChange?.(files); }, [files, onFilesChange]);
@@ -88,7 +91,8 @@ export function ChatComposer({
   const submission = useRef<object | null>(null);
   const dragDepth = useRef(0);
   const latestDraft = useRef(draft);
-  const canSend = Boolean(draft.trim() || files.length || context.length || hasFrameNotes);
+  const chats = useChatLinks(request, setError, failedLinks);
+  const canSend = Boolean(chats.links.length || draft.trim() || files.length || context.length || hasFrameNotes);
   const mode = ultra ? (plan ? 'plan-ultra' : 'ultra') : plan ? 'plan' : 'standard';
   const voice = useComposerVoice({
     request, active, onError: setError,
@@ -156,6 +160,7 @@ export function ChatComposer({
       setMemory(true);
       setError('');
     }
+      chats.clear();
     onNewChat();
   }
 
@@ -199,14 +204,14 @@ export function ChatComposer({
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (restoring || !canSend || stage !== 'ready' || voiceStatus || submission.current) return;
+    if (chats.loading || restoring || !canSend || stage !== 'ready' || voiceStatus || submission.current) return;
     if (ultra && files.some(isVideo)) {
       setError('Remove video attachments to send with Ultra Think.');
       return;
     }
 
     const transaction = {};
-    const outgoing = { prompt: draft.trim(), files, plan, ultra, memory };
+    const outgoing = { links: chats.links, prompt: draft.trim(), files, plan, ultra, memory };
     submission.current = transaction;
     setPending(true);
     setError('');
@@ -218,6 +223,7 @@ export function ChatComposer({
       await onSend(outgoing, bounds);
       if (submission.current !== transaction) return;
       clearNotice();
+      chats.clear();
       setFiles(current => current.filter(file => !outgoing.files.includes(file)));
       if (surface === 'home') {
         setPlan(false);
@@ -264,13 +270,19 @@ export function ChatComposer({
         setFiles(current => current.filter(item => item !== file));
         setError('');
       }}>
-        {(context.length > 0 || template || attachmentAddon) && (
+        {(chats.links.length > 0 || context.length > 0 || template || attachmentAddon) && (
           <>
             {attachmentAddon}
             {template && <button type="button" aria-label={`Remove ${template.name} template`} onClick={template.remove}>
               <HomeIcon name="presentation" /><span>{template.name}</span><HomeIcon name="close" />
             </button>}
             {context.map(item => (
+            {chats.links.map(item => (
+              <div className="chat-composer-chip" key={item.id}>
+                <HomeIcon name="chats" /><span title={item.title}>{item.title}</span>
+                <button type="button" disabled={pending} aria-label={`Remove ${item.title} link`} onClick={() => chats.remove(item.id)}><HomeIcon name="close" /></button>
+              </div>
+            ))}
               <div className="chat-composer-chip" key={item.id}>
                 <HomeIcon name="chats" /><span title={item.title}>{item.title}</span>
                 {onRemoveContext && <button type="button" aria-label={`Remove ${item.title} from context`} onClick={() => onRemoveContext(item.id)}><HomeIcon name="close" /></button>}
@@ -294,7 +306,11 @@ export function ChatComposer({
             event.currentTarget.form?.requestSubmit();
           }
         }}
-        onPaste={event => { if (event.clipboardData.files.length) addFiles(event.clipboardData.files); }} />
+        onPaste={event => {
+          if (!pending && !event.currentTarget.readOnly) chats.paste(event, onDraftChange);
+          if (event.clipboardData.files.length) addFiles(event.clipboardData.files);
+        }} />
+      {chats.loading && <div role="status" className="chat-composer-error">Attaching chats…</div>}
       {(restoring || notice || error) && <div className="chat-composer-error">
         {(restoring || notice) && <div role="status">{restoring ? 'Restoring previous uploads…' : notice}</div>}
         {error && <div role="alert">{error}</div>}
@@ -350,7 +366,7 @@ export function ChatComposer({
                 onStop?.();
               }}><span aria-hidden="true" /></button>
           ) : canSend && !smart ? (
-            <button type="submit" className="home-send-button" aria-label="Send message" title="Send message" disabled={restoring || pending || Boolean(voiceStatus)}><HomeIcon name="send" /></button>
+            <button type="submit" className="home-send-button" aria-label="Send message" title="Send message" disabled={chats.loading || restoring || pending || Boolean(voiceStatus)}><HomeIcon name="send" /></button>
           ) : (
             <button type="button" className="home-send-button composer-smart-voice" aria-pressed={smart?.phase === 'listening'}
               data-voice-active={Boolean(smart && smart.phase !== 'starting')}
