@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { parseHistoryTranscript } from '../history/history-data';
 import { isRecord } from '../onboarding/model';
@@ -9,6 +9,7 @@ import type { DeploymentProject } from '../account/services/AccountServices';
 import { parsePresentation, type Presentation } from './presentation';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
 import { createActivityStream, readActivity, type ActivityEntry } from './conversation-activity';
+import { chatStep, ReportChatStep } from './chat-step';
 import { readRunningChatView, turnOutcome, type RunningChat } from './running-chat-data';
 import type { VideoNote } from '../creation/creation-data';
 
@@ -146,6 +147,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   enabled?: boolean;
   catchupActiveOnly?: boolean;
 }) {
+  const reportStep = useContext(ReportChatStep);
   const [state, setState] = useState<RunStatus>('ready');
   const [activeTurnId, setActiveTurnId] = useState<string>();
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'offline'>('connecting');
@@ -336,6 +338,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         if (signal.aborted || remote.current !== selection) return;
         setNotice('');
         if (view.status === 'running' && view.sequence !== undefined && view.sequence < sequence) return;
+        reportStep(conversationId, chat.messageId, view.step);
         sequence = view.sequence ?? sequence;
         setTurns(current => {
           // The saved history uses the server run ID. The live UI uses the message ID.
@@ -407,6 +410,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const { id } = run;
       const activity = run.activity.append({ ...value, channel: 'response' });
       if (!activity) return;
+      reportStep(conversationId, run.id, chatStep(value, 'response'));
       const content = typeof value.content === 'string' ? value.content : '';
       const delegated = value.is_log || hasText(value.worker_run_id) || hasText(value.delegation_id);
       queueStream(id, activity, delegated ? '' : content);
@@ -422,7 +426,10 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const run = active.current;
       if (!run || !isRecord(value) || value.id !== run.id || (value.conversationId && value.conversationId !== conversationId)) return;
       const entries = run.activity.append({ ...value, channel });
-      if (entries) queueStream(run.id, entries);
+      if (entries) {
+        reportStep(conversationId, run.id, chatStep(value, channel));
+        queueStream(run.id, entries);
+      }
     }
     function planReply(value: unknown) {
       const run = active.current;
@@ -436,6 +443,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       }
       const activity = run.activity.append({ ...value, channel: 'plan_response' });
       if (!activity) return;
+      reportStep(conversationId, run.id, chatStep(value, 'plan_response'));
       queueStream(run.id, activity);
       const body = typeof value.plan === 'string' ? value.plan : typeof value.content === 'string' ? value.content : '';
       if (body) run.planText = body.startsWith(run.planText) ? body : run.planText + body;
@@ -503,6 +511,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
         setNotice('');
         if (view.status === 'running' || view.status === 'waiting_for_input') {
           if (revision !== run.questionRevision) return;
+          reportStep(conversationId, id, view.step);
           if (view.status === 'waiting_for_input') {
             const question = view.requests.map(parseQuestions).find(item => item?.messageId === id && !run.answered.has(item.requestId));
             if (question) setQuestions(question);
@@ -581,7 +590,10 @@ export function useConversation({ request, conversationId, restore, resume, cont
         const run = active.current;
         if (!run || !isRecord(value) || value.conversationId !== conversationId || value.id !== run.id || !value.execution_id) return;
         const entries = run.activity.append({ ...value, channel });
-        if (entries) queueStream(run.id, entries);
+        if (entries) {
+          reportStep(conversationId, run.id, chatStep(value, channel));
+          queueStream(run.id, entries);
+        }
       });
     }
     socket.on('agent_step', (value: unknown) => activity('agent_step', value));
@@ -642,12 +654,14 @@ export function useConversation({ request, conversationId, restore, resume, cont
     });
     socket.on('browser_screenshot', (value: unknown) => {
       const id = active.current?.id ?? remote.current?.id;
-      if (!visibleRef.current || !id || !isRecord(value)) return;
+      if (!id || !isRecord(value)) return;
       if ((value.conversationId && value.conversationId !== conversationId) || (value.session_id && value.session_id !== conversationId)
         || (value.messageId && value.messageId !== id) || (value.message_id && value.message_id !== id)) return;
       if (!value.messageId && !value.message_id && !value.conversationId && !value.session_id) return;
       const src = secureUrl(value.screenshot_url) ?? inlineImage(value.screenshot ?? value.image_base64 ?? value.imageData, value.mime_type);
       if (!src) return;
+      reportStep(conversationId, id, 'looking');
+      if (!visibleRef.current) return;
       const host = browserHost(value.page_url);
       const action = typeof value.action === 'string' ? browserActions.get(value.action) : undefined;
       const cursor = browserCursor(value.cursor);
