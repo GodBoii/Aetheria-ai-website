@@ -7,6 +7,8 @@ export interface HistorySession {
   createdAt: Date | null;
   workspace: 'coder' | 'computer' | 'creation' | null;
   project: string | null;
+  pinned: boolean;
+  archived: boolean;
   hasAttachments: boolean;
 }
 
@@ -91,6 +93,8 @@ function parseSession(value: unknown): HistorySession {
     id,
     title: text(item.session_title) || `Session ${id.slice(0, 8)}…`,
     createdAt: date(item.created_at),
+    pinned: Boolean(item.pinned_at),
+    archived: Boolean(item.archived_at),
     hasAttachments: item.has_attachments === true,
     ...workspaceInfo(item),
   };
