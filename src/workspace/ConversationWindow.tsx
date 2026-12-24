@@ -1,3 +1,4 @@
+import { ChatActions, SentLinks } from '../history/ChatActions';
 import { ChatVideo, VideoEditingContext } from '../creation/VideoEditButton';
 import { TurnFailure } from './TurnFailure';
 import { useThreadScroll } from './useThreadScroll';
@@ -101,6 +102,7 @@ export function ConversationWindow({
   const [draft, setDraft] = useState('');
   const [retryTemplateId, setRetryTemplateId] = useState<string>();
   const retryTemplate = presentationTemplates.find(item => item.id === retryTemplateId);
+  const [failedLinks, setFailedLinks] = useState<TurnRequest["links"]>();
   const [failedFiles, setFailedFiles] = useState<File[]>();
   const [localError, setLocalError] = useState('');
   const [showContent, setShowContent] = useState(false);
@@ -169,6 +171,7 @@ export function ConversationWindow({
       ? [current, input.prompt].filter(Boolean).join('\n\n')
       : input.prompt);
     setRetryTemplateId(input.templateId);
+    if (input.links?.length) setFailedLinks(input.links);
     if (input.files.length) setFailedFiles(input.files);
   }
 
@@ -321,6 +324,7 @@ export function ConversationWindow({
     },
   };
 
+  const actions = turns.length > 0 && <ChatActions request={request} id={id} title={run.title || resume?.title || 'current chat'} />;
   return (
     <VideoEditingContext.Provider value={holdLayout}>
     <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons}
@@ -334,7 +338,10 @@ export function ConversationWindow({
           closeMobileWorkspace(waveOrigin(event.currentTarget, event.detail ? event : undefined));
         }}><span><HomeIcon name="creation" /> Creation Workspace <HomeIcon name="close" /></span></button></h1>
       </header> : !desktopViewer && <header className="conversation-topbar">
-        <h1 ref={heading} tabIndex={-1}>{run.title || resume?.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
+        <div className="chat-heading">
+          <h1 ref={heading} tabIndex={-1}>{run.title || resume?.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
+          {actions}
+        </div>
       </header>}
       <div className="conversation-body">
       {desktopViewer && <CreationPreview request={request} conversationId={id} videos={[...videos.values()]} active={visible}
@@ -345,11 +352,13 @@ export function ConversationWindow({
       <div className="conversation-scroll" ref={scroll} inert={expanded}>
         <Activity mode={visible ? 'visible' : 'hidden'}>
         <div ref={thread} className="conversation-thread" aria-label="Messages">
+          {creation && actions && <div className="chat-heading">{actions}</div>}
           {run.readStatus === 'loading' && <p role="status">Loading conversation…</p>}
           {run.readStatus === 'error' && <button type="button" onClick={run.retryRead}>Retry loading conversation</button>}
           {turns.map(turn => (
             <section className="conversation-turn" key={turn.id}>
-              {(turn.prompt || turn.files.length > 0) && <div className="conversation-user-message" data-latest-prompt={turn.id === latestId || undefined}>
+              {(turn.prompt || turn.links?.length || turn.files.length > 0) && <div className="conversation-user-message" data-latest-prompt={turn.id === latestId || undefined}>
+                <SentLinks links={turn.links} />
                 {turn.prompt && <p>{turn.prompt}</p>}
                 <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
@@ -433,7 +442,7 @@ export function ConversationWindow({
           </div>}</>}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
           template={retryTemplate && { name: retryTemplate.name, remove: () => setRetryTemplateId(undefined) }}
-          initialFiles={failedFiles ?? initialFiles}
+          failedLinks={failedLinks} initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async (input, bounds) => {
             prepareSend(bounds);
