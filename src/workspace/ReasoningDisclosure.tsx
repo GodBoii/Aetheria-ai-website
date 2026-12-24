@@ -7,10 +7,13 @@ import type { ActivityEntry } from './conversation-activity';
 import { resultLabel, visibleActivity, type ActivityRow } from './visible-activity';
 import type { ToolPreview } from './tool-preview';
 import { ToolResultPreview } from './ToolResultPreview';
+import { BrowserActivity } from './BrowserActivity';
+import type { BrowserSnapshot } from './useConversation';
 import './reasoning-disclosure.css';
 
 interface Props {
   entries: ActivityEntry[];
+  browserFrames?: readonly BrowserSnapshot[];
   theme: 'dark' | 'light';
   request: ApiRequest;
   active?: boolean;
@@ -81,7 +84,9 @@ function Terminal({ entry, active }: { entry: Extract<ActivityEntry, { kind: 'te
   </div>;
 }
 
-function ActivityList({ rows, active, request }: { rows: ActivityRow[]; active: boolean; request: ApiRequest }) {
+function ActivityList({ rows, active, request, browserFrames }: {
+  rows: ActivityRow[]; active: boolean; request: ApiRequest; browserFrames?: readonly BrowserSnapshot[];
+}) {
   return <div className="reasoning-entries">
     {rows.map(entry => {
       if (entry.kind === 'worker') {
@@ -109,18 +114,21 @@ function ActivityList({ rows, active, request }: { rows: ActivityRow[]; active: 
         <div className="reasoning-text" tabIndex={0} role="region" aria-label={entry.kind === 'reasoning' ? 'Deep reasoning text' : 'Agent log'}>{entry.text}</div>
       </div>;
     })}
+    {!!browserFrames?.length && <BrowserActivity frames={browserFrames} />}
   </div>;
 }
 
-export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, theme, request, active = false, status }: Props) {
+export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, browserFrames, theme, request, active = false, status }: Props) {
+  const [open, setOpen] = useState(false);
   const motionPaused = useMotionPaused(active);
   const { rows, thoughts, agents, tools } = visibleActivity(entries);
-  const hasEntries = rows.length > 0;
+  const hasBrowser = active && !!browserFrames?.length;
+  const hasEntries = rows.length > 0 || hasBrowser;
   if (!hasEntries && !active) return null;
-  const counts = [countLabel(thoughts, 'thought'), countLabel(agents, 'agent'), countLabel(tools, 'tool')].filter(Boolean);
+  const counts = [countLabel(thoughts, 'thought'), countLabel(agents, 'agent'), countLabel(tools + Number(hasBrowser), 'tool')].filter(Boolean);
 
   return (
-    <details className="reasoning-disclosure">
+    <details className="reasoning-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary className="reasoning-summary" aria-disabled={!hasEntries || undefined} tabIndex={hasEntries ? undefined : -1}
         onClick={hasEntries ? undefined : event => event.preventDefault()}>
         <ThinkingOrb state="solving" size={64} theme={theme} speed={0.25} paused={!active || motionPaused} aria-hidden="true" />
@@ -131,7 +139,7 @@ export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, 
         </span>
         {hasEntries && <Chevron />}
       </summary>
-      <ActivityList rows={rows} active={active} request={request} />
+      <ActivityList rows={rows} active={active} request={request} browserFrames={open && hasBrowser ? browserFrames : undefined} />
     </details>
   );
 });
