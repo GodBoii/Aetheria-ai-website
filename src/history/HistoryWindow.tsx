@@ -2,6 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type M
 import type { ApiRequest } from '../account-api';
 import { historyDate, historyError, parseHistoryPage, type HistoryPage, type HistorySession } from './history-data';
 import { HistoryReader } from './HistoryReader';
+import { ChatActions, ChatIcon } from './ChatActions';
+import { OpenChat } from './chat-links';
+import { HomeIcon } from '../home/HomeIcon';
 import './history.css';
 
 interface HistoryWindowProps {
@@ -36,7 +39,9 @@ function HistoryIcon({ name }: { name: 'search' | 'attachment' | 'tips' }) {
   );
 }
 
-function HistoryRow({ clickDelay, session, selected, onOpen, onToggle, onEdit }: {
+function HistoryRow({ request, refresh, clickDelay, session, selected, onOpen, onToggle, onEdit }: {
+  request: ApiRequest;
+  refresh: () => void;
   clickDelay: { current: number | undefined };
   session: HistorySession;
   selected: boolean;
@@ -44,11 +49,6 @@ function HistoryRow({ clickDelay, session, selected, onOpen, onToggle, onEdit }:
   onToggle?: (id: string) => void;
   onEdit: (action: EditAction) => void;
 }) {
-  const menuId = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-
-
   function open(event: MouseEvent<HTMLButtonElement>) {
     window.clearTimeout(clickDelay.current);
     if (!onToggle || event.detail === 0) {
@@ -61,7 +61,6 @@ function HistoryRow({ clickDelay, session, selected, onOpen, onToggle, onEdit }:
   }
 
   function edit(kind: EditAction['kind']) {
-    menu.current?.hidePopover();
     onEdit({ kind, id: session.id, title: session.title });
   }
 
@@ -70,6 +69,7 @@ function HistoryRow({ clickDelay, session, selected, onOpen, onToggle, onEdit }:
       <button className="history-session" data-history-id={session.id} type="button" onClick={open}>
         <span className="history-session-title">
           <span>{session.title}</span>
+          {session.pinned && <span aria-label="Pinned" title="Pinned"><ChatIcon name="Pin" /></span>}
           {session.hasAttachments && <span className="history-paperclip" title="Has attachments"><HistoryIcon name="attachment" /></span>}
         </span>
         <span className="history-session-meta">
@@ -80,21 +80,13 @@ function HistoryRow({ clickDelay, session, selected, onOpen, onToggle, onEdit }:
           {session.project && <span>{session.project}</span>}
         </span>
       </button>
-      <button ref={trigger} className="history-icon history-more" type="button" aria-label={`More options for ${session.title}`}
-        popoverTarget={menuId} onClick={() => {
-          const bounds = trigger.current?.getBoundingClientRect();
-          if (!bounds || !menu.current) return;
-          menu.current.style.insetInlineEnd = `${window.innerWidth - bounds.right}px`;
-          menu.current.style.insetBlockStart = `${Math.max(4, Math.min(bounds.bottom + 4, window.innerHeight - 146))}px`;
-        }}>⋮</button>
-      <div className="history-row-menu" ref={menu} id={menuId} popover="auto" aria-label={`Actions for ${session.title}`}>
-        <button type="button" onClick={() => edit('rename')}>Rename</button>
-        <button type="button" onClick={() => edit('delete')}>Delete</button>
-        {onToggle && <button type="button" onClick={() => {
-          menu.current?.hidePopover();
-          onToggle(session.id);
-        }}>{selected ? 'Remove context' : 'Select for context'}</button>}
-      </div>
+      <ChatActions request={request} id={session.id} title={session.title} flags={session} onChange={refresh}>
+        <button type="button" onClick={() => edit('rename')}><HomeIcon name="pencil" />Rename</button>
+        {onToggle && <button type="button" onClick={() => onToggle(session.id)}>
+          <HistoryIcon name="attachment" />{selected ? 'Remove context' : 'Select for context'}
+        </button>}
+        <button type="button" className="danger" onClick={() => edit('delete')}><HomeIcon name="trash" />Delete</button>
+      </ChatActions>
     </li>
   );
 }
@@ -174,24 +166,9 @@ function EditHistory({ action, request, onClose, onUpdated }: {
   );
 }
 
-export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, onDeleted, initialSessionId, resumeOpenChat }: HistoryWindowProps) {
+function useLibrary(request: ApiRequest, view: 'recent' | 'archived', enabled: boolean, revision: number, term: string) {
   const [pageState, setPageState] = useState<PageState>(firstPage);
-  const [search, setSearch] = useState('');
-  const [searchExpanded, setSearchExpanded] = useState(false);
-  const clickDelay = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(clickDelay.current), []);
-  const [reader, setReader] = useState(initialSessionId ?? null);
-  const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set<string>());
-  const [edit, setEdit] = useState<EditAction | null>(null);
-  const [renamed, setRenamed] = useState<ReadonlyMap<string, string>>(() => new Map<string, string>());
-  const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set<string>());
-  const dialog = useRef<HTMLDialogElement>(null);
-  const searchBox = useRef<HTMLInputElement>(null);
-  const searchTrigger = useRef<HTMLButtonElement>(null);
-  const searchFilter = `history-search-${useId()}`;
   const activeRequest = useRef<AbortController>(null);
-  const lastReader = useRef<string | null>(initialSessionId ?? null);
-  const page = pageState.page;
 
   const loadPage = useCallback(async (cursor: string | null) => {
     if (activeRequest.current) return;
@@ -199,7 +176,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
     const { signal } = controller;
     activeRequest.current = controller;
     setPageState(current => ({ kind: 'loading', page: current.page }));
-    const params = new URLSearchParams({ limit: String(limit) });
+    const params = new URLSearchParams({ view, limit: String(limit) });
     if (cursor) params.set('cursor', cursor);
     try {
       const result = parseHistoryPage(await request(`/api/sessions/page?${params}`, { signal }));
@@ -221,8 +198,48 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
     }
-  }, [request]);
+  }, [request, view]);
 
+  useEffect(() => {
+    if (enabled) void loadPage(null);
+    return () => {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+    };
+  }, [loadPage, enabled, revision]);
+
+  useEffect(() => {
+    if (!term || !enabled || pageState.kind !== 'ready' || !pageState.page.nextCursor) return;
+    const cursor = pageState.page.nextCursor;
+    const timer = window.setTimeout(() => void loadPage(cursor), 150);
+    return () => clearTimeout(timer);
+  }, [term, enabled, pageState, loadPage]);
+
+  return { pageState, loadPage };
+}
+
+export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, onDeleted, initialSessionId, resumeOpenChat }: HistoryWindowProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const archiveId = useId();
+  function refresh() {
+    setRevision(value => value + 1);
+    onHistoryChanged?.();
+  }
+  const [search, setSearch] = useState('');
+  const [searchExpanded, setSearchExpanded] = useState(false);
+  const clickDelay = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(clickDelay.current), []);
+  const lastReader = useRef<string | null>(initialSessionId ?? null);
+  const [reader, setReader] = useState(initialSessionId ?? null);
+  const [selection, setSelection] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [edit, setEdit] = useState<EditAction | null>(null);
+  const [renamed, setRenamed] = useState<ReadonlyMap<string, string>>(() => new Map<string, string>());
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const dialog = useRef<HTMLDialogElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
+  const searchFilter = `history-search-${useId()}`;
   useEffect(() => {
     const element = dialog.current;
     const opener = document.activeElement;
@@ -232,14 +249,6 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
-
-  useEffect(() => {
-    void loadPage(null);
-    return () => {
-      activeRequest.current?.abort();
-      activeRequest.current = null;
-    };
-  }, [loadPage]);
 
   useEffect(() => {
     if (reader) return;
@@ -254,34 +263,60 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
     if (searchExpanded && !reader && !dialog.current?.querySelector('[data-history-id]:focus')) searchBox.current?.focus();
   }, [searchExpanded, reader]);
 
-  const sessions = (page?.sessions ?? []).filter(item => !deleted.has(item.id)).map(item => {
+  const term = search.trim().normalize().toLocaleLowerCase();
+  const recent = useLibrary(request, 'recent', true, revision, term);
+  const archive = useLibrary(request, 'archived', expanded || Boolean(term), revision, term);
+  const { pageState, loadPage } = recent;
+  const sessions = [...(pageState.page?.sessions ?? []), ...(archive.pageState.page?.sessions ?? []).filter(item => item.archived)].filter(item => !deleted.has(item.id)).map(item => {
     const title = renamed.get(item.id);
     return title ? { ...item, title } : item;
   });
-  const selected = sessions.filter(item => selection.has(item.id));
-  const term = search.trim().normalize().toLocaleLowerCase();
-  useEffect(() => {
-    if (!term || reader || pageState.kind !== 'ready' || !pageState.page.nextCursor) return;
-    const cursor = pageState.page.nextCursor;
-    const timer = window.setTimeout(() => void loadPage(cursor), 150);
-    return () => clearTimeout(timer);
-  }, [term, reader, pageState, loadPage]);
-
+  const selected = Array.from(selection, ([id, title]) => ({ id, title: renamed.get(id) ?? title }));
   const visibleSessions = sessions.filter(item => !term
     || item.title.normalize().toLocaleLowerCase().includes(term) || item.id.normalize().toLocaleLowerCase().includes(term)
     || item.project?.normalize().toLocaleLowerCase().includes(term));
   const activeSession = sessions.find(item => item.id === reader);
 
+  function rows({ pageState, loadPage }: ReturnType<typeof useLibrary>, archived: boolean) {
+    const page = pageState.page;
+    const items = visibleSessions.filter(item => item.archived === archived);
+    return <>
+      <ul>
+        {items.map(session => <HistoryRow request={request} refresh={refresh} clickDelay={clickDelay} session={session} key={session.id}
+          selected={selection.has(session.id)} onOpen={open} onToggle={onUseContext && toggle} onEdit={setEdit} />)}
+      </ul>
+      {pageState.kind === 'loading' && <p className="history-state" role="status">{page ? 'Loading more…' : 'Loading chats…'}</p>}
+      {pageState.kind === 'error' && (
+        <div className="history-state" role="alert">
+          <p>{pageState.message}</p>
+          <button className="history-button" type="button" onClick={() => { void loadPage(page?.nextCursor ?? null); }}>Try again</button>
+        </div>
+      )}
+      {pageState.kind === 'ready' && !pageState.page.nextCursor && items.length === 0 && (!term || (!archived && !visibleSessions.length && archive.pageState.kind === 'ready')) && (
+        <p className="history-state">{term ? 'No matching chats.' : archived ? 'No archived chats.' : 'No recent chats.'}</p>
+      )}
+      {pageState.kind === 'ready' && pageState.page.nextCursor && (
+        <button className="history-action history-load-more" type="button" onClick={() => { void loadPage(pageState.page.nextCursor); }}>{archived ? 'Load more archived chats' : 'Load more chats'}</button>
+      )}
+    </>;
+  }
+
   function toggle(id: string) {
     setSelection(previous => {
-      const next = new Set(previous);
+      const next = new Map(previous);
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else {
+        const chat = sessions.find(item => item.id === id);
+        if (chat) next.set(id, chat.title);
+      }
       return next;
     });
   }
 
   function open(id: string) {
+    if (reader === id) return;
+    if (reader && dialog.current?.querySelector('.history-reply[data-has-draft]')
+      && !window.confirm('Open this chat and discard your unsent reply?')) return;
     if (resumeOpenChat?.(id)) return;
     lastReader.current = id;
     setReader(id);
@@ -293,7 +328,7 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
       onDeleted?.(action.id);
       setDeleted(previous => new Set(previous).add(action.id));
       setSelection(previous => {
-        const next = new Set(previous);
+        const next = new Map(previous);
         next.delete(action.id);
         return next;
       });
@@ -325,11 +360,13 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
         else onClose();
       }}>
       {reader ? (
-        <HistoryReader key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
-          onOpenCoder={onOpenCoder} onOpenCreation={onOpenCreation}
-          onBack={() => leaveReader()}
-          onRename={(id, title) => setEdit({ kind: 'rename', id, title })}
-          onDelete={(id, title) => setEdit({ kind: 'delete', id, title })} />
+        <OpenChat.Provider value={open}>
+          <HistoryReader onChange={refresh} key={reader} sessionId={reader} session={activeSession} titleOverride={renamed.get(reader)} request={request} theme={theme}
+            onOpenCoder={onOpenCoder} onOpenCreation={onOpenCreation}
+            onBack={() => leaveReader()}
+            onRename={(id, title) => setEdit({ kind: 'rename', id, title })}
+            onDelete={(id, title) => setEdit({ kind: 'delete', id, title })} />
+        </OpenChat.Provider>
       ) : (
         <>
           <header className="history-list-header">
@@ -377,29 +414,23 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
             if (pageState.kind === 'ready' && pageState.page.nextCursor && !term
               && node.scrollHeight - node.clientHeight - node.scrollTop < 72) void loadPage(pageState.page.nextCursor);
           }}>
-            <ul>
-              {visibleSessions.map(session => <HistoryRow clickDelay={clickDelay} session={session} key={session.id}
-                selected={selection.has(session.id)} onOpen={open} onToggle={onUseContext && toggle} onEdit={setEdit} />)}
-            </ul>
-            {pageState.kind === 'loading' && <p className="history-state" role="status">{page ? 'Loading more…' : 'Loading chats…'}</p>}
-            {pageState.kind === 'error' && (
-              <div className="history-state" role="alert">
-                <p>{pageState.message}</p>
-                <button className="history-button" type="button" onClick={() => { void loadPage(page?.nextCursor ?? null); }}>Try again</button>
+            {!term && <button type="button" className="chat-archive" aria-expanded={expanded} aria-controls={archiveId}
+              onClick={() => setExpanded(value => !value)}>
+              <ChatIcon name="Archive" /> Archive <ChatIcon name="Chevron" />
+            </button>}
+            <div className="chat-archive-panel" id={archiveId} inert={!expanded && !term}>
+              <div>
+                {term && visibleSessions.some(item => item.archived) && <strong>Archive</strong>}
+                {rows(archive, true)}
               </div>
-            )}
-            {pageState.kind === 'ready' && !pageState.page.nextCursor && visibleSessions.length === 0 && (
-              <p className="history-state">{term ? 'No matching chats.' : 'No sessions found.'}</p>
-            )}
-            {pageState.kind === 'ready' && pageState.page.nextCursor && (
-              <button className="history-action history-load-more" type="button" onClick={() => { void loadPage(pageState.page.nextCursor); }}>Load more chats</button>
-            )}
+            </div>
+            {rows(recent, false)}
           </div>
           {onUseContext && selected.length > 0 && (
             <footer className="history-selection">
               <span>{selected.length} selected</span>
-              <button type="button" className="history-button" onClick={() => onUseContext(selected.map(({ id, title }) => ({ id, title })))}>Use Selected</button>
-              <button type="button" className="history-action" onClick={() => setSelection(new Set())}>Clear</button>
+              <button type="button" className="history-button" onClick={() => onUseContext(selected)}>Use Selected</button>
+              <button type="button" className="history-action" onClick={() => setSelection(new Map())}>Clear</button>
             </footer>
           )}
         </>
