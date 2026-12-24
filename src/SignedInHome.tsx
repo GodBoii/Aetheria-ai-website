@@ -9,6 +9,7 @@ import './workspace/workspace-shell.css';
 import type { OnboardingPreferences } from './onboarding/model';
 import { signOut } from './auth/session';
 import type { ApiRequest } from './account-api';
+import { mountNotificationPet, setPetTheme } from './notification-pet';
 import { storageKey as deviceKey } from './browser-device-preferences';
 import { getBrowserDeviceSettings, saveBrowserDeviceSettings, type DeviceSettings } from './onboarding/deviceSettings';
 import type { DeploymentProject } from './account/services/AccountServices';
@@ -183,6 +184,11 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
   const openNotification = useEffectEvent((id: unknown) => {
     if (typeof id === 'string' && /^[\w-]{1,128}$/.test(id)) openConversation({ id, restore: true });
   });
+  useEffect(() => {
+    if (device.notificationPet) return mountNotificationPet(id => openNotification(id));
+  }, [device.notificationPet]);
+  useEffect(() => setPetTheme(theme), [theme, device.notificationPet]);
+
   useEffect(() => {
     const url = new URL(location.href);
     if (url.searchParams.has('conversation')) {
