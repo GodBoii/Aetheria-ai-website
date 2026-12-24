@@ -23,6 +23,8 @@ import { QuestionForm } from './QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
 import type { RunningChat } from './running-chat-data';
 import { useSurfaceWave, waveOrigin, type WaveOrigin } from './useSurfaceWave';
+import { flushSync } from 'react-dom';
+import { CreationStart } from '../creation/CreationStart';
 import { CreationPreview } from '../creation/CreationPreview';
 import { MobileCreationViewer } from '../creation/MobileCreationViewer';
 import { CreationWorkMenu, type CreationWorkView } from '../creation/CreationWorkMenu';
@@ -99,6 +101,7 @@ export function ConversationWindow({
   creationOpening, project, initialPrompt, initialFiles, initialPromptId, composerOrigin, runningWave, tools, selected, onSelect, onOpenAccount,
   onOpenHistory, onOpenTasks, onOpenCoder, onOpenCreation, onCloseCreation, onNewCreation, onHome, homeDraftSeed, onHomeDraftSent, windowControls,
 }: Props) {
+  const composerInput = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState('');
   const [retryTemplateId, setRetryTemplateId] = useState<string>();
   const retryTemplate = presentationTemplates.find(item => item.id === retryTemplateId);
@@ -259,6 +262,21 @@ export function ConversationWindow({
     }
   }
 
+  function insertVideoPrompt(prompt: string) {
+    const input = composerInput.current;
+    if (!input || input.readOnly || input.disabled) return;
+    flushSync(() => {
+      setViewerExpanded(false);
+      setDraft(current => current ? current + '\n' + prompt : prompt);
+    });
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  const start = <CreationStart onPrompt={insertVideoPrompt} onNewChat={onNewCreation}
+    state={queuedTurn || run.state !== 'ready' ? 'running'
+      : run.readStatus === 'loading' || savedVideos.loading ? 'loading' : 'ready'} />;
+
   function stageNote(note: VideoNote) {
     const previous = videoRequest?.note;
     setVideoNotes(current => previous && current.includes(previous)
@@ -347,12 +365,13 @@ export function ConversationWindow({
       {desktopViewer && <CreationPreview request={request} conversationId={id} videos={[...videos.values()]} active={visible}
         running={run.state !== 'ready'} canStage={run.state === 'ready'} onStage={stageNote} videoRequest={videoRequest}
         onSelect={id => setVideoRequest({ id })}
-        desktop={{ heading, expanded, onExpand: setViewerExpanded, onClose: closeDesktop,
+        desktop={{ start, heading, expanded, onExpand: setViewerExpanded, onClose: closeDesktop,
           onSkillChanged: setActiveSkill, skillRequest, selectedSkillId: activeSkill?.id }} />}
       <div className="conversation-scroll" ref={scroll} inert={expanded}>
         <Activity mode={visible ? 'visible' : 'hidden'}>
         <div ref={thread} className="conversation-thread" aria-label="Messages">
           {creation && actions && <div className="chat-heading">{actions}</div>}
+          {mobileCreation && !turns.length && !mobileVideos.size && run.readStatus === 'ready' && start}
           {run.readStatus === 'loading' && <p role="status">Loading conversation…</p>}
           {run.readStatus === 'error' && <button type="button" onClick={run.retryRead}>Retry loading conversation</button>}
           {turns.map(turn => (
@@ -421,6 +440,7 @@ export function ConversationWindow({
           setMobileView(view);
         }} onOpen={() => { if (savedVideos.unavailable) savedVideos.retry(); }} />}
         <ChatComposer request={request} active={composerActive && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
+          inputRef={composerInput} placeholder={mobileCreation ? 'Describe a video…' : desktopViewer ? 'Describe a video or edit…' : undefined}
           allowPlan={!creation || desktop} creationDesktop={desktopViewer}
           onFilesChange={mobileCreation ? setDraftFiles : undefined}
           hasFrameNotes={creationMode && videoNotes.length > 0}
