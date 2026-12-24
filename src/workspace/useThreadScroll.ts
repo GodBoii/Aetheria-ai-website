@@ -40,10 +40,12 @@ export function useThreadScroll(visible: boolean, startAtBottom: boolean, latest
         const rect = bubble.getBoundingClientRect();
         const x = from.left + 16 - rect.left;
         const y = from.top + 10 - rect.top;
+        // A tall prompt may already start above the viewport after scrolling.
+        const shortLift = rect.top < area.getBoundingClientRect().top || rect.height > from.height * 2 || y < 12;
         animation = bubble.animate([
-          { transform: `translate(${x}px, ${y}px) scale(.94)`, opacity: .35 },
+          { transform: shortLift ? 'translateY(16px)' : `translate(${x}px, ${y}px) scale(.94)`, opacity: shortLift ? 0 : .35 },
           { transform: 'none', opacity: 1 },
-        ], { duration: 420, easing: 'cubic-bezier(.2,.75,.25,1)' });
+        ], { duration: shortLift ? 180 : 320, easing: 'cubic-bezier(.22,.8,.28,1)' });
       }
     }
     return () => {
