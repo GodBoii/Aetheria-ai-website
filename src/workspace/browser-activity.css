@@ -153,13 +153,14 @@
 }
 .browser-activity .browser-frame img { position: absolute; width: 100%; height: 100%; margin: 0; object-fit: contain; }
 /* Match the contained image, excluding its horizontal or vertical letterboxing. */
-.browser-image-bounds { position: absolute; pointer-events: none; }
+.browser-image-bounds { position: absolute; pointer-events: none; z-index: 1; }
 .browser-pointer {
   position: absolute;
-  filter: drop-shadow(0 2px 4px #29136644);
-  font: 600 clamp(10px, 3.2cqw, 13px)/1.3 system-ui;
+  filter: drop-shadow(0 1px 1px #fff) drop-shadow(0 2px 4px #29136655);
+  font: 600 clamp(10px, 3.4cqw, 14px)/1.3 system-ui;
 }
-.browser-pointer::before {
+.browser-pointer > span { position: absolute; }
+.browser-pointer > span::before {
   content: '';
   position: absolute;
   width: 1.55em;
@@ -169,7 +170,7 @@
   transform-origin: top left;
   transform: scale(var(--pointer-x, 1), var(--pointer-y, 1));
 }
-.browser-pointer span {
+.browser-pointer-label {
   position: absolute;
   top: 1.5em;
   left: 1.25em;
@@ -181,19 +182,31 @@
 }
 .browser-pointer[data-left=true] { --pointer-x: -1; }
 .browser-pointer[data-above=true] { --pointer-y: -1; }
-.browser-pointer[data-left=true] span { left: auto; right: 1.25em; }
-.browser-pointer[data-above=true] span { top: auto; bottom: 1.5em; }
+.browser-pointer[data-left=true] .browser-pointer-label { left: auto; right: 1.25em; }
+.browser-pointer[data-above=true] .browser-pointer-label { top: auto; bottom: 1.5em; }
 @media (prefers-reduced-motion: no-preference) {
-  .browser-pointer { animation: browser-arrive 150ms ease-out; }
-  .browser-pointer[data-click=true]::after {
+  .browser-pointer { transition: left 150ms ease-out, top 150ms ease-out; }
+  .browser-pointer [data-reaction=click] { animation: browser-press 260ms 120ms ease-out; }
+  .browser-pointer [data-reaction=click]::after {
     content: '';
     position: absolute;
     inset: -1em;
     border: 2px solid #9376ff;
     border-radius: 50%;
-    animation: browser-click 420ms ease-out forwards;
+    animation: browser-click 420ms 150ms ease-out both;
   }
+  .browser-pointer [data-reaction=scroll] { animation: browser-scroll 520ms ease-in-out; }
+  .browser-pointer [data-reaction=type] { animation: browser-press 145ms 3 ease-in-out; }
+  .browser-pointer [data-reaction=focus] span { animation: browser-focus 540ms ease-out; }
+  .browser-pointer [data-reaction=page] span { animation: browser-page 320ms ease-out; }
 }
+@keyframes browser-press { 45% { transform: scale(.82); } }
+@keyframes browser-scroll {
+  30% { transform: translateY(-.85em); }
+  65% { transform: translateY(.45em); }
+}
+@keyframes browser-focus { 45% { box-shadow: 0 0 0 4px #a488ff99; } }
+@keyframes browser-page { 45% { transform: scale(1.07); background: #7143d3; } }
 @keyframes browser-click {
   from { transform: scale(.5); }
   to { transform: scale(1.7); opacity: 0; }
