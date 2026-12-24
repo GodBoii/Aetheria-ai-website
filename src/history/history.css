@@ -222,32 +222,6 @@
   color: var(--history-muted);
 }
 .history-icon:hover { background: var(--history-hover); color: var(--history-text); }
-.history-window .history-more { font-size: 19px; }
-.history-row-menu {
-  position: fixed;
-  inset: auto;
-  min-width: 138px;
-  margin: 0;
-  padding: 4px;
-  border: 1px solid var(--history-border);
-  border-radius: 8px;
-  background: var(--history-surface);
-  color: var(--history-text);
-  font: inherit;
-  box-shadow: 0 8px 24px #0005;
-}
-.history-row-menu button {
-  display: block;
-  width: 100%;
-  min-height: 37px;
-  padding: 6px 9px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  text-align: start;
-}
-.history-row-menu button:hover { background: var(--history-hover); }
 
 .history-button, .history-action {
   min-height: 36px;
