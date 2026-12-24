@@ -51,7 +51,7 @@ function appendActivity(entries: ActivityEntry[], event: Record<string, unknown>
     return updated;
   }
   const tool = isRecord(event.tool) ? event.tool : undefined;
-  const name = activityText(event.name) || activityText(tool?.tool_name) || activityText(event.tool_name);
+  let name = activityText(event.name) || activityText(tool?.tool_name) || activityText(event.tool_name);
   const started = type === 'tool_start' || /^(?:Team)?ToolCallStarted$/.test(type);
   const ended = type === 'tool_end' || /^(?:Team)?ToolCallCompleted$/.test(type);
   const call = activityText(event.tool_call_id) || activityText(tool?.tool_call_id);
@@ -64,16 +64,31 @@ function appendActivity(entries: ActivityEntry[], event: Record<string, unknown>
   }
 
   if (name && (started || ended)) {
+    let args = parseToolOutput(tool?.tool_args);
+    let output = ended ? parseToolOutput(tool?.tool_output ?? tool?.result) : undefined;
+    if (name === 'arsenal_execute') {
+      if (!isRecord(args) || typeof args.capability !== 'string') return entries;
+      const match = /^[a-z][a-z0-9_]*\.([a-z][a-z0-9_]*)$/.exec(args.capability);
+      if (!match) return entries;
+      name = match[1];
+      args = args.arguments;
+      if (isRecord(output) && typeof output.data === 'string' && Object.hasOwn(output, 'next_offset')
+        && !output.error && output.ok !== false && output.success !== false && !output.metadata && !output.status) {
+        output = parseToolOutput(output.data);
+      }
+    }
     const index = entries.findIndex(entry => entry.kind === 'tool' && (invocation
       ? entry.scope === scope && entry.invocation === invocation
       : ended && entry.status === 'running' && entry.name === name && entry.owner === owner && entry.scope === scope));
     if (started && index >= 0) return entries;
-    const output = ended ? parseToolOutput(tool?.tool_output ?? tool?.result) : undefined;
-    const failed = Boolean(tool?.tool_call_error) || (isRecord(output) && (output.ok === false || output.status === 'error' || output.success === false || Boolean(output.error)));
+    const failed = Boolean(tool?.tool_call_error) || (isRecord(output) && (
+      output.ok === false || output.success === false || Boolean(output.error)
+      || ['error', 'failed', 'cancelled', 'denied'].includes(activityText(output.status))
+    ));
     const previous = entries[index];
     const entry: ActivityEntry = {
       kind: 'tool', owner, scope, name, invocation,
-      preview: (ended ? readToolPreview(name, output, tool?.metadata, failed, tool?.tool_args) : undefined)
+      preview: (ended ? readToolPreview(name, output, tool?.metadata, failed, args) : undefined)
         ?? (!failed && previous?.kind === 'tool' ? previous.preview : undefined),
       status: failed ? 'failed' : ended ? 'completed' : 'running',
     };
