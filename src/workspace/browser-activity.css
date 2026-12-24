@@ -25,23 +25,96 @@
   border-radius: 12px;
   cursor: pointer;
 }
-.browser-activity button.browser-trigger {
+.browser-preview {
+  width: min(360px, 100%);
+  min-width: 0;
   background: var(--viewer-surface);
   border: 1px solid var(--viewer-line);
-  box-shadow: 0 3px 10px #0002;
+  border-radius: 15px;
+  box-shadow: 0 4px 16px #0001;
+  font-size: 12px;
+}
+.browser-activity .browser-preview button:is(.browser-summary, .browser-trigger) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 13px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.browser-activity .browser-preview button.browser-summary {
+  gap: 7px;
+  padding: 0 11px;
+  height: 40px;
+}
+.browser-summary strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-right: auto;
+  font-weight: 600;
+}
+.browser-summary span { opacity: .75; white-space: nowrap; }
+.browser-preview .browser-summary svg { flex: none; width: 15px; height: 15px; }
+.browser-summary svg:first-child { color: color-mix(in srgb, #9462ff 70%, currentColor); }
+.browser-summary svg:first-child path { transform-origin: center; }
+.browser-summary[aria-expanded=false] svg:first-child path { transform: scale(0); }
+.browser-summary[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.browser-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  padding: 0 6px 6px;
+}
+.browser-fold[inert] { grid-template-rows: 0fr; opacity: 0; padding-bottom: 0; }
+.browser-activity .browser-preview button.browser-trigger {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9px;
+}
+.browser-trigger .browser-frame {
+  max-height: 24dvh;
+}
+.browser-preview .browser-trigger svg {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  color: white;
+  background: #15151bbb;
+  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+}
+@media (pointer: coarse) {
+  .browser-activity .browser-preview button.browser-summary { height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .browser-preview { animation: browser-arrive 180ms ease-out; }
+  .browser-fold { transition: grid-template-rows 240ms ease, padding-bottom 240ms ease, opacity 160ms ease; }
+  .browser-summary svg:last-child, .browser-summary svg:first-child path { transition: transform 200ms ease; }
+  .browser-trigger svg { transition: transform 150ms ease; }
+  .browser-trigger:is(:hover, :focus-visible) svg { transform: scale(1.1); }
+}
+@keyframes browser-arrive {
+  from { opacity: 0; transform: translateY(6px); }
 }
 .browser-activity button:enabled:hover { background: color-mix(in srgb, currentColor 12%, var(--viewer-surface)); }
 .browser-activity button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .browser-activity button:disabled { opacity: .35; cursor: default; }
 .browser-activity svg { width: 21px; height: 21px; }
-.browser-trigger::after, .browser-live::before {
+.browser-live::before {
   content: '';
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: #28bd83;
 }
-.browser-trigger::after { position: absolute; top: 6px; right: 6px; box-shadow: 0 0 0 2px var(--viewer-surface); }
 
 .browser-viewer {
   width: min(1024px, 96vw);
