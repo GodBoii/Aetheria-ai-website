@@ -34,7 +34,7 @@ interface ChatComposerProps {
   draft: string;
   onDraftChange: (draft: string) => void;
   onFilesChange?: (files: readonly File[]) => void;
-  onSend: (input: ComposerSubmission) => void | Promise<void>;
+  onSend: (input: ComposerSubmission, bounds: DOMRect) => void | Promise<void>;
   onStop?: () => void;
   stage?: 'ready' | 'running' | 'stopping';
   context?: readonly { id: string; title: string }[];
@@ -213,7 +213,9 @@ export function ChatComposer({
     latestDraft.current = '';
     onDraftChange('');
     try {
-      await onSend(outgoing);
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (phone || navigator.maxTouchPoints > 0) textarea.current?.blur();
+      await onSend(outgoing, bounds);
       if (submission.current !== transaction) return;
       clearNotice();
       setFiles(current => current.filter(file => !outgoing.files.includes(file)));
