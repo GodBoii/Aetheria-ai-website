@@ -4541,12 +4541,21 @@ for (const width of [1280, 390]) {
         sendFrame({ session_id: 'other', screenshot_url: url });
         sendFrame({ screenshot_url: 'http://invalid.test' });
         sendFrame({ screenshot_url: url, action: 'scroll', page_url: 'https://docs.example.test/project?private=value' });
+        const reasoning = page.locator('.reasoning-disclosure');
+        await reasoning.getByText('1 tool', { exact: true }).waitFor();
+        assert.equal(await page.locator('.conversation-composer-slot .browser-activity').count(), 0);
+        assert.equal(await trigger.count(), 0);
+        await reasoning.locator('.reasoning-summary').click();
+        await reasoning.locator('.reasoning-entries .reasoning-tool .browser-trigger').waitFor();
         await trigger.waitFor();
         const summary = page.locator('.browser-summary');
         await summary.getByText('docs.example.test', { exact: true }).waitFor();
         assert.doesNotMatch(await summary.innerText(), /private/);
-        await summary.getByText('Scrolled').waitFor();
+        await summary.getByText('Browser preview').waitFor();
         await trigger.locator('img').waitFor();
+        await page.mouse.move(0, 0);
+        await page.waitForFunction(() => document.querySelector('.reasoning-disclosure').getBoundingClientRect().bottom
+            >= document.querySelector('.browser-preview').getBoundingClientRect().bottom);
         await capture(page, 'browser-preview-' + width);
         assert.ok((await trigger.boundingBox()).width <= 360);
         if (width === 390) await summary.tap();
@@ -4556,13 +4565,13 @@ for (const width of [1280, 390]) {
         await capture(page, 'browser-folded-' + width);
         await summary.click();
         await page.waitForFunction(() => document.querySelector('.browser-fold').offsetHeight > 100);
-        const button = await trigger.boundingBox();
-        const composer = await page.locator('.conversation-composer-slot .chat-composer').boundingBox();
-        assert.ok(button.y + button.height <= composer.y);
-        assert.equal(await page.locator('.conversation-turn img').count(), 0);
+        await reasoning.locator('.reasoning-summary').click();
+        await trigger.waitFor({ state: 'detached' });
+        await reasoning.locator('.reasoning-summary').click();
         await trigger.click();
         const viewer = page.getByRole('dialog', { name: 'Browser activity' });
         await viewer.getByText('1 of 1').waitFor();
+        await viewer.getByText('Scrolled').waitFor();
         await page.waitForFunction(() => document.querySelector('.browser-frame img')?.naturalWidth > 0);
         const inline = { image_base64: screenshot.toString('base64'), mime_type: 'image/jpeg' };
         sendFrame(inline);
@@ -4582,7 +4591,7 @@ for (const width of [1280, 390]) {
         assert.ok(await trigger.evaluate(node => node === document.activeElement));
         await summary.click();
         sendFrame({ action: 'unknown', page_url: 'data:text/plain,secret', image_base64: 'AAAA' });
-        await summary.getByText('Browser preview').waitFor();
+        await summary.getByText('Cloud').waitFor();
         assert.equal(await summary.getAttribute('aria-expanded'), 'false');
         await summary.click();
         await trigger.getByText('This screenshot is unavailable.').waitFor();
@@ -4609,6 +4618,7 @@ test('browser activity is discarded when leaving a running chat', async t => {
     const input = page.getByRole('textbox', { name: 'Message', exact: true });
     await input.fill('Check a page');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.locator('.reasoning-summary').filter({ hasText: '1 tool' }).click();
     await page.getByRole('button', { name: 'View browser activity' }).waitFor();
     await page.reload();
     await input.waitFor();
