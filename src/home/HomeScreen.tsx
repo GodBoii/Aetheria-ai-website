@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChatComposer } from '../workspace/ChatComposer';
+import { ChatComposer, type ComposerSubmission } from '../workspace/ChatComposer';
 import type { ApiRequest } from '../account-api';
 import { startAuthParticles } from '../auth/authParticles';
 import { presentationTemplates } from './homeData';
@@ -12,7 +12,7 @@ import './home.css';
 export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'creation' | 'profile';
 
 export type HomeRequest =
-  | { kind: 'prompt'; prompt: string; files: File[]; plan: boolean; ultra: boolean; memory: boolean; templateId?: string }
+  | ({ kind: 'prompt'; templateId?: string } & ComposerSubmission)
   | { kind: 'panel'; panel: WorkspacePanel; origin?: WaveOrigin };
 
 interface HomeScreenProps {
