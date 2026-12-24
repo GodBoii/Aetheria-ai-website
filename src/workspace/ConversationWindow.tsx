@@ -8,7 +8,6 @@ import { presentationTemplates } from '../home/homeData';
 import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
-import { BrowserActivity } from './BrowserActivity';
 import { ComposerAttachments } from './ComposerAttachments';
 import { blankTurn, useConversation, type SelectedChat, type TurnRequest } from './useConversation';
 import { MessageMarkdown } from './MessageMarkdown';
@@ -364,6 +363,7 @@ export function ConversationWindow({
               <PromptActions prompt={turn.prompt} actions={replyActions} />
               <div className="conversation-response">
                 <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === activeTurnId}
+                  browserFrames={visible && turn.id === run.activeTurnId ? run.browserFrames : undefined}
                   status={turn.id !== activeTurnId ? undefined : run.state === 'stopping' ? 'Stopping response…'
                     : run.confirming ? 'Confirming delivery…' : undefined} />
                 {turn.id === activeTurnId && turn.exportStage && <div className="canvas-export" role="status">
@@ -418,7 +418,6 @@ export function ConversationWindow({
         {mobileCreation && <CreationWorkMenu hasVideo={mobileVideos.size > 0} onSelect={view => {
           setMobileView(view);
         }} onOpen={() => { if (savedVideos.unavailable) savedVideos.retry(); }} />}
-        {visible && run.browserFrames.length > 0 && <BrowserActivity frames={run.browserFrames} />}
         <ChatComposer request={request} active={composerActive && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
           allowPlan={!creation || desktop} creationDesktop={desktopViewer}
           onFilesChange={mobileCreation ? setDraftFiles : undefined}
