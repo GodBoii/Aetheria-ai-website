@@ -5,6 +5,7 @@ import { readSavedCreationVideos, type ReviewVideo } from './creation-data';
 
 export function useCreationVideos(request: ApiRequest, id: string, enabled: boolean, revision: number) {
   const [videos, setVideos] = useState<ReviewVideo[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -19,7 +20,7 @@ export function useCreationVideos(request: ApiRequest, id: string, enabled: bool
         if (signal.aborted) return;
         if (isRecord(error) && [401, 403, 404].includes(Number(error.status))) setVideos([]);
         if (!(isRecord(error) && error.status === 404)) setUnavailable(true);
-      });
+      }).finally(() => { if (!signal.aborted) setLoaded(true); });
     return () => controller.abort();
   }, [enabled, request, id, revision, retry]);
   useEffect(() => {
@@ -32,5 +33,5 @@ export function useCreationVideos(request: ApiRequest, id: string, enabled: bool
       window.removeEventListener('online', refresh);
     };
   }, [enabled]);
-  return { videos, unavailable, retry: () => setRetry(value => value + 1) };
+  return { videos, loading: enabled && !loaded, unavailable, retry: () => setRetry(value => value + 1) };
 }
