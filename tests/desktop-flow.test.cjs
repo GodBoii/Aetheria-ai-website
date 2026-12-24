@@ -5928,3 +5928,93 @@ test('private chat library validates mobile links and preserves them through pla
     await capture(page, 'private-mobile-chat');
     assert.deepEqual(errors, []);
 });
+
+test('notification pet queues chat updates, opens the finished chat and handles offline changes', async t => {
+    const ready = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference', onChat({ body, emit, receipt }) {
+        receipt({});
+        ready.resolve(() => emit('response', { id: body.id, conversationId: body.conversationId, done: true, content: 'Trip details' }));
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Research trip');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const finish = await ready.promise;
+    await page.getByRole('button', { name: 'Start new conversation' }).click();
+    await page.getByRole('form', { name: 'New conversation' }).waitFor();
+    finish();
+    const region = page.getByRole('region', { name: 'Aetheria notifications' });
+    await region.getByText('Your response is ready.', { exact: true }).waitFor();
+    await region.hover();
+    await page.screenshot({ path: path.join(screenshots, 'notification-pet.png'), animations: 'allow' });
+    await region.getByRole('button', { name: 'Hide notification' }).click();
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await region.getByRole('button', { name: 'Show notification, 2 messages' }).click();
+    await region.getByRole('button', { name: /Next notification/ }).click();
+    await region.getByText('Offline', { exact: true }).waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await region.getByRole('button', { name: 'Open chat' }).click();
+    await page.getByText('Trip details', { exact: true }).first().waitFor();
+    await region.getByRole('button', { name: 'Dismiss notification' }).click();
+    await region.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+});
+
+test('notification pet fits small screens and respects reduced motion', async t => {
+    const { page, errors } = await fixture(t, { finished: true, width: 375, height: 740, hasTouch: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.locator('.notification-pet').waitFor({ state: 'attached' });
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    const pet = page.locator('.notification-pet');
+    await pet.waitFor();
+    assert.equal(await pet.evaluate(node => node.getAnimations({ subtree: true }).length), 0);
+    const box = await page.locator('.unified-notification-container').boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 375 && box.y + box.height < 740);
+    await capture(page, 'notification-pet-phone');
+    await pet.press('Escape');
+    await pet.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+});
+
+test('notification pet can be disabled and restored without browser permission', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    await account.getByText('Settings', { exact: true }).click();
+    await account.getByRole('button', { name: 'Notifications', exact: true }).click();
+    const toggle = account.getByRole('switch', { name: /Notification pet/ });
+    await toggle.uncheck();
+    await page.locator('.notification-pet').waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('aetheria-web-device-settings')).notificationPet), false);
+    await toggle.check();
+    await page.keyboard.press('Escape');
+    await account.waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await page.locator('.notification-pet').waitFor();
+    assert.equal(await page.locator('.unified-notification').count(), 1);
+    assert.deepEqual(errors, []);
+});
+
+test('notification pet leaves the chat composer usable and expires when idle', async t => {
+    const { page, errors } = await fixture(t, { finished: true, onChat({ body, emit, receipt }) {
+        receipt({});
+        emit('response', { id: body.id, done: true, content: 'Ready' });
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Check progress');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const region = page.getByRole('region', { name: 'Aetheria notifications' });
+    await region.waitFor();
+    assert.equal(await region.getByRole('button', { name: 'Open chat' }).count(), 0);
+    const box = await region.boundingBox();
+    const composer = await page.locator('.conversation-workspace:visible .home-composer').boundingBox();
+    assert.ok(box.y + box.height < composer.y);
+    await region.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+});
