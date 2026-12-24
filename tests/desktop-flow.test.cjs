@@ -3889,6 +3889,47 @@ test('Coder workspace reviews and publishes static sites on phone, laptop, and d
     }
 });
 
+test('phone sends dismiss the keyboard, show red stop and land each prompt below the header', async t => {
+    let finish;
+    const { page, errors } = await fixture(t, { width: 390, height: 810, hasTouch: true, finished: true,
+        reducedMotion: 'no-preference', onChat({ body, emit, receipt }) {
+            receipt({});
+            finish = () => emit('response', { id: body.id, content: 'Done.', done: true });
+            return true;
+        } });
+    await page.goto(origin);
+    await signIn(page);
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    for (const prompt of ['First question', 'Another question', 'One more']) {
+        await input.fill(prompt);
+        await input.press('Enter');
+        const stop = page.getByRole('button', { name: 'Stop response', exact: true });
+        await stop.waitFor();
+        assert.equal(await page.evaluate(() => document.activeElement.tagName === 'TEXTAREA'), false);
+        assert.equal(await stop.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(201, 46, 62)');
+        const message = page.locator('.conversation-user-message').last();
+        const travel = await message.evaluate(async node => {
+            const animation = node.getAnimations().find(item => item.effect.getKeyframes()[0].transform);
+            if (!animation) return 0;
+            const start = new DOMMatrix(animation.effect.getKeyframes()[0].transform).m42;
+            await animation.finished;
+            return start;
+        });
+        assert.ok(travel > 300);
+        for (const height of [600, 810]) {
+            await page.setViewportSize({ width: 390, height });
+            await page.waitForFunction(() => Math.abs(document.querySelector('[data-latest-prompt]').getBoundingClientRect().top - 80) < 2);
+        }
+        await capture(page, 'phone-sent-' + prompt.split(' ')[0]);
+        await page.locator('.reasoning-summary').last().waitFor();
+        assert.ok(finish);
+        finish();
+        finish = undefined;
+        await stop.waitFor({ state: 'detached' });
+    }
+    assert.deepEqual(errors, []);
+});
+
 test('first send shows one pending prompt and moves the composer before the socket connects', async t => {
     for (const [width, reducedMotion] of [[1440, 'no-preference'], [390, 'reduce']]) {
         const socket = Promise.withResolvers();
@@ -4597,7 +4638,8 @@ for (const width of [1280, 390]) {
         sendFrame({ message_id: 'other', screenshot_url: url });
         sendFrame({ session_id: 'other', screenshot_url: url });
         sendFrame({ screenshot_url: 'http://invalid.test' });
-        sendFrame({ screenshot_url: url, action: 'scroll', page_url: 'https://docs.example.test/project?private=value' });
+        sendFrame({ screenshot_url: url, action: 'click', cursor: { x: .13, y: .49 },
+            page_url: 'https://docs.example.test/project?private=value' });
         const reasoning = page.locator('.reasoning-disclosure');
         await reasoning.getByText('1 tool', { exact: true }).waitFor();
         assert.equal(await page.locator('.conversation-composer-slot .browser-activity').count(), 0);
@@ -4610,6 +4652,7 @@ for (const width of [1280, 390]) {
         assert.doesNotMatch(await summary.innerText(), /private/);
         await summary.getByText('Browser preview').waitFor();
         await trigger.locator('img').waitFor();
+        await trigger.getByText('✦ Aetheria · Clicked').waitFor();
         await page.mouse.move(0, 0);
         await page.waitForFunction(() => document.querySelector('.reasoning-disclosure').getBoundingClientRect().bottom
             >= document.querySelector('.browser-preview').getBoundingClientRect().bottom);
@@ -4628,11 +4671,22 @@ for (const width of [1280, 390]) {
         await trigger.click();
         const viewer = page.getByRole('dialog', { name: 'Browser activity' });
         await viewer.getByText('1 of 1').waitFor();
-        await viewer.getByText('Scrolled').waitFor();
+        await viewer.getByText('Clicked', { exact: true }).waitFor();
+        await viewer.locator('.browser-pointer span').waitFor();
+        await capture(page, 'browser-cursor-' + width);
+        for (const area of [page.locator('.browser-trigger'), viewer]) {
+            const bounds = await area.locator('.browser-frame').boundingBox();
+            const pointer = await area.locator('.browser-pointer').boundingBox();
+            const imageWidth = Math.min(bounds.width, bounds.height * 16 / 9);
+            const imageHeight = imageWidth * 9 / 16;
+            assert.ok(Math.abs(pointer.x - (bounds.x + (bounds.width - imageWidth) / 2 + imageWidth * .13)) < 1);
+            assert.ok(Math.abs(pointer.y - (bounds.y + (bounds.height - imageHeight) / 2 + imageHeight * .49)) < 1);
+        }
         await page.waitForFunction(() => document.querySelector('.browser-frame img')?.naturalWidth > 0);
         const inline = { image_base64: screenshot.toString('base64'), mime_type: 'image/jpeg' };
-        sendFrame(inline);
+        sendFrame({ ...inline, cursor: { x: 1, y: -1 } });
         await viewer.getByText('2 of 2').waitFor();
+        assert.equal(await viewer.locator('.browser-pointer').count(), 0);
         await page.keyboard.press('ArrowLeft');
         sendFrame(inline);
         await viewer.getByText('1 of 3').waitFor();
