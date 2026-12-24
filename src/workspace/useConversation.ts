@@ -13,6 +13,22 @@ import { readRunningChatView, turnOutcome, type RunningChat } from './running-ch
 import type { VideoNote } from '../creation/creation-data';
 
 export interface SelectedChat { id: string; title: string }
+export interface BrowserSnapshot { src: string; host: string; action: string }
+
+const browserActions = new Map([
+  ['navigate', 'Opened page'], ['get_current_view', 'Viewed page'], ['scroll', 'Scrolled'],
+  ['click', 'Clicked'], ['click_by_text', 'Clicked'], ['click_coordinates', 'Clicked'],
+  ['type_text', 'Typed'], ['press_key', 'Pressed key'], ['focus_element', 'Focused field'],
+  ['go_back', 'Went back'], ['go_forward', 'Went forward'], ['refresh', 'Reloaded'],
+  ['open_new_tab', 'Opened tab'], ['switch_to_tab', 'Switched tabs'],
+]);
+
+function browserHost(value: unknown) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return '';
+  const url = new URL(value);
+  return ['http:', 'https:'].includes(url.protocol) ? url.hostname : '';
+}
+
 export interface TurnRequest {
   prompt: string;
   files: File[];
@@ -124,7 +140,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'offline'>('connecting');
   const [turns, setTurns] = useState<Turn[]>([]);
   // Browser frames belong only to the visible run, never to transcript media.
-  const [browserFrames, setBrowserFrames] = useState<string[]>([]);
+  const [browserFrames, setBrowserFrames] = useState<BrowserSnapshot[]>([]);
   const [plan, setPlan] = useState<PlanReview | null>(null);
   const [questions, setQuestions] = useState<AgentQuestions | null>(null);
   const [notice, setNotice] = useState('');
@@ -620,7 +636,10 @@ export function useConversation({ request, conversationId, restore, resume, cont
         || (value.messageId && value.messageId !== id) || (value.message_id && value.message_id !== id)) return;
       if (!value.messageId && !value.message_id && !value.conversationId && !value.session_id) return;
       const src = secureUrl(value.screenshot_url) ?? inlineImage(value.screenshot ?? value.image_base64 ?? value.imageData, value.mime_type);
-      if (src) setBrowserFrames(frames => [...frames, src]);
+      if (!src) return;
+      const host = browserHost(value.page_url);
+      const action = typeof value.action === 'string' ? browserActions.get(value.action) : undefined;
+      setBrowserFrames(frames => [...frames, { src, host, action: action ?? '' }]);
     });
     socket.on('error', (value: unknown) => {
       const run = active.current;
