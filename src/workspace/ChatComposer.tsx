@@ -47,6 +47,7 @@ interface ChatComposerProps {
   initialPlan?: boolean;
   allowPlan?: boolean;
   creationDesktop?: boolean;
+  placeholder?: string;
   initialUltra?: boolean;
   initialMemory?: boolean;
   failedLinks?: readonly ChatLink[];
@@ -57,7 +58,7 @@ interface ChatComposerProps {
 export function ChatComposer({
   request, active, surface = 'conversation', inputRef, template, attachmentAddon, hasFrameNotes, draft, onDraftChange, onFilesChange, onSend, onStop,
   stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenContent, onNewChat,
-  initialPlan = false, allowPlan = true, creationDesktop, initialUltra = false, initialMemory = true, failedLinks, initialFiles, theme = 'dark',
+  initialPlan = false, allowPlan = true, creationDesktop, placeholder, initialUltra = false, initialMemory = true, failedLinks, initialFiles, theme = 'dark',
 }: ChatComposerProps) {
   const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   useEffect(() => { onFilesChange?.(files); }, [files, onFilesChange]);
@@ -295,7 +296,7 @@ export function ChatComposer({
       {phone && <MobileComposerMenu memory={memory} plan={plan} ultra={ultra} newChatDisabled={newChatDisabled}
         onToggleMemory={() => setMemory(!memory)} onTogglePlan={allowPlan ? () => setPlan(!plan) : undefined} onToggleUltra={toggleUltra}
         onAttach={() => filePicker.current?.click()} onOpenHistory={onOpenHistory} onOpenContent={onOpenContent} onNewChat={newChat} />}
-      <textarea ref={textarea} aria-label="Message" placeholder={phone ? 'Ask anything…' : 'Ask anything'} rows={1} spellCheck
+      <textarea ref={textarea} aria-label="Message" placeholder={placeholder ?? (phone ? 'Ask anything…' : 'Ask anything')} rows={1} spellCheck
         value={displayDraft} readOnly={Boolean(voice.interimTranscript)} onChange={event => {
         latestDraft.current = event.target.value;
         onDraftChange(event.target.value);
