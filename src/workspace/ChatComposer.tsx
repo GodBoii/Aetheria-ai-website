@@ -210,6 +210,8 @@ export function ChatComposer({
     submission.current = transaction;
     setPending(true);
     setError('');
+    latestDraft.current = '';
+    onDraftChange('');
     try {
       await onSend(outgoing);
       if (submission.current !== transaction) return;
@@ -220,9 +222,10 @@ export function ChatComposer({
         setUltra(false);
         setMemory(true);
       }
-      if (latestDraft.current === draft) onDraftChange('');
     } catch (cause) {
-      if (submission.current === transaction) setError(cause instanceof Error ? cause.message : 'Could not send the message. Try again.');
+      if (submission.current !== transaction) return;
+      if (!latestDraft.current) onDraftChange(draft);
+      setError(cause instanceof Error ? cause.message : 'Could not send the message. Try again.');
     } finally {
       if (submission.current === transaction) {
         submission.current = null;
