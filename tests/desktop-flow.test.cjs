@@ -2864,6 +2864,7 @@ test('saved chats show selected tool previews and can continue from the reply pi
     })), true);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await savedTurn.getByRole('button', { name: 'Copy prompt' }).press('Enter');
+    await savedTurn.getByText('Copied', { exact: true }).waitFor();
     await history.getByText('Prompt copied.', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'hello');
     await savedActions.getByRole('button', { name: 'Copy response' }).click();
@@ -4858,8 +4859,13 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     assert.deepEqual(await actions.getByRole('button').allTextContents(), ['', '', '']);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: 'Copy prompt' }).click();
+    const promptActions = page.locator('.prompt-actions');
+    await promptActions.getByText('Copied', { exact: true }).waitFor();
+    await promptActions.locator('[data-home-icon="check"]').waitFor();
     await page.getByText('Prompt copied.', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Inspect the report');
+    await promptActions.locator('[data-home-icon="copy"]').waitFor({ timeout: 3500 });
+    assert.equal(await promptActions.getByText('Copied').count(), 0);
     await actions.getByRole('button', { name: 'Copy response' }).click();
     await page.getByText('Response copied.', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Fixture **answer**.');
