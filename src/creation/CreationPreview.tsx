@@ -201,7 +201,7 @@ export function CreationPreview({ videos, request, conversationId, active, runni
   canStage: boolean;
   onStage: (note: VideoNote) => void;
   desktop?: Pick<ComponentProps<typeof DesktopCreationPanel>, 'heading' | 'expanded' | 'onExpand' | 'onClose'
-    | 'onSkillChanged' | 'skillRequest' | 'selectedSkillId'>;
+    | 'onSkillChanged' | 'skillRequest' | 'selectedSkillId'> & { start: React.ReactNode };
   videoRequest?: { id: string; note?: VideoNote };
   onSelect: (id: string) => void;
 }) {
@@ -215,10 +215,7 @@ export function CreationPreview({ videos, request, conversationId, active, runni
   const player = video && <VideoReview onDraft={setPinned} key={JSON.stringify([video.id, note])} note={note} video={video} request={request} conversationId={conversationId}
     active={active} canStage={canStage} onStage={onStage} desktop={Boolean(desktop)} />;
   if (desktop) return <DesktopCreationPanel {...desktop} request={request} conversationId={conversationId} video={video}>
-    {player ? <>{revisions}{player}</> : <div className="creation-desktop-empty" role="status">
-      <h2>No video open</h2>
-      <p>Describe a video in the composer or open a video from this chat to review it here.</p>
-    </div>}
+    {player ? <>{revisions}{player}</> : desktop.start}
   </DesktopCreationPanel>;
   return <section className="creation-preview" aria-labelledby={heading}>
     <h3 className="app-sr-only" id={heading}>Preview</h3>
