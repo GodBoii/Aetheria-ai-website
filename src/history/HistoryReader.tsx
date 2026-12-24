@@ -18,6 +18,7 @@ import { TurnFiles } from '../workspace/ArtifactCard';
 import { PlanReviewForm } from '../workspace/PlanReviewForm';
 import { QuestionForm } from '../workspace/QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from '../workspace/ReplyActions';
+import { ChatActions, SentLinks } from './ChatActions';
 import { HistoryReply } from './HistoryReply';
 import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistorySession, type HistoryTranscript } from './history-data';
 
@@ -26,6 +27,7 @@ const noContext: readonly SelectedChat[] = [];
 const defaultTools = {};
 
 interface HistoryReaderProps {
+  onChange: () => void;
   sessionId: string;
   session?: HistorySession;
   titleOverride?: string;
@@ -73,7 +75,7 @@ const Markdown = memo(function Markdown({ children }: { children: string }) {
   );
 });
 
-export function HistoryReader({ sessionId, session, titleOverride, request, theme, onBack, onOpenCoder, onOpenCreation, onRename, onDelete }: HistoryReaderProps) {
+export function HistoryReader({ onChange, sessionId, session, titleOverride, request, theme, onBack, onOpenCoder, onOpenCreation, onRename, onDelete }: HistoryReaderProps) {
   const [transcript, setTranscript] = useState<LoadState<HistoryTranscript>>({ kind: 'loading' });
   const [showContent, setShowContent] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -190,6 +192,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         </button></h2>
         {details && (
           <div className="history-reader-actions" aria-label="Conversation actions">
+            <ChatActions request={request} id={sessionId} title={title} onChange={onChange} />
             <button className="history-icon" type="button" aria-label="Rename" title="Rename" onClick={() => onRename(sessionId, title)}>
               <HomeIcon name="pencil" />
             </button>
@@ -250,6 +253,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
               const active = run.activeTurnId === turn.id;
               return <article className="history-turn" key={turn.id}>
                 <section aria-label="Your message" className="history-user-message" data-latest-prompt={turn.id === latestId || undefined}>
+                  <SentLinks links={turn.links} />
                   {turn.prompt && <Markdown>{turn.prompt}</Markdown>}
                   <ComposerAttachments files={turn.files} theme={theme} />
                 </section>
@@ -296,7 +300,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
         {!run.notice && run.connection !== 'connected' && <p className="history-reply-status" role="status">
           {run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}
         </p>}
-        <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state}
+        <HistoryReply request={request} inactive={showContent} connected={run.connection === 'connected'} stage={run.state}
           onStop={() => void run.stop()} onSend={(input, bounds) => {
             prepareSend(bounds);
             return run.send(input);
