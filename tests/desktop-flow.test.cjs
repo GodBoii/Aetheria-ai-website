@@ -2724,6 +2724,33 @@ test('saved history requests earlier turns only when opened', async t => {
     assert.equal(await page.getByRole('button', { name: 'Load earlier messages' }).count(), 0);
 });
 
+test('saved chat replies clear before acknowledgement and recover on rejection', async t => {
+    const delivery = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, onChat({ receipt }) {
+        delivery.resolve(receipt);
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    const history = page.getByRole('dialog', { name: 'Conversation history' });
+    await history.getByRole('button', { name: 'Ask anything' }).click();
+    const draft = history.getByRole('textbox', { name: 'Ask anything' });
+    await draft.fill('Continue this thread');
+    await draft.press('Enter');
+    const pending = history.locator('.history-turn').filter({ hasText: 'Continue this thread' });
+    await pending.getByText('Reasoning', { exact: true }).waitFor();
+    assert.equal(await draft.inputValue(), '');
+    assert.equal((await pending.locator('canvas').boundingBox()).width, 64);
+    const receipt = await delivery.promise;
+    receipt({ accepted: false, message: 'Already running' });
+    await history.getByText('Already running', { exact: true }).waitFor();
+    assert.equal(await draft.inputValue(), 'Continue this thread');
+    assert.equal(await pending.count(), 0);
+    assert.deepEqual(errors, []);
+});
+
 test('saved chats show selected tool previews and can continue from the reply pill', async t => {
     const reasoning = Promise.withResolvers();
     const finish = Promise.withResolvers();
