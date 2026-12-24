@@ -1753,7 +1753,7 @@ test('long conversations follow new replies until the reader scrolls back', asyn
     await page.goto(origin);
     await signIn(page);
     await page.getByRole('button', { name: 'Running chats', exact: true }).hover();
-    await page.getByRole('button', { name: 'Long thread Running' }).click();
+    await page.getByRole('button', { name: 'Long thread Thinking' }).click();
     await page.getByText(content, { exact: true }).waitFor();
     await page.waitForFunction(() => {
         const area = document.querySelector('.conversation-scroll');
@@ -1765,6 +1765,35 @@ test('long conversations follow new replies until the reader scrolls back', asyn
     content = 'Updated reply while reading';
     await page.getByText(content, { exact: true }).waitFor();
     assert.equal(await area.evaluate(node => node.scrollTop), 0);
+    assert.deepEqual(errors, []);
+});
+
+test('running chats follow live activity without exposing tool inputs or reasoning', async t => {
+    let row, send;
+    const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference', onChat({ body, receipt, emit }) {
+        row = { conversationId: body.conversationId, messageId: body.id, title: 'Research trip', status: 'running' };
+        send = (channel, data) => emit(channel, { id: body.id, conversationId: body.conversationId, ...data });
+        receipt({});
+        return true;
+    } });
+    await page.route(backendOrigin + '/api/conversations/active', route => route.fulfill({ json: { runs: row ? [row] : [] } }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Research trip');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByRole('button', { name: 'Running chats', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Running chats' });
+    const expectStep = label => panel.getByRole('button', { name: 'Research trip ' + label, exact: true }).waitFor();
+    await expectStep('Thinking');
+    send('agent_step', { type: 'tool_start', name: 'web_search', args: 'private query' });
+    await expectStep('Searching the web');
+    send('browser_screenshot', { message_id: row.messageId, screenshot_url: 'https://preview.example.test/report.png' });
+    await expectStep('Looking at the screen');
+    await panel.screenshot({ path: path.join(screenshots, 'running-chats-live.png'), animations: 'allow' });
+    send('reasoning_step', { step: 'private reasoning' });
+    await expectStep('Thinking');
+    send('response', { content: 'Trip details', streaming: true });
+    await expectStep('Writing a reply');
     assert.deepEqual(errors, []);
 });
 
@@ -1780,7 +1809,7 @@ test('running chats distinguish prompts and keep a pinned list accessible with r
     await signIn(page);
     const toggle = page.getByRole('button', { name: 'Running chats', exact: true });
     const panel = page.getByRole('region', { name: 'Running chats' });
-    const report = panel.getByRole('button', { name: 'Quarterly report Running' });
+    const report = panel.getByRole('button', { name: 'Quarterly report Thinking' });
     const trip = panel.getByRole('button', { name: 'Plan a weekend in Kyoto Needs your answer' });
     await toggle.hover();
     await report.waitFor();
@@ -1788,7 +1817,7 @@ test('running chats distinguish prompts and keep a pinned list accessible with r
     await trip.hover();
     await trip.locator('small svg').waitFor();
     const activity = report.locator('.running-chat-activity');
-    assert.equal(await activity.evaluate(node => node.getAnimations({ subtree: true }).length), 3);
+    assert.equal(await activity.evaluate(node => node.getAnimations({ subtree: true }).length), 1);
     await capture(page, 'running-chats-mixed');
     await page.mouse.move(600, 400);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1825,6 +1854,10 @@ test('running chats reopen an account response after reload and replace its live
     await page.route(`${backendOrigin}/api/conversations/remote-chat/view?*`, route => {
         assert.equal(new URL(route.request().url()).searchParams.get('messageId'), chat.messageId);
         return route.fulfill({ json: {
+            events: [
+                { sequence: 2, channel: 'agent_step', type: 'tool_start', name: 'read_file', args: 'private filename' },
+                { sequence: 1, channel: 'reasoning_step', step: 'private reasoning' },
+            ],
             ...chat, runId: 'remote-run', status: phase, prompt: 'Review quarterly results',
             content: phase === 'completed' ? 'Full report is ready.' : 'Reading the quarterly report.',
             requests: phase === 'waiting_for_input' ? [{
@@ -1841,13 +1874,13 @@ test('running chats reopen an account response after reload and replace its live
     await panel.getByText('Could not refresh running chats.').waitFor();
     discoveryFailed = false;
     await panel.getByRole('button', { name: 'Retry' }).click();
-    await panel.getByRole('button', { name: 'Quarterly report Running' }).waitFor();
+    await panel.getByRole('button', { name: 'Quarterly report Thinking' }).waitFor();
     await capture(page, 'running-chats-desktop');
     await page.keyboard.press('Escape');
     assert.equal(await homeToggle.getAttribute('aria-expanded'), 'false');
     assert.equal(await homeToggle.evaluate(button => button === document.activeElement), true);
     await page.keyboard.press('Enter');
-    await panel.getByRole('button', { name: 'Quarterly report Running' }).click();
+    await panel.getByRole('button', { name: 'Quarterly report Thinking' }).click();
 
     const conversation = page.getByRole('main', { name: 'Aetheria conversation' });
     await conversation.getByText('Reading the quarterly report.', { exact: true }).waitFor();
@@ -1855,6 +1888,9 @@ test('running chats reopen an account response after reload and replace its live
     assert.equal(await conversation.getByText('Review quarterly results', { exact: true }).count(), 1);
     assert.equal(await conversation.getByText('Saved checkpoint.', { exact: true }).count(), 0);
 
+    await homeToggle.hover();
+    await panel.getByRole('button', { name: 'Quarterly report Reading a file', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
     phase = 'waiting_for_input';
     await homeToggle.click();
     await panel.getByRole('button', { name: 'Quarterly report Needs your answer' }).waitFor();
@@ -2456,7 +2492,7 @@ test('two tabs retain stale discovery and converge after stopping a turn from th
     await phone.goto(origin);
     await phone.getByRole('button', { name: 'Workspace sidebar' }).click();
     await phone.getByRole('button', { name: 'Running chats', exact: true }).click();
-    const job = phone.getByRole('button', { name: 'Shared job Running' });
+    const job = phone.getByRole('button', { name: 'Shared job Thinking' });
     await job.waitFor();
     offline = true;
     await phone.evaluate(() => window.dispatchEvent(new Event('online')));
