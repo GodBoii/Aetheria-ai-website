@@ -2,18 +2,11 @@
   --viewer-surface: var(--history-background, var(--home-card));
   --viewer-text: var(--history-text, var(--home-text));
   --viewer-line: var(--history-border, var(--home-line));
-  position: relative;
-  display: flex;
-  justify-content: end;
-  width: min(800px, max(50vw, 530px), 100%);
-  margin-bottom: 8px;
-  padding-inline-end: 12px;
+  width: min(360px, 100%);
+  min-width: 0;
+  margin-block: 10px;
   color: var(--viewer-text);
 }
-[data-creation] .browser-activity { width: 100%; }
-.conversation-composer-slot:has([data-phone-composer]) .browser-activity { padding-inline-end: 6px; }
-.history-reply .browser-activity { width: min(260px, 100%); padding-inline-end: 6px; }
-.history-reply:has([data-expanded="true"]) .browser-activity { width: min(464px, 100%); }
 
 .browser-activity button.home-icon-button {
   display: flex;
@@ -26,12 +19,10 @@
   cursor: pointer;
 }
 .browser-preview {
-  width: min(360px, 100%);
-  min-width: 0;
-  background: var(--viewer-surface);
+  background: color-mix(in srgb, currentColor 3%, transparent);
   border: 1px solid var(--viewer-line);
-  border-radius: 15px;
-  box-shadow: 0 4px 16px #0001;
+  border-radius: 14px;
+  box-shadow: 0 2px 5px #00000008;
   font-size: 12px;
 }
 .browser-activity .browser-preview button:is(.browser-summary, .browser-trigger) {
@@ -51,7 +42,7 @@
 .browser-activity .browser-preview button.browser-summary {
   gap: 7px;
   padding: 0 11px;
-  height: 40px;
+  height: 36px;
 }
 .browser-summary strong {
   white-space: nowrap;
@@ -60,7 +51,14 @@
   margin-right: auto;
   font-weight: 600;
 }
-.browser-summary span { opacity: .75; white-space: nowrap; }
+.browser-summary span {
+  opacity: .75;
+  font-size: 11px;
+  max-width: 48%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .browser-preview .browser-summary svg { flex: none; width: 15px; height: 15px; }
 .browser-summary svg:first-child { color: color-mix(in srgb, #9462ff 70%, currentColor); }
 .browser-summary svg:first-child path { transform-origin: center; }
@@ -78,7 +76,7 @@
   border-radius: 9px;
 }
 .browser-trigger .browser-frame {
-  max-height: 24dvh;
+  max-height: 230px;
 }
 .browser-preview .browser-trigger svg {
   position: absolute;
