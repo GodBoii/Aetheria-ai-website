@@ -82,7 +82,6 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
   const historyRead = useRef<AbortController>(null);
   const back = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLButtonElement>(null);
-  const { scroll, thread, followLatest } = useThreadScroll(transcript.kind === 'ready', false);
   const tools = useContext(ToolPreferences)?.values ?? defaultTools;
   const details = transcript.kind === 'ready' ? transcript.value : null;
   const title = titleOverride ?? session?.title ?? details?.title ?? 'Conversation';
@@ -95,6 +94,8 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
     request, conversationId: sessionId, restore: false, coder: workspace === 'coder', creation: workspace === 'creation',
     context: noContext, tools, visible: true, enabled: canReply, catchupActiveOnly: true,
   });
+  const latestId = run.turns.at(-1)?.id;
+  const { scroll, thread, followLatest, prepareSend } = useThreadScroll(transcript.kind === 'ready', false, latestId);
   async function readEarlier(before: number) {
     const signal = historyRead.current?.signal;
     if (!signal || signal.aborted) throw new Error('This conversation has closed.');
@@ -248,7 +249,7 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
             {run.turns.map(turn => {
               const active = run.activeTurnId === turn.id;
               return <article className="history-turn" key={turn.id}>
-                <section aria-label="Your message" className="history-user-message">
+                <section aria-label="Your message" className="history-user-message" data-latest-prompt={turn.id === latestId || undefined}>
                   {turn.prompt && <Markdown>{turn.prompt}</Markdown>}
                   <ComposerAttachments files={turn.files} theme={theme} />
                 </section>
@@ -296,8 +297,8 @@ export function HistoryReader({ sessionId, session, titleOverride, request, them
           {run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}
         </p>}
         <HistoryReply inactive={showContent} connected={run.connection === 'connected'} stage={run.state}
-          onStop={() => void run.stop()} onSend={input => {
-            followLatest();
+          onStop={() => void run.stop()} onSend={(input, bounds) => {
+            prepareSend(bounds);
             return run.send(input);
           }} />
       </>}
