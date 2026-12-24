@@ -126,3 +126,51 @@
 [data-creation] .creation-actions button:disabled { opacity: .55; cursor: default; }
 
 .creation-skills :is(form, .creation-field, details) { margin-block: 12px; }
+
+.creation-start { width: min(100%, 368px); margin: auto; color: var(--home-text); }
+.creation-start h2 { margin: 0; font-size: clamp(24px, 3vw, 28px); line-height: 1.2; letter-spacing: -.035em; }
+.creation-start p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--home-muted); }
+.aetheria-home.conversation-workspace .creation-start button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.45;
+  color: inherit;
+  cursor: pointer;
+}
+.creation-start button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.creation-starters { margin: 20px -8px 0; }
+.creation-starters button { width: 100%; }
+.creation-starters small { display: block; color: var(--home-muted); font-size: 13px; font-weight: 400; }
+.creation-starters svg:first-child { width: 23%; flex: none; border-radius: 6px; }
+.creation-starters svg:last-child { width: 17px; flex: none; margin-inline-start: auto; color: var(--home-muted); }
+.creation-start footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--home-line); }
+.aetheria-home.conversation-workspace .creation-start footer button { min-height: 38px; padding-inline: 10px; font-weight: 400; font-size: 13px; color: var(--home-muted); }
+.aetheria-home[data-creation-mobile] .conversation-thread:has(> .creation-start) { display: flex; min-height: 100%; padding-inline: 22px; }
+.aetheria-home[data-creation-mobile] .creation-start button { min-height: 44px; }
+@media (hover: hover) and (pointer: fine) {
+  .aetheria-home.conversation-workspace .creation-start button:hover { background: var(--home-hover); color: var(--home-text); }
+}
+@keyframes creation-arrive {
+  from { opacity: .3; transform: translateY(5px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .creation-starters, .creation-note, .creation-skill-reader { animation: creation-arrive 190ms ease-out; }
+  .creation-start button { transition: background-color 150ms, color 150ms, transform 140ms ease-out; }
+  .creation-start button:active { transform: scale(.98); transition-duration: 80ms; }
+  .creation-starters svg, .creation-skill-anchor > button::after { transition: transform 180ms ease-out; }
+  .creation-starters button:focus-visible svg:first-child { transform: scale(1.04); }
+  .creation-starters button:focus-visible svg:last-child { transform: translate(2px, -2px); }
+  @media (hover: hover) and (pointer: fine) {
+    .creation-starters button:hover svg:first-child { transform: scale(1.04); }
+    .creation-starters button:hover svg:last-child { transform: translate(2px, -2px); }
+  }
+}
