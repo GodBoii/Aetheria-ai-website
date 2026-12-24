@@ -1,0 +1,245 @@
+/* Aetheria's messenger. Bubble arrival adapts transitions.dev toast recipe 22.
+   The particle canvas and facial features share a 112 by 116 coordinate system. */
+.unified-notification-container {
+    --pet-paper: #fff;
+    --pet-ink: #24272b;
+    --pet-muted: #6a6e74;
+    --pet-border: #e1e3e6;
+    --pet-hover: #f1f2f4;
+    --pet-ease: var(--motion-ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: var(--z-notification, 10000);
+    display: flex;
+    align-items: flex-end;
+    gap: 7px;
+    width: min(422px, calc(100vw - 32px));
+    font-family: var(--font-sans, 'Segoe UI', sans-serif);
+    color: var(--pet-ink);
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(18px);
+    transition: opacity 200ms ease, transform 200ms var(--pet-ease), visibility 200ms;
+}
+.unified-notification-container.has-notifications {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition-duration: 350ms;
+}
+.unified-notification-container[data-theme="dark"] {
+    --pet-paper: #26282b;
+    --pet-ink: #edf0f2;
+    --pet-muted: #adb2ba;
+    --pet-border: #45494e;
+    --pet-hover: #36393e;
+}
+.notification-speech {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 48px;
+    transform-origin: bottom right;
+    transition: opacity 200ms ease, transform 250ms var(--pet-ease), visibility 250ms;
+}
+.is-tucked .notification-speech {
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(14px, 8px) scale(0.94);
+}
+.unified-notification { pointer-events: auto; }
+.unified-notification[hidden] { display: none; }
+.unified-notification.hide { opacity: 0; transform: translateY(5px) scale(0.98); transition: opacity 200ms ease, transform 200ms var(--pet-ease); }
+.notification-surface {
+    position: relative;
+    border: 1px solid var(--pet-border);
+    border-radius: 16px 16px 5px 16px;
+    padding: 13px 16px 14px;
+    background: var(--pet-paper);
+    box-shadow: 0 5px 24px -9px rgb(25 29 34 / 20%);
+    touch-action: pan-y;
+    transition: transform 250ms var(--pet-ease), opacity 200ms ease;
+}
+/* A small folded corner connects the speech to the character. */
+.notification-surface::after {
+    content: '';
+    position: absolute;
+    right: -6px;
+    bottom: 14px;
+    width: 10px;
+    height: 10px;
+    background: var(--pet-paper);
+    border-top: 1px solid var(--pet-border);
+    border-right: 1px solid var(--pet-border);
+    transform: rotate(45deg);
+}
+.notification-heading { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.notification-name { font-size: 12px; font-weight: 600; letter-spacing: -0.01em; }
+.notification-type { font-size: 11px; font-weight: 400; color: var(--pet-muted); }
+.notification-type::before { content: ''; display: inline-block; width: 3px; height: 3px; margin: 0 7px 2px 0; border-radius: 50%; background: currentColor; }
+.notification-error .notification-type { color: #a53e3e; }
+.notification-warning .notification-type { color: #8a601e; }
+.unified-notification-container[data-theme="dark"] .notification-error .notification-type { color: #eda5a5; }
+.unified-notification-container[data-theme="dark"] .notification-warning .notification-type { color: #dfbd86; }
+.notification-content { padding-top: 5px; }
+.notification-message {
+    margin: 0;
+    max-height: min(45dvh, 22rem);
+    overflow: auto;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.5;
+    font-weight: 400;
+    color: var(--pet-ink);
+    overscroll-behavior: contain;
+}
+.notification-message.is-collapsed {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    max-height: 4.5em;
+    overflow: hidden;
+}
+.notification-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.notification-actions:has(button:not([hidden])) { margin-top: 12px; }
+.notification-surface button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 32px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--pet-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 150ms ease, background-color 150ms ease, transform 150ms var(--pet-ease);
+}
+.notification-surface button[hidden] { display: none; }
+.notification-surface button:hover { background: var(--pet-hover); color: var(--pet-ink); }
+.notification-surface button:active { transform: scale(0.96); }
+.notification-surface button:disabled { cursor: wait; opacity: 0.65; }
+.notification-surface button:focus-visible, .notification-pet:focus-visible {
+    outline: 2px solid var(--pet-ink);
+    outline-offset: 3px;
+}
+.notification-surface .notification-close { flex: 0 0 28px; width: 28px; min-height: 28px; margin: -4px -8px -4px auto; padding: 0; }
+.notification-close svg { width: 13px; height: 13px; }
+.notification-surface .notification-details { margin: 6px 0 -5px -6px; padding: 0 6px; }
+.notification-surface .notification-open { border: 1px solid var(--pet-border); color: var(--pet-ink); padding: 0 9px; }
+
+.notification-surface .notification-next { margin-inline-start: auto; padding: 0 6px 0 8px; }
+.notification-next svg { width: 12px; height: 12px; }
+.notification-surface .notification-clear { padding-inline: 5px; font-size: 11px; }
+.notification-progress-fill, .notification-announcer {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.is-dragging .notification-surface { transition: none; cursor: grabbing; user-select: none; }
+
+/* The pet is the control, with no button chrome around its silhouette. */
+.notification-pet {
+    --pet-look-x: 0px;
+    --pet-look-y: 0px;
+    position: relative;
+    flex: 0 0 88px;
+    width: 88px;
+    height: 100px;
+    padding: 0;
+    border: 0;
+    border-radius: 30px;
+    background: transparent;
+    cursor: pointer;
+    pointer-events: auto;
+}
+.pet-character { display: grid; isolation: isolate; width: 100%; height: 100%; place-items: center; }
+.pet-character > * { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: contain; }
+.pet-character > svg { z-index: 1; }
+.unified-notification-container[data-theme="dark"] .pet-particles { filter: invert(1) brightness(1.1); }
+.notification-pet:hover, .notification-pet:active { background: transparent; transform: none; }
+.pet-face {
+    stroke: var(--pet-paper);
+    stroke-linecap: round;
+    stroke-width: 5;
+    transform: translate(var(--pet-look-x), var(--pet-look-y));
+    transition: transform 180ms ease-out;
+}
+.pet-eyes { transform-box: fill-box; transform-origin: center; }
+.pet-happy-eyes, .pet-brows { display: none; stroke-width: 3.5; }
+.has-notifications .pet-eyes { animation: pet-blink 6.2s infinite; }
+[data-mood="success"] .pet-happy-eyes { display: block; }
+[data-mood="success"] .pet-eyes { display: none; }
+[data-mood="success"] .pet-character { animation: pet-nod 420ms var(--pet-ease); }
+:is([data-mood="error"], [data-mood="warning"]) .pet-brows { display: block; }
+.pet-message-count {
+    position: absolute;
+    right: 2px;
+    top: 19px;
+    display: grid;
+    place-items: center;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 3px;
+    border: 2px solid var(--pet-paper);
+    border-radius: 7px;
+    background: var(--pet-ink);
+    color: var(--pet-paper);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    box-sizing: border-box;
+}
+.pet-message-count:empty { display: none; }
+@keyframes pet-blink { 0%, 44%, 48%, 100% { transform: scaleY(1); } 46% { transform: scaleY(0.08); } }
+@keyframes pet-nod { 40% { transform: translateY(4px); } }
+
+/* Keep the conversation composer and its send button accessible. */
+body:has(.conversation-workspace:not([hidden])) .unified-notification-container {
+    bottom: auto;
+    top: calc(48px + env(safe-area-inset-top));
+}
+@media (max-width: 1100px) {
+    .unified-notification-container { bottom: auto; top: calc(48px + env(safe-area-inset-top)); }
+}
+@media (max-width: 480px) {
+    .unified-notification-container { right: 12px; width: calc(100vw - 24px); gap: 4px; }
+    .notification-pet { flex-basis: 68px; width: 68px; height: 82px; }
+    .notification-speech { margin-bottom: 35px; }
+    .notification-surface { padding: 10px 12px 12px; }
+    .notification-message { font-size: 13px; }
+    .notification-heading { flex-wrap: wrap; gap: 4px; padding-inline-end: 24px; }
+    .notification-type { font-size: 10px; }
+    .notification-surface .notification-close { position: absolute; right: 7px; top: 7px; margin: 0; min-height: 32px; width: 32px; }
+}
+@media (pointer: coarse) {
+    .notification-surface button { min-height: 44px; }
+    .notification-surface .notification-close { min-height: 44px; width: 44px; }
+    .notification-heading { padding-inline-end: 30px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .unified-notification-container, .notification-speech, .unified-notification,
+    .notification-surface, .notification-surface button, .pet-character, .pet-character * {
+        animation: none !important;
+        transition: none !important;
+    }
+    .unified-notification-container, .is-tucked .notification-speech,
+    .unified-notification.hide, .pet-face { transform: none; }
+}
+.is-background .pet-character, .is-background .pet-character * { animation-play-state: paused !important; }
+@media (forced-colors: active) {
+    .pet-character { forced-color-adjust: none; }
+    .notification-surface, .notification-surface::after { background: Canvas; border-color: CanvasText; }
+    .notification-surface, .notification-message, .notification-surface button { color: CanvasText; }
+    .notification-pet:focus-visible, .notification-surface button:focus-visible { outline-color: Highlight; }
+}
