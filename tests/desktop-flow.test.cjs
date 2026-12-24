@@ -705,11 +705,11 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     assert.ok((await launch.boundingBox()).y > (await home.getByRole('button', { name: 'Computer Workspace' }).boundingBox()).y);
     await launch.focus();
     await page.keyboard.press('Enter');
-    await studio.getByRole('heading', { name: 'Video Canvas' }).waitFor();
+    await studio.getByRole('heading', { name: 'Creation Workspace' }).waitFor();
     await page.waitForFunction(() => window.creationWaveSeen);
     await page.locator('.creation-wave').waitFor({ state: 'detached' });
     assert.equal(await home.isVisible(), false);
-    await studio.getByText('No video open', { exact: true }).waitFor();
+    await studio.getByRole('heading', { name: 'Start a video' }).waitFor();
     const composer = studio.getByRole('textbox', { name: 'Message', exact: true });
     const preview = studio.locator('.creation-desktop-viewer');
     const viewerBounds = await preview.boundingBox();
@@ -726,6 +726,14 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await composer.fill('');
     await page.locator('.creation-wave').waitFor({ state: 'detached' });
     await capture(page, 'creation-desktop-empty');
+    assert.equal(await composer.getAttribute('placeholder'), 'Describe a video or edit…');
+    await composer.fill('My first shot');
+    const opening = preview.getByRole('button', { name: /Cinematic opening/ });
+    await opening.focus();
+    await page.keyboard.press('Enter');
+    assert.match(await composer.inputValue(), /^My first shot\nCreate a 15-second cinematic opening/);
+    assert.ok(await composer.evaluate(input => input === document.activeElement && input.selectionStart === input.value.length));
+    assert.equal(calls.some(call => call.event === 'send_message'), false);
 
     const skillsButton = preview.getByRole('button', { name: 'Video skills' });
     const reader = preview.getByRole('region', { name: 'Video skill' });
@@ -753,9 +761,13 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await reader.getByRole('button', { name: 'In use' }).waitFor();
     await reader.getByRole('button', { name: '← Back' }).click();
     await preview.getByRole('button', { name: 'Expand viewer' }).click();
-    await studio.getByRole('dialog', { name: 'Video Canvas' }).waitFor();
+    await studio.getByRole('dialog', { name: 'Creation Workspace' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.creation-desktop-viewer').getBoundingClientRect().width > 1400);
     assert.equal(await studio.locator('.conversation-composer-slot').getAttribute('inert'), '');
+    await preview.getByRole('button', { name: /Product reveal/ }).click();
+    assert.match(await composer.inputValue(), /The product is $/);
+    assert.ok(await composer.evaluate(input => input === document.activeElement));
+    await preview.getByRole('button', { name: 'Expand viewer' }).click();
     await page.keyboard.press('Escape');
     await preview.getByRole('button', { name: 'Expand viewer' }).waitFor();
 
@@ -835,9 +847,14 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     assert.ok(Math.abs(launchBounds.x + launchBounds.width / 2 - sendBounds.x - sendBounds.width / 2) < 4);
     const pill = await studio.getByRole('button', { name: 'Close Creation Workspace' }).boundingBox();
     assert.ok(Math.abs(pill.x + pill.width / 2 - 160) < 2);
-    assert.equal(await composer.getAttribute('placeholder'), 'Ask anything…');
+    assert.equal(await composer.getAttribute('placeholder'), 'Describe a video…');
     assert.equal(await viewer.count(), 0);
     await capture(page, 'creation-mobile-composer');
+    const kinetic = studio.getByRole('button', { name: /Kinetic typography/ });
+    assert.equal(await kinetic.evaluate(button => button.parentElement.getAnimations({ subtree: true }).length), 0);
+    await kinetic.tap();
+    assert.match(await composer.inputValue(), /^Keep this draft\nAnimate the words/);
+    await composer.fill('Keep this draft');
     await opener.tap();
     assert.equal(await menu.getByRole('button', { name: 'Video Canvas', exact: true }).count(), 0);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
