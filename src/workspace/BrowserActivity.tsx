@@ -78,7 +78,7 @@ export function BrowserActivity({ frames }: { frames: readonly BrowserSnapshot[]
     setSelected(null);
   }
 
-  return <div className="browser-activity">
+  return <div className="reasoning-tool browser-activity">
     <div className="browser-preview">
       <button type="button" className="browser-summary" aria-expanded={expanded}
         aria-label={expanded ? 'Collapse browser preview' : 'Expand browser preview'}
@@ -86,10 +86,10 @@ export function BrowserActivity({ frames }: { frames: readonly BrowserSnapshot[]
         onClick={() => setFoldedAt(expanded ? latest : null)}>
         <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <circle cx="8" cy="8" r="3" />
-          <path d="M8 0Q9 7 16 8Q9 9 8 16Q7 9 0 8Q7 7 8 0Z" />
+          <path d="M8 0C7.4 6 6 7.4 0 8C6 8.6 7.4 10 8 16C8.6 10 10 8.6 16 8C10 7.4 8.6 6 8 0Z" />
         </svg>
-        <strong dir="ltr">{current.host || 'Browser preview'}</strong>
-        <span>{current.action || 'Live'}</span>
+        <strong>Browser preview</strong>
+        <span dir="ltr">{current.host || 'Cloud'}</span>
         <HomeIcon name="down" />
       </button>
       <div className="browser-fold" inert={!expanded}>
@@ -109,6 +109,7 @@ export function BrowserActivity({ frames }: { frames: readonly BrowserSnapshot[]
       }}>
       <header>
         <HomeIcon name="computer" /> Browser activity
+        {frames[index].action && <small>{frames[index].action}</small>}
         <button className="home-icon-button" type="button" aria-label="Close browser activity"
           onClick={close}><HomeIcon name="close" /></button>
       </header>
