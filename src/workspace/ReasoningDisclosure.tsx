@@ -34,7 +34,10 @@ function Chevron() {
 function ToolIcon({ preview }: { preview: ToolPreview }) {
   const group = preview.kind === 'results' ? preview.group : preview.kind === 'summary' ? preview.format || 'list' : preview.kind;
   const icon = group === 'search' ? 'search' : group === 'presentation' || group === 'slides' ? 'presentation'
-    : group === 'terminal' || group === 'repos' || group === 'pulls' ? 'code' : group === 'websites' ? 'browser'
+    : ['terminal', 'repos', 'pulls', 'branches', 'git', 'code-search'].includes(group) ? 'code'
+    : group === 'websites' || group === 'browser-tabs' ? 'browser'
+    : ['media-assets', 'streams', 'editor', 'video-frames', 'revisions'].includes(group)
+      || /(?:video|motion|timeline|storyboard|footage|reference|studio_shot|render_proof)/.test(group) ? 'film'
     : group === 'sheet' || group === 'sheets' ? 'chart' : group === 'image' || group === 'images' ? 'design'
     : group.startsWith('mail') ? 'send' : group === 'deployments' ? 'rocket' : group === 'projects' ? 'case'
     : group === 'written-files' ? 'pencil' : group === 'read-files' || group === 'vault' ? 'book' : 'list';
