@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import type { ExportTurn, SavedAttachment } from './export-conversation';
 import './reply-actions.css';
@@ -18,8 +18,10 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
       await navigator.clipboard.writeText(text);
       setClipboardStatus(kind === 'prompt' ? 'Prompt copied.' : 'Response copied.');
       setSharedResponse(undefined);
+      return true;
     } catch {
       setError(`Could not copy the ${kind}.`);
+      return false;
     }
   }
 
@@ -51,11 +53,23 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
 type Actions = ReturnType<typeof useReplyActions>;
 
 export function PromptActions({ prompt, actions }: { prompt: string; actions: Actions }) {
+  const [copied, setCopied] = useState(false);
+  const resetTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
+
+  async function copyPrompt() {
+    const success = await actions.copy(prompt, 'prompt');
+    window.clearTimeout(resetTimer.current);
+    setCopied(success);
+    if (success) resetTimer.current = window.setTimeout(() => setCopied(false), 2000);
+  }
+
   if (!prompt.trim()) return null;
   return (
     <div className="response-actions prompt-actions">
-      <button type="button" aria-label="Copy prompt" title="Copy prompt" onClick={() => void actions.copy(prompt, 'prompt')}>
-        <HomeIcon name="copy" />
+      {copied && <span aria-hidden="true">Copied</span>}
+      <button type="button" aria-label="Copy prompt" title={copied ? 'Copied' : 'Copy prompt'} onClick={copyPrompt}>
+        <HomeIcon name={copied ? 'check' : 'copy'} />
       </button>
     </div>
   );
