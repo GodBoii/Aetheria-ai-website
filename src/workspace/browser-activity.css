@@ -140,6 +140,8 @@
 .browser-controls .browser-live { display: flex; align-items: center; gap: 7px; padding-inline: 12px; width: auto; }
 .browser-controls button.browser-live { border-color: var(--viewer-line); }
 .browser-frame {
+  container-type: size;
+  overflow: hidden;
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 9;
@@ -149,5 +151,51 @@
   color: #eee;
   position: relative;
 }
-.browser-frame img { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+.browser-activity .browser-frame img { position: absolute; width: 100%; height: 100%; margin: 0; object-fit: contain; }
+/* Match the contained image, excluding its horizontal or vertical letterboxing. */
+.browser-image-bounds { position: absolute; pointer-events: none; }
+.browser-pointer {
+  position: absolute;
+  filter: drop-shadow(0 2px 4px #29136644);
+  font: 600 clamp(10px, 3.2cqw, 13px)/1.3 system-ui;
+}
+.browser-pointer::before {
+  content: '';
+  position: absolute;
+  width: 1.55em;
+  height: 1.9em;
+  background: #6941df;
+  clip-path: polygon(0 0, 100% 61%, 55% 65%, 32% 100%);
+  transform-origin: top left;
+  transform: scale(var(--pointer-x, 1), var(--pointer-y, 1));
+}
+.browser-pointer span {
+  position: absolute;
+  top: 1.5em;
+  left: 1.25em;
+  padding: .38em .75em;
+  white-space: nowrap;
+  background: #512eb8;
+  border-radius: 2em;
+  color: white;
+}
+.browser-pointer[data-left=true] { --pointer-x: -1; }
+.browser-pointer[data-above=true] { --pointer-y: -1; }
+.browser-pointer[data-left=true] span { left: auto; right: 1.25em; }
+.browser-pointer[data-above=true] span { top: auto; bottom: 1.5em; }
+@media (prefers-reduced-motion: no-preference) {
+  .browser-pointer { animation: browser-arrive 150ms ease-out; }
+  .browser-pointer[data-click=true]::after {
+    content: '';
+    position: absolute;
+    inset: -1em;
+    border: 2px solid #9376ff;
+    border-radius: 50%;
+    animation: browser-click 420ms ease-out forwards;
+  }
+}
+@keyframes browser-click {
+  from { transform: scale(.5); }
+  to { transform: scale(1.7); opacity: 0; }
+}
 @media print { .browser-activity { display: none; } }
