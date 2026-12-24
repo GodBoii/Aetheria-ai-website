@@ -12,7 +12,7 @@ type OptionKey = keyof DeviceSettings;
 const groups: Record<Exclude<DevicePanel, 'browser' | 'shortcuts'>, { title: string; description: string; keys: OptionKey[] }> = {
   general: { title: 'General', description: 'Update preferences for the web app.', keys: ['autoCheckUpdates'] },
   appearance: { title: 'Appearance', description: 'How Aetheria ai looks and moves.', keys: ['animatedIcons', 'followSystemTheme', 'presentationSystemAccent'] },
-  notifications: { title: 'Notifications', description: 'Control how Aetheria ai notifies you about agent activity.', keys: ['nativeNotifications', 'runCompleteNotifications'] },
+  notifications: { title: 'Notifications', description: 'Control how Aetheria ai notifies you about agent activity.', keys: ['notificationPet', 'nativeNotifications', 'runCompleteNotifications'] },
 };
 
 interface Props {
