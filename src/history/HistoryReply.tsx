@@ -4,7 +4,7 @@ import { attachmentError, fileKey, maxAttachments } from '../workspace/attachmen
 import type { RunStatus, TurnRequest } from '../workspace/useConversation';
 
 interface Props {
-  onSend: (input: TurnRequest) => Promise<void>;
+  onSend: (input: TurnRequest, bounds: DOMRect) => Promise<void>;
   onStop: () => void;
   inactive: boolean;
   connected: boolean;
@@ -42,13 +42,14 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
     setError([...errors].join(' '));
   }
 
-  async function send() {
+  async function send(bounds: DOMRect) {
     if (!expanded || !canSubmit) return;
     setSubmitting(true);
     setDraft('');
     setError('');
     try {
-      await onSend({ prompt: draft.trim(), files, memory: true, plan: false, ultra: false });
+      if (navigator.maxTouchPoints > 0 || matchMedia('(width < 600px)').matches) editor.current?.blur();
+      await onSend({ prompt: draft.trim(), files, memory: true, plan: false, ultra: false }, bounds);
       setFiles([]);
     } catch (failure) {
       setDraft(draft);
@@ -65,7 +66,7 @@ export function HistoryReply({ onSend, onStop, inactive, connected, stage }: Pro
       <form className="history-reply-pill" data-expanded={expanded} aria-label="Continue conversation"
         onSubmit={event => {
           event.preventDefault();
-          void send();
+          void send(event.currentTarget.getBoundingClientRect());
         }}
         onKeyDown={event => {
           if (!expanded || busy || event.key !== 'Escape') return;
