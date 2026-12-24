@@ -35,7 +35,10 @@ function useScreenshot(src: string) {
   return src.startsWith('data:') ? src : loaded?.src === src ? loaded.image : '';
 }
 
-function BrowserFrame({ image, number, compact = false }: { image: string | null; number: number; compact?: boolean }) {
+function BrowserFrame({ image, number, frame, compact = false }: {
+  image: string | null; number: number; frame: BrowserSnapshot; compact?: boolean;
+}) {
+  const { cursor, action } = frame;
   const [aspectRatio, setAspectRatio] = useState<number>();
   const [failed, setFailed] = useState(false);
   return <span className="browser-frame" style={compact ? undefined : { aspectRatio }}>
@@ -44,6 +47,13 @@ function BrowserFrame({ image, number, compact = false }: { image: string | null
     {image && !failed && <img src={image} alt={`Browser screenshot ${number}`} draggable={false}
       onLoad={({ currentTarget }) => setAspectRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
       onError={() => setFailed(true)} />}
+    {aspectRatio && cursor && !failed && <span className="browser-image-bounds" aria-hidden="true"
+      style={{ width: `min(100%, ${100 * aspectRatio}cqh)`, height: `min(100%, ${100 / aspectRatio}cqw)` }}>
+      <span className="browser-pointer" data-left={cursor.x > .5} data-above={cursor.y > .65}
+        data-click={action === 'Clicked'} style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%` }}>
+        <span>✦ Aetheria{action && ' · ' + action}</span>
+      </span>
+    </span>}
   </span>;
 }
 
@@ -95,7 +105,7 @@ export function BrowserActivity({ frames }: { frames: readonly BrowserSnapshot[]
       <div className="browser-fold" inert={!expanded}>
         <button type="button" className="browser-trigger" aria-label="View browser activity"
           title="View browser activity" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-          <BrowserFrame compact key={previewIndex} image={liveImage} number={previewIndex + 1} />
+          <BrowserFrame compact key={previewIndex} image={liveImage} frame={frames[previewIndex]} number={previewIndex + 1} />
           <HomeIcon name="viewer-expand" />
         </button>
       </div>
@@ -113,7 +123,7 @@ export function BrowserActivity({ frames }: { frames: readonly BrowserSnapshot[]
         <button className="home-icon-button" type="button" aria-label="Close browser activity"
           onClick={close}><HomeIcon name="close" /></button>
       </header>
-      <BrowserFrame key={index} image={selected === null ? liveImage : pastImage} number={index + 1} />
+      <BrowserFrame key={index} image={selected === null ? liveImage : pastImage} frame={frames[index]} number={index + 1} />
       <div className="browser-controls">
         <button className="home-icon-button" type="button" aria-label="Previous screenshot"
           disabled={index === 0} onClick={() => step(-1)}><HomeIcon name="left" /></button>
