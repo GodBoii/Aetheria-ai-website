@@ -1,4 +1,5 @@
 import { isRecord } from '../onboarding/model';
+import { latestChatStep } from './chat-step';
 import { readActivity } from './conversation-activity';
 
 export function turnOutcome(status: unknown, failure: unknown) {
@@ -49,6 +50,7 @@ export function readRunningChatView(value: unknown, chat: Pick<RunningChat, 'con
     runId: typeof value.runId === 'string' ? value.runId : undefined,
     prompt: typeof value.prompt === 'string' ? value.prompt : undefined,
     answer: typeof value.content === 'string' ? value.content : undefined,
+    step: latestChatStep(value.events),
     activity: Array.isArray(value.events) ? readActivity(value.events) : undefined,
     requests: Array.isArray(value.requests) ? value.requests.filter(isRecord) : [],
     truncated: value.truncated === true,
