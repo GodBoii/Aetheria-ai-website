@@ -204,7 +204,7 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
         <div className="creation-viewer-heading"><h1 ref={heading} id={title} tabIndex={-1}>Creation Workspace</h1></div>
         <div className="creation-viewer-tools">
           <div className="creation-skill-anchor">
-            <button ref={trigger} type="button" aria-label="Video skills" aria-expanded={menuOpen} aria-controls={menuId}
+            <button ref={trigger} type="button" data-tour="skills" aria-label="Video skills" aria-expanded={menuOpen} aria-controls={menuId}
               onClick={() => {
                 if (menuOpen) { setMenu('closing'); return; }
                 setQuery('');
