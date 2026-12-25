@@ -6,7 +6,7 @@ export const deviceDefaults = {
   autoCheckUpdates: true,
   followSystemTheme: false,
   presentationSystemAccent: false,
-  animatedIcons: true,
+  animatedIcons: false,
   runCompleteNotifications: true,
 }
 
