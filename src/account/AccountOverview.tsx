@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { TourSettings } from '../tours/ProductTours';
 import type { ApiRequest } from '../account-api';
 import { startCheckout } from '../onboarding/checkout';
 import { Invoices } from './Invoices';
@@ -225,6 +226,7 @@ export function AccountOverview({ theme, user, request, onSignOut, onPaymentActi
         </button>
       </div>
       {message && <p role="status">{message}</p>}
+      <TourSettings />
       <div className="account-settings-card account-usage">
         <div className="account-card-header">
           <h4>Usage</h4>
