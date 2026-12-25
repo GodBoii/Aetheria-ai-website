@@ -3035,10 +3035,12 @@ test('device changes from two open tabs preserve both preferences', async t => {
     await other.getByRole('button', { name: 'Appearance', exact: true }).click();
     await page.getByRole('button', { name: 'General', exact: true }).click();
     await page.getByRole('switch', { name: /Automatic web app updates/ }).click();
-    await other.getByRole('switch', { name: /Animated icons/ }).click();
+    const animatedIcons = other.getByRole('switch', { name: /Animated icons/ });
+    assert.equal(await animatedIcons.isChecked(), false);
+    await animatedIcons.click();
     const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('aetheria-web-device-settings')));
     assert.equal(settings.autoCheckUpdates, false);
-    assert.equal(settings.animatedIcons, false);
+    assert.equal(settings.animatedIcons, true);
 });
 
 test('Account opens over home and saves desktop personalization without loading the workspace', async t => {
