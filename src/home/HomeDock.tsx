@@ -221,7 +221,7 @@ export function HomeDock({ avatarUrl, onOpen, visible = true, creationActive = f
     onOpen(panel, origin);
   }
 
-  const creationShortcut = <button className="home-icon-button home-creation-shortcut" type="button"
+  const creationShortcut = <button data-tour="creation" className="home-icon-button home-creation-shortcut" type="button"
     aria-label="Creation Workspace" data-label="Creation Workspace" aria-pressed={creationActive}
     onClick={event => openPanel('creation', event)}>
     <HomeIcon name="creation" />
@@ -229,15 +229,15 @@ export function HomeDock({ avatarUrl, onOpen, visible = true, creationActive = f
 
   return (
     <>
-      <button className="home-dock-toggle" ref={toggle} type="button"
+      <button data-tour="sidebar" className="home-dock-toggle" ref={toggle} type="button"
         aria-label="Workspace sidebar" aria-controls={railId} aria-expanded={expanded} hidden={expanded}
         onClick={() => setExpanded(true)}>
         <HomeIcon name="sidebar" />
       </button>
-      <nav className="home-dock" id={railId} ref={rail} aria-label="Workspace shortcuts"
+      <nav data-tour="dock" className="home-dock" id={railId} ref={rail} aria-label="Workspace shortcuts"
         data-expanded={expanded} inert={inactive || (mobile && !expanded)}>
         {shortcuts.map(({ label, panel, icon }) => (
-          <button key={icon} className="home-icon-button" type="button"
+          <button data-tour={panel} key={icon} className="home-icon-button" type="button"
             aria-label={label} data-label={label} onClick={event => openPanel(panel, event)}>
             {panel === 'profile' && avatarUrl && avatarUrl !== invalidAvatar
               ? <img src={avatarUrl} alt="" width="22" height="22" onError={() => setInvalidAvatar(avatarUrl)} />
