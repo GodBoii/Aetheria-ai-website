@@ -89,6 +89,11 @@ export function App() {
 
 function Account({ user }: { user: User }) {
   const [preferences, setPreferences] = useState<OnboardingPreferences | null>(null);
+  const [firstSetup, setFirstSetup] = useState(false);
+  const ready = useCallback((value: OnboardingPreferences, fresh = false) => {
+    setFirstSetup(fresh);
+    setPreferences(value);
+  }, []);
   const request = useCallback(
     (path: string, options: Parameters<typeof accountRequest>[2]) => accountRequest(user.id, path, options),
     [user.id],
@@ -98,11 +103,11 @@ function Account({ user }: { user: User }) {
   return (
     <Suspense fallback={<AppLoading label="Checking your workspace…" />}>
       {preferences ? (
-        <SignedInHome user={user} name={name} preferences={preferences} onPreferencesSaved={setPreferences} request={request} />
+        <SignedInHome firstSetup={firstSetup} user={user} name={name} preferences={preferences} onPreferencesSaved={setPreferences} request={request} />
       ) : (
         <OnboardingScreen
           request={request}
-          onReady={setPreferences}
+          onReady={ready}
           onSignOut={signOut}
           user={{ name, email: user.email }}
           loadingContent={<AppLoading label="Checking your workspace…" />}
