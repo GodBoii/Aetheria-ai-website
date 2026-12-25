@@ -223,9 +223,9 @@ export function TasksWindow({ theme, userId, onClose, initialTaskId, onTasksChan
           <p>Schedule focused work and let Aetheria ai handle the repetition.</p>
         </div>
         <div className="task-react-header-actions">
-          <button ref={createButton} className="task-react-button task-react-accent" type="button" aria-keyshortcuts="Alt+N"
+          <button data-tour="new-task" ref={createButton} className="task-react-button task-react-accent" type="button" aria-keyshortcuts="Alt+N"
             onClick={() => changeView({ kind: 'create' })}><TaskIcon name="plus" />New task<kbd aria-hidden="true">Alt N</kbd></button>
-          <button className="task-react-icon task-react-refresh" aria-label="Refresh tasks" title="Refresh tasks" type="button" onClick={refresh}>
+          <button className="task-react-icon task-react-refresh" data-tour="refresh" aria-label="Refresh tasks" title="Refresh tasks" type="button" onClick={refresh}>
             <TaskIcon name="undo" size={17} />
           </button>
           <button className="task-react-icon" aria-label="Close tasks" title="Close tasks" type="button" onClick={onClose}>
