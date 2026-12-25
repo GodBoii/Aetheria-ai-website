@@ -63,7 +63,7 @@ after(async () => {
 });
 
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
-    performance = 'standard', deviceScaleFactor = 1,
+    performance = 'standard', deviceScaleFactor = 1, tours = false,
     reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, reasoningReconnect, serviceWorkers = 'block',
     timezoneId, start = 'chat', savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat, onJoin } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch, deviceScaleFactor, timezoneId });
@@ -74,6 +74,12 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
     const errors = [];
     const calls = [];
     const tasks = [];
+    const tourRows = new Map();
+    if (!tours && finished) {
+        for (const id of ['tips-enabled', 'news-enabled']) {
+            tourRows.set(id, { id, version: 1, status: 'off', step: 0, updated: new Date().toISOString() });
+        }
+    }
     const backendHost = new URL(backendOrigin).host;
     let reasoningResult;
     const videoSkills = [{ id: 'editing', name: 'Editing', instructions: 'Review cuts and pacing.' }];
@@ -302,6 +308,15 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
             return route.fulfill({ json: { content: [[creationVideoId, 'First cut.webm'], [creationSecondVideoId, 'Final cut.webm']]
                 .map(([reference_id, filename]) => ({ content_type: 'upload', reference_id, signed_url: creationVideoUrl,
                     metadata: { filename, mime_type: 'video/webm', is_generated: true } })) } });
+        }
+        if (pathname === '/api/product-tours') return route.fulfill({ json: { tours: [...tourRows.values()] } });
+        if (pathname.startsWith('/api/product-tours/')) {
+            const id = pathname.split('/').at(-1);
+            const updated = new Date().toISOString();
+            const row = { id, updated, ...request.postDataJSON() };
+            if (!['skipped', 'completed'].includes(tourRows.get(id)?.status)) tourRows.set(id, row);
+            calls.push({ type: 'tours', row, authorization: request.headers().authorization });
+            return route.fulfill({ json: { updated } });
         }
         if (pathname === '/api/onboarding') {
             const body = request.postDataJSON();
@@ -1014,6 +1029,142 @@ async function capturePrintDocument(page, button) {
     return printed.jsonValue();
 }
 
+test('product tours respect a blocking cookie prompt, resize and keep offline dismissals per account', async t => {
+    const { page, errors } = await fixture(t, { finished: true, tours: true, performance: null, reducedMotion: 'no-preference' });
+    await page.goto(origin);
+    await page.evaluate(() => {
+        localStorage.setItem('theme-preference', 'light');
+        localStorage.setItem('aetheria.tours.other', JSON.stringify([
+            { id: 'creation-news', step: 0, status: 'skipped', version: 1, updated: new Date().toISOString() },
+        ]));
+    });
+    await page.route(backendOrigin + '/api/product-tours**', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }));
+    await signIn(page);
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    const tour = page.locator('.tour-layer');
+    await page.waitForTimeout(1800);
+    assert.equal(await tour.count(), 0);
+    await page.locator('.performance-cookies').getByRole('button', { name: /Standard/i }).click();
+    await tour.getByRole('button', { name: 'Show me' }).waitFor();
+    await capture(page, 'tour-light');
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.waitForFunction(() => {
+        const card = document.querySelector('.tour-card')?.getBoundingClientRect();
+        const ring = document.querySelector('.tour-ring')?.getBoundingClientRect();
+        return card && ring && card.right <= innerWidth && card.bottom <= innerHeight && ring.bottom < card.top;
+    });
+    await tour.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.reload();
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    await page.waitForTimeout(1800);
+    assert.equal(await tour.count(), 0);
+    assert.deepEqual(errors, []);
+});
+
+test('product tours pause for typing and follow the first file attachment', async t => {
+    const { page, errors } = await fixture(t, { finished: true, tours: true });
+    await page.goto(origin);
+    await signIn(page);
+    const composer = page.locator('[data-surface="home"]');
+    const input = composer.locator('textarea');
+    await input.fill('Compare these notes');
+    const tour = page.locator('.tour-layer');
+    await page.waitForTimeout(1700);
+    assert.equal(await tour.count(), 0);
+    await composer.locator('input[type="file"]').setInputFiles({
+        name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Sample notes'),
+    });
+    await tour.getByText(/Open an attachment/).waitFor();
+    await tour.getByRole('button', { name: 'Finish', exact: true }).click();
+    assert.equal(await input.inputValue(), 'Compare these notes');
+    assert.deepEqual(errors, []);
+});
+
+test('product tours introduce the editor after the video has loaded', async t => {
+    const { page, errors } = await fixture(t, { finished: true, creation: true, tours: true });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByText('Saved trailer', { exact: true }).click();
+    await page.getByRole('button', { name: 'Open in Creation Workspace' }).click();
+    await page.locator('.creation-review').getByRole('button', { name: 'Edit video' }).click();
+    const tour = page.locator('.tour-layer');
+    await tour.getByText(/Select a clip/).waitFor();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await tour.getByText(/Ready to share/).waitFor();
+    await tour.getByRole('button', { name: 'Finish', exact: true }).click();
+    await page.getByLabel('Edited video preview').waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('product tours adapt to phones, defer releases and replay from Profile', async t => {
+    const { page, calls, errors } = await fixture(t, { finished: true, tours: true, width: 390, height: 844, hasTouch: true });
+    await page.goto(origin);
+    await page.getByLabel('Dismiss introduction').click();
+    await page.reload();
+    await signIn(page);
+    const tour = page.locator('.tour-layer');
+    await tour.getByRole('button', { name: 'Maybe later', exact: true }).waitFor();
+    await capture(page, 'tour-phone-news');
+    await tour.getByRole('button', { name: 'Maybe later', exact: true }).click();
+    await page.reload();
+    await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
+    await page.waitForTimeout(1800);
+    assert.equal(await tour.count(), 0);
+    await page.getByRole('button', { name: 'Workspace sidebar' }).click();
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    await page.getByText('Help & tutorials').click();
+    await page.getByLabel('Show contextual tips').uncheck();
+    await page.getByRole('button', { name: 'Welcome tour' }).click();
+    await tour.getByText('1 / 3').waitFor();
+    await capture(page, 'tour-phone');
+    await tour.getByRole('button', { name: 'Next' }).click();
+    await tour.getByRole('button', { name: 'Next' }).click();
+    const synced = page.waitForResponse(response => response.url().endsWith('/api/product-tours/welcome') &&
+        response.request().postDataJSON()?.status === 'completed');
+    await tour.getByRole('button', { name: 'Finish', exact: true }).click();
+    await synced;
+    await tour.waitFor({ state: 'hidden' });
+    assert.ok(calls.some(call => call.row?.id === 'welcome' && call.row.status === 'completed'));
+    assert.ok(calls.some(call => call.row?.id === 'tips-enabled' && call.row.status === 'off'));
+    assert.deepEqual(errors, []);
+});
+
+test('product tours spotlight Tasks first and respect keyboard dismissal', async t => {
+    const { page, errors } = await fixture(t, { finished: true, tours: true, start: 'tasks', reducedMotion: 'no-preference' });
+    await page.goto(origin);
+    await signIn(page);
+    const tour = page.locator('.tour-layer');
+    await tour.getByText('1 / 2').waitFor();
+    await capture(page, 'tour-tasks');
+    await page.keyboard.press('ArrowRight');
+    await tour.getByText('2 / 2').waitFor();
+    await page.keyboard.press('Escape');
+    await tour.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'New task' }).waitFor();
+    await page.reload();
+    await page.getByRole('button', { name: 'New task' }).waitFor();
+    await page.waitForTimeout(1100);
+    assert.equal(await tour.count(), 0);
+    assert.deepEqual(errors, []);
+});
+
+test('product tours open Creation from the announcement and introduce Coder', async t => {
+    const { page, errors } = await fixture(t, { finished: true, tours: true, creation: true });
+    await page.goto(origin);
+    await signIn(page);
+    const tour = page.locator('.tour-layer');
+    await tour.getByRole('button', { name: 'Show me', exact: true }).click();
+    await tour.getByText(/Describe the video/).waitFor();
+    await capture(page, 'tour-creation');
+    await tour.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Coder Workspace', exact: true }).click();
+    await tour.getByText(/open a project/).waitFor();
+    await tour.getByRole('button', { name: 'Skip', exact: true }).click();
+    assert.deepEqual(errors, []);
+});
+
 test('first sign-in shows web settings and persists the account setup', async t => {
     const { page, calls, errors } = await fixture(t, { failedSetup: true });
     await page.goto(origin);
@@ -1068,6 +1219,17 @@ test('first sign-in shows web settings and persists the account setup', async t 
     await page.getByRole('button', { name: 'Continue with Core' }).click();
     await page.getByRole('heading', { name: 'Hello Robin' }).waitFor();
     await capture(page, 'home-desktop');
+    const welcome = page.getByRole('dialog', { name: 'Welcome tour' });
+    await welcome.waitFor();
+    await capture(page, 'welcome-spotlight');
+    await welcome.getByRole('button', { name: 'Next', exact: true }).click();
+    await welcome.getByText('2 / 5').waitFor();
+    await page.reload();
+    await welcome.getByText('2 / 5').waitFor();
+    await welcome.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await welcome.waitFor({ state: 'hidden' });
+    assert.ok(calls.filter(c => c.type === 'tours').every(c => c.authorization === 'Bearer ' + token));
     assert.equal(await page.getByTitle('Aetheria workspace').count(), 0);
 
     const setupCalls = calls.filter(call => call.type === 'onboarding');
