@@ -99,6 +99,10 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice, onPasswor
       ?.focus({ preventScroll: true });
   }, [mode]);
 
+  const [intro, setIntro] = useState(() => {
+    try { return !localStorage.getItem('aetheria.intro.v1'); }
+    catch { return true; }
+  });
   const isLogin = mode === 'login';
   const pending = feedback.kind === 'pending' ? feedback.action : null;
   const formError = feedback.kind === 'error' ? feedback.message : '';
@@ -224,6 +228,14 @@ export function AuthScreen({ signIn, signUp, signInWithGoogle, notice, onPasswor
             {feedback.kind === 'sent' && 'If an account exists, open the link in your email in this browser.'}
             {feedback.kind === 'verification' ? 'Check your email to verify your account.' : ''}
           </p>
+          {isLogin && intro && !notice && <aside className="auth-intro">
+            <span>Ask a question, build a website or make a video with Aetheria.</span>
+            <button type="button" aria-label="Dismiss introduction" onClick={() => {
+              setIntro(false);
+              try { localStorage.setItem('aetheria.intro.v1', 'seen'); }
+              catch { console.warn('Could not remember the introduction dismissal.'); }
+            }}>×</button>
+          </aside>}
           {notice && isLogin && <p className="auth-notice" role="alert">{notice}</p>}
 
           <form
