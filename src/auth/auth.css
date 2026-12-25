@@ -156,6 +156,24 @@
 
 .aetheria-auth-screen .auth-status { color: #c8eabf; margin-bottom: 12px; }
 .aetheria-auth-screen .auth-notice { margin-bottom: 12px; }
+.aetheria-auth-screen .auth-intro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -6px 0 18px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--auth-text);
+}
+.aetheria-auth-screen .auth-intro button {
+  flex: 0 0 36px;
+  height: 36px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 22px;
+}
+.aetheria-auth-screen .auth-intro button:hover { background: #ffffff18; border-radius: 50%; }
 .aetheria-auth-screen :is(.auth-form-error, .auth-status):empty { margin: 0; padding: 0; height: 0; }
 .aetheria-auth-screen .auth-form-error:empty { margin-top: -12px; }
 
