@@ -254,7 +254,7 @@ export function ChatComposer({
   }
 
   return (
-    <form ref={form} className="home-composer chat-composer" data-surface={surface} data-phone-composer={phone || undefined}
+    <form data-tour="prompt" ref={form} className="home-composer chat-composer" data-surface={surface} data-phone-composer={phone || undefined}
       aria-label={surface === 'home' ? 'New conversation' : 'Conversation composer'} data-theme={theme} data-mode={mode}
       data-update-blocked={Boolean(draft || canSend || busy || restoring || voiceStatus || template) || undefined}
       data-attachments={files.length > 0} data-drag-over={draggingFiles}
@@ -326,7 +326,7 @@ export function ChatComposer({
             if (currentTarget.files) addFiles(currentTarget.files);
             currentTarget.value = '';
           }} />
-          <button type="button" aria-label="Attach files" title="Attach files" onClick={() => filePicker.current?.click()}><HomeIcon name="attach" /></button>
+          <button type="button" data-tour="attach" aria-label="Attach files" title="Attach files" onClick={() => filePicker.current?.click()}><HomeIcon name="attach" /></button>
           <div className="home-tools-anchor" ref={tools} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) setShowTools(false);
           }} onKeyDown={event => {
