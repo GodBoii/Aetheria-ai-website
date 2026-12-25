@@ -369,7 +369,7 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
         <div className="coder-super-header">
           <button type="button" className="coder-icon-button" aria-label="Refresh files" title="Refresh files"
             onClick={() => { cache?.clear(); setRevision(value => value + 1); }} disabled={Boolean(pending)}><CoderIcon name="refresh" /></button>
-          <div className="coder-modes" role="group" aria-label="Workspace mode">
+          <div className="coder-modes" role="group" data-tour="modes" aria-label="Workspace mode">
             <button type="button" className="coder-mode" aria-pressed={pane === 'files'} onClick={() => pane !== 'files' && choosePane('files')} disabled={Boolean(pending)}><CoderIcon name="cloud" />Cloud</button>
             <button type="button" className="coder-mode coder-design-launch" disabled={Boolean(pending)}
               title={source ? 'Design this website' : 'Open a website to design'}
@@ -389,7 +389,7 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
             <div className="coder-project-label">
               <h2 id={titleId}>Coder Workspace</h2>
               <details className="coder-menu" ref={menu}>
-                <summary className="coder-icon-button" aria-label="Project actions" title="Open or switch project"><CoderIcon name="down" /></summary>
+                <summary className="coder-icon-button" data-tour="project" aria-label="Project actions" title="Open or switch project"><CoderIcon name="down" /></summary>
                 <div className="coder-menu-items">
                   <button type="button" disabled={Boolean(pending)} onClick={() => choosePane('recent')}>Recent projects…</button>
                   <button type="button" disabled={!cloudReady || Boolean(pending)} onClick={() => { if (menu.current) menu.current.open = false; checkpoint(); }}>Save cloud checkpoint</button>
