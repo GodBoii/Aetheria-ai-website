@@ -1,5 +1,5 @@
 export type Step = { target: string; copy: string };
-type Guide = { title: string; version: number; steps: Step[] };
+type Guide = { title: string; version: number; steps: Step[]; destination?: 'tasks' | 'coder' | 'creation' };
 
 export const guides = {
   welcome: {
@@ -45,7 +45,7 @@ export const guides = {
     ],
   },
   news: {
-    title: 'What’s new', version: 1, steps: [
+    title: 'What’s new', version: 1, destination: 'creation', steps: [
       { target: '[data-tour="creation"], [data-tour="sidebar"]', copy: 'Make a video in Creation, then open the editor to trim clips, add text and export your cut.' },
     ],
   },
