@@ -30,7 +30,7 @@ type PlanStatus = { kind: 'loading' | 'unavailable' } | { kind: 'available'; sub
 
 interface OnboardingScreenProps {
   request: OnboardingRequest
-  onReady: (preferences: OnboardingPreferences) => void
+  onReady: (preferences: OnboardingPreferences, firstSetup?: boolean) => void
   onSignOut: () => Promise<void>
   user?: { name?: string; email?: string }
   loadingContent?: ReactNode
@@ -242,7 +242,7 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
     const setup = parseSetup(await request('/api/onboarding', { method: 'POST', body: { action: 'finish' }, signal }))
     if (signal.aborted) return
     if (!setup.finished || !setup.terms.acceptedAt) throw new Error('Could not finish setup. Try again.')
-    onReady(setup.preferences)
+    onReady(setup.preferences, true)
   }
 
   function acceptTerms(setup: OnboardingSetup) {
