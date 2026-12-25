@@ -1,3 +1,4 @@
+import { ProductTours } from './tours/ProductTours';
 import { Component, useEffectEvent, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { User } from '@supabase/supabase-js';
@@ -48,6 +49,7 @@ const CoderWindow = lazy(() => import('./coder/CoderWindow').then(module => ({ d
 import { ToolPreferences } from './workspace/ToolSettings';
 
 interface Props {
+  firstSetup: boolean;
   user: User;
   name: string;
   preferences: OnboardingPreferences;
@@ -80,7 +82,7 @@ function readTheme(): Theme {
   catch { return 'dark'; }
 }
 
-export function SignedInHome({ user, name, preferences, request, onPreferencesSaved }: Props) {
+export function SignedInHome({ firstSetup, user, name, preferences, request, onPreferencesSaved }: Props) {
   const [device, setDevice] = useState(getBrowserDeviceSettings);
   const followSystem = device.followSystemTheme;
   const manualTheme = useRef(readTheme());
@@ -364,6 +366,16 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       }
       setTools(previous => ({ ...previous, ...Object.fromEntries(keys.map(key => [key, enabled])) }));
     } }}>
+      <ProductTours userId={user.id} request={request} firstSetup={firstSetup}
+        surface={overlay?.kind ?? (!conversationVisible ? 'home' : conversations.find(chat => chat.key === visibleChat)?.creation ? 'creation' : 'chat')}
+        navigate={destination => {
+          if (destination === 'creation') openCreation();
+          else if (destination === 'tasks' || destination === 'coder') setOverlay({ kind: destination });
+          else {
+            closeOverlay();
+            returnHome();
+          }
+        }}>
       <RunningChatsProvider request={request} currentId={conversations.find(chat => chat.key === visibleChat)?.id} onOpen={openRunningChat}>
       <OpenChat.Provider value={id => {
         overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -451,6 +463,7 @@ export function SignedInHome({ user, name, preferences, request, onPreferencesSa
       </PresentationProvider>
       </OpenChat.Provider>
       </RunningChatsProvider>
+      </ProductTours>
     </ToolPreferences.Provider>
   );
 }
