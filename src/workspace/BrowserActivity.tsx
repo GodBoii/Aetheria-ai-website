@@ -35,10 +35,17 @@ function useScreenshot(src: string) {
   return src.startsWith('data:') ? src : loaded?.src === src ? loaded.image : '';
 }
 
+// Desktop preview traces from Flaticon by SeyfDesigner, Mihimihi and meaicon respectively.
+const shapes = {
+  arrow: 'M2 5Q2 0 7 2L25 17Q28 21 23 21H17Q14 21 12 24L8 30Q3 33 3 28Z', // 8369108
+  hand: 'M8.5 21V3.5a2.3 2.3 0 0 1 4.6 0V17v-5.5a2.3 2.3 0 0 1 4.6 0V17v-4.4a2.3 2.3 0 0 1 4.6 0V17v-4a2.3 2.3 0 0 1 4.6 0v13a6 6 0 0 1-6 6h-8q-5 0-7-4L1.5 20Q0 16 4 16Q5 16 6 18Z', // 11384221
+  mouse: 'M5 10a9 9 0 0 1 18 0v13a9 9 0 0 1-18 0ZM11.5 7v4a2.5 2.5 0 0 0 5 0V7a2.5 2.5 0 0 0-5 0Z', // 16333741
+};
+
 function cursorReaction(action: string) {
   switch (action) {
-    case 'Clicked': return 'click';
-    case 'Scrolled': return 'scroll';
+    case 'Clicked': case 'Clicking': case 'Selected': case 'Dropped': case 'Dragged': return 'click';
+    case 'Scrolled': case 'Scrolling': return 'scroll';
     case 'Typed': case 'Pressed key': return 'type';
     case 'Focused field': return 'focus';
     default: return 'page';
@@ -48,25 +55,81 @@ function cursorReaction(action: string) {
 function BrowserFrame({ image, number, frame, compact = false }: {
   image: string | null; number: number; frame: BrowserSnapshot; compact?: boolean;
 }) {
-  const [decoded, setDecoded] = useState<{ number: number; ratio?: number }>();
+  const [decoded, setDecoded] = useState<{ number: number; width: number; height: number }>();
   const ready = decoded?.number === number;
-  const failed = image === null || (ready && !decoded.ratio);
-  const aspectRatio = decoded?.ratio ?? 16 / 9;
-  // Scroll and navigation events have no hit target. Park the pointer clear of the expand button.
-  const { x, y } = frame.cursor ?? { x: .06, y: .92 };
+  const failed = image === null || (ready && !decoded.width);
+  const aspectRatio = decoded?.width ? decoded.width / decoded.height : 16 / 9;
+  const pointer = useRef<HTMLSpanElement>(null);
+  const [arrival, setArrival] = useState<{ frame: BrowserSnapshot; number: number; confirmed: boolean }>();
+  const [drag, setDrag] = useState<BrowserSnapshot>();
+  const motion = frame.motion;
+  const dragging = motion?.action === 'Dragging' && drag === frame;
+  const action = dragging ? 'Dropped' : motion?.action ?? frame.action;
+  const scroll = action === 'Scrolled' || action === 'Scrolling';
+  const direction = motion?.action === 'Scrolling' ? motion.direction : frame.direction;
+  const pixel = dragging ? motion.end : motion && 'start' in motion ? motion.start : undefined;
+  let target = frame.cursor;
+  if (pixel) {
+    target = decoded && pixel.x < decoded.width && pixel.y < decoded.height
+      ? { x: pixel.x / decoded.width, y: pixel.y / decoded.height } : undefined;
+  }
+  const located = Boolean(target);
+  const { x, y } = scroll ? { x: .95, y: .5 } : target ?? { x: .06, y: .92 };
+
+  // Wait for actual travel, including interrupted transitions. Reduced motion settles immediately.
+  useLayoutEffect(() => {
+    if (!ready || failed || !pointer.current) return;
+    const node = pointer.current;
+    node.style.left = `${x * 100}%`;
+    node.style.top = `${y * 100}%`;
+    let cancelled = false;
+    let timer: number | undefined;
+    function settle() {
+      if (cancelled) return;
+      setArrival(previous => {
+        // A result screenshot can confirm an action already shown at tool start.
+        const started = previous?.frame.motion?.action;
+        const confirmed = previous?.number === number - 1 && !motion && (
+          (started === 'Clicking' && action === 'Clicked') || (started === 'Scrolling' && scroll)
+        );
+        return { frame, number, confirmed };
+      });
+      if (motion?.action === 'Dragging' && !dragging && located) {
+        timer = window.setTimeout(() => {
+          setArrival(undefined);
+          setDrag(frame);
+        }, 140);
+      }
+    }
+    const travel = node.getAnimations();
+    if (travel.length) void Promise.allSettled(travel.map(animation => animation.finished)).then(settle);
+    else settle();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [frame, number, ready, failed, dragging, located, motion, action, scroll, x, y]);
+
+  const settled = ready && arrival?.frame === frame;
+  const reaction = settled ? cursorReaction(action) : undefined;
+  const hand = target && (reaction === 'click' || (action === 'Dragging' && settled) || dragging);
+  const icon = reaction === 'scroll' ? 'mouse' : hand ? 'hand' : 'arrow';
+  const label = settled ? action : dragging ? 'Dragging' : 'Moving';
   return <span className="browser-frame" style={compact ? undefined : { aspectRatio }}>
     {failed ? <span role="status">This screenshot is unavailable.</span>
       : !ready && <span role="status">Loading screenshot…</span>}
     {image && !failed && <img key={number} src={image} alt={`Browser screenshot ${number}`} draggable={false}
-      onLoad={({ currentTarget }) => setDecoded({ number, ratio: currentTarget.naturalWidth / currentTarget.naturalHeight })}
-      onError={() => setDecoded({ number })} />}
+      onLoad={({ currentTarget }) => setDecoded({ number, width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
+      onError={() => setDecoded({ number, width: 0, height: 0 })} />}
     <span className="browser-image-bounds" aria-hidden="true"
       style={{ width: `min(100%, ${100 * aspectRatio}cqh)`, height: `min(100%, ${100 / aspectRatio}cqw)` }}>
-      <span className="browser-pointer" data-left={x > .5} data-above={y > .65}
-        data-parked={!frame.cursor} style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>
-        <span key={number} data-reaction={ready && !failed ? cursorReaction(frame.action) : undefined}>
-          <span className="browser-pointer-label">✦ Aetheria{frame.action && ' · ' + frame.action}</span>
-        </span>
+      <span className="browser-pointer" ref={pointer} data-left={x > .5} data-above={y > .65}
+        data-parked={!target}>
+        {ready && !failed && <span key={label} data-reaction={reaction} data-confirmed={settled && arrival.confirmed} data-direction={scroll ? direction : undefined}>
+          <svg className="browser-glyph" data-icon={icon} viewBox="0 0 28 33" stroke="black"
+            strokeLinecap="round" strokeLinejoin="round" strokeWidth={icon === 'hand' ? 1.5 : 2}>
+            {icon === 'mouse' && <ellipse cx="14" cy="10" rx="6" ry="8" fill="white" />}
+            <path d={shapes[icon]} fill={icon === 'mouse' ? 'black' : 'white'} fillRule="evenodd" />
+          </svg>
+          <span className="browser-pointer-label">✦ Aetheria{label && ' · ' + label}{settled && scroll && direction && ' ' + direction}</span>
+        </span>}
       </span>
     </span>
   </span>;
