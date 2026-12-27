@@ -7,7 +7,7 @@ const workerStates = new Map([
 ]);
 
 export type ActivityEntry =
-  | { kind: 'worker'; scope: string; owner: string; status: string; report: string }
+  | { kind: 'worker'; scope: string; owner: string; status: string; report: string; task: string }
   | { kind: 'terminal'; owner: string; scope: string; execution: string; command: string; text: string; exit?: number }
   | { kind: 'reasoning' | 'log'; owner: string; scope: string; text: string }
   | { kind: 'tool'; owner: string; scope: string; invocation: string; name: string; action?: 'click' | 'scroll' | 'navigate'; status: 'running' | 'completed' | 'failed'; preview?: ToolPreview };
@@ -44,7 +44,10 @@ function appendActivity(entries: ActivityEntry[], event: Record<string, unknown>
     const status = type === 'worker_end' ? workerStates.get(activityText(event.worker_status)) ?? 'Ended'
       : type === 'delegation_end' ? (event.success === false ? 'Failed' : 'Completed') : 'Working';
     const role = activityText(event.worker_role) || activityText(event.delegated_agent) || entries[index]?.owner || owner;
-    const worker: ActivityEntry = { kind: 'worker', scope, owner: role, status, report: activityText(event.worker_result) };
+    const previous = entries[index];
+    const task = activityText(event.task_description) || (previous?.kind === 'worker' ? previous.task : '');
+    const report = activityText(event.worker_result) || (status === 'Failed' ? activityText(event.error) : '');
+    const worker: ActivityEntry = { kind: 'worker', scope, owner: role, status, report, task };
     if (index < 0) return [...entries, worker];
     const updated = entries.slice();
     updated[index] = worker;
@@ -118,6 +121,7 @@ function appendActivity(entries: ActivityEntry[], event: Record<string, unknown>
 }
 
 export function createActivityStream() {
+  const scopes = new Set<string>();
   const seen = new Set<string>();
   const nativeRuns = new Map<string, { streamed: boolean; step: string }>();
   const legacyResponses = new Map<string, string>();
@@ -132,6 +136,15 @@ export function createActivityStream() {
     const channel = activityText(event.channel) || activityText(event.type) || activityText(event.event);
     const owner = activityText(event.agent_name) || activityText(event.team_name) || activityText(event.delegated_agent) || 'Assistant';
     const scope = activityText(event.worker_run_id) || activityText(event.delegation_id);
+    // Recovery can begin with a scoped tool or log after the start frame.
+    if (scope && !scopes.has(scope) && (event.worker_role || event.delegated_agent)) {
+      scopes.add(scope);
+      const kind = activityText(event.step_type) || activityText(event.type) || channel;
+      if (!/^(worker|delegation)_(start|end)$/.test(kind)) {
+        const type = event.worker_run_id ? 'worker_start' : 'delegation_start';
+        entries = appendActivity(entries, { ...event, step_type: type }, 'agent_step', owner, scope, '');
+      }
+    }
     const previousLegacyStep = legacyStep;
     legacyStep = undefined;
     let reasoning = '';
