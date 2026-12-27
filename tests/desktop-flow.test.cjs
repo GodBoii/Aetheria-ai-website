@@ -5006,12 +5006,16 @@ test('the vault grid shows large images, first PDF pages and text snippets', asy
 
 for (const width of [1280, 390]) {
     test(`browser activity follows only the current run at ${width}px`, async t => {
-        let sendFrame, finish;
+        let sendFrame, startTool, finish;
         const { page, errors } = await fixture(t, { width, hasTouch: width === 390, finished: true,
             reducedMotion: width === 390 ? 'reduce' : 'no-preference', onChat({ body, emit, receipt }) {
             receipt({});
             const ids = { session_id: body.conversationId, message_id: body.id };
             sendFrame = fields => emit('browser_screenshot', { ...ids, ...fields });
+            startTool = (name, args) => emit('agent_step', {
+                id: body.id, conversationId: body.conversationId, type: 'tool_start', name,
+                tool: { tool_name: name, tool_args: args, tool_call_id: randomUUID() },
+            });
             finish = () => width === 390
                 ? emit('run_status', { conversationId: body.conversationId, messageId: body.id, status: 'failed' })
                 : emit('response', { id: body.id, content: 'Finished browsing.', done: true });
@@ -5088,17 +5092,42 @@ for (const width of [1280, 390]) {
         await page.waitForFunction(() => document.querySelector('.browser-frame img')?.naturalWidth > 0);
         const inline = { image_base64: screenshot.toString('base64'), mime_type: 'image/jpeg' };
         const pointer = await viewer.locator('.browser-pointer').elementHandle();
+        const glyph = viewer.locator('.browser-glyph');
+        assert.equal(await glyph.getAttribute('data-icon'), 'hand');
+        // Record the glyph at transition start without racing a short animation on slower test hosts.
+        await pointer.evaluate(node => {
+            node.addEventListener('transitionrun', () => {
+                node.dataset.travelIcon = node.querySelector('svg')?.dataset.icon;
+            }, { once: true });
+        });
+        startTool('click_coordinates', { x: 960, y: 180 });
+        await viewer.getByText('✦ Aetheria · Clicking', { exact: true }).waitFor();
+        assert.equal(await pointer.getAttribute('data-travel-icon'), width === 390 ? null : 'arrow');
+        assert.equal(await glyph.getAttribute('data-icon'), 'hand');
+        const position = () => pointer.evaluate(node => [node.style.left, node.style.top]);
+        assert.deepEqual(await position(), ['75%', '25%']);
+        startTool('drag_coordinates', { x: 320, y: 180, end_x: 640, end_y: 540 });
+        await viewer.getByText('✦ Aetheria · Dropped', { exact: true }).waitFor();
+        assert.deepEqual(await position(), ['50%', '75%']);
+        for (const direction of ['up', 'down']) {
+            startTool('scroll', { direction });
+            await viewer.locator(`[data-direction=${direction}] [data-icon=mouse]`).waitFor();
+            assert.deepEqual(await position(), ['95%', '50%']);
+            assert.equal(await glyph.evaluate(node => getComputedStyle(node.parentElement).animationName),
+                width === 390 ? 'none' : 'browser-scroll');
+        }
+        await viewer.getByText('1 of 1').waitFor();
         sendFrame({ ...inline, action: 'scroll', cursor: { x: 1, y: -1 } });
         await viewer.getByText('2 of 2').waitFor();
         const scrollLabel = viewer.locator('[data-parked=true] [data-reaction=scroll] .browser-pointer-label');
         await scrollLabel.waitFor();
-        assert.equal(await scrollLabel.innerText(), '✦ Aetheria · Scrolled');
-        assert.equal(await scrollLabel.evaluate(node => getComputedStyle(node.parentElement).animationName),
-            width === 390 ? 'none' : 'browser-scroll');
+        assert.equal(await scrollLabel.innerText(), '✦ Aetheria · Scrolled down');
+        assert.equal(await scrollLabel.evaluate(node => getComputedStyle(node.parentElement).animationName), 'none');
         assert.ok(await pointer.evaluate(node => node.isConnected));
         await page.keyboard.press('ArrowLeft');
         sendFrame({ ...inline, action: 'scroll' });
         await viewer.getByText('1 of 3').waitFor();
+        await viewer.locator('[data-reaction=click] [data-icon=hand]').waitFor();
         await viewer.getByRole('button', { name: 'Go live' }).press('Enter');
         await viewer.getByText('3 of 3').waitFor();
         await scrollLabel.waitFor();
