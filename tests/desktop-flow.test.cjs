@@ -864,9 +864,12 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
 });
 
 test('Creation restores rejected prompts and lets the user stop from the thought cloud', async t => {
-    let run;
+    let run, publish;
+    const ready = Promise.withResolvers();
     let cancelled = false;
-    const { page, errors } = await fixture(t, { finished: true, creation: true, onChat({ body, receipt }) {
+    const { page, errors } = await fixture(t, { finished: true, creation: true, onChat({ body, receipt, emit }) {
+        publish = emit;
+        if (run) ready.resolve();
         if (!run) receipt({ accepted: false, message: 'Already running' });
         else receipt({});
         run = { conversationId: body.conversationId, messageId: body.id };
@@ -891,7 +894,16 @@ test('Creation restores rejected prompts and lets the user stop from the thought
     assert.equal(await input.inputValue(), 'Sketch a scene');
     await input.press('Enter');
     await studio.locator('.thought-dots').waitFor();
+    await ready.promise;
+    const { messageId: id, conversationId } = run;
+    publish('conversation_title', { conversationId, title: 'Sunrise over Kyoto' });
+    publish('agent_step', { id, type: 'tool_start', tool: { tool_name: 'browser_control', tool_args: { action: 'scroll' } } });
+    const cloud = studio.locator('.thought');
+    await cloud.getByText('Sunrise over Kyoto').waitFor();
+    await cloud.getByText('Scrolling').waitFor();
+    publish('agent_step', { id: 'old-turn', type: 'tool_start', name: 'export_video' });
     await capture(page, 'creation-thinking');
+    assert.equal(await cloud.locator('small').innerText(), 'Scrolling');
     await studio.locator('.thought').click();
     await studio.locator('.conversation-scroll').waitFor();
     await studio.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -936,14 +948,18 @@ test('Creation keeps local files, notes and all chat types accessible in reduced
     assert.deepEqual(errors, []);
 });
 
-test('Creation mobile canvas places the cloud and response below Aetheria', async t => {
+test('Creation mobile canvas expands live activity into normal chat and reverses on pet taps', async t => {
     let finish;
+    const searching = Promise.withResolvers();
     const { page, errors } = await fixture(t, { width: 390, height: 844, hasTouch: true, finished: true,
         creation: true, reducedMotion: 'no-preference', onChat({ body, receipt, emit }) {
             receipt({});
             const { id, conversationId } = body;
             emit('reasoning_step', { id, step: 'Planning a slow push toward the ridge. The first light will reveal the valley below.' });
+            searching.resolve(() => emit('agent_step', { id, type: 'tool_start', tool_call_id: 'stock',
+                tool: { tool_name: 'search_stock_video', tool_args: { query: 'private argument' } } }));
             finish = () => {
+                emit('agent_step', { id, type: 'tool_end', name: 'search_stock_video', tool_call_id: 'stock' });
                 emit('media_generated', { id, conversationId, artifactId: creationVideoId, mediaType: 'video',
                     mediaUrl: creationVideoUrl, creationRevision: 'v1' });
                 emit('response', { id, content: 'Your sunrise sequence is ready. The camera glides over the ridge as the mist clears.\n\n```video\n' + creationVideoId + '\n```', streaming: true });
@@ -964,52 +980,65 @@ test('Creation mobile canvas places the cloud and response below Aetheria', asyn
     const pet = studio.locator('.creation-pet');
     const pos = await pet.boundingBox();
     assert.ok(Math.abs(pos.x + pos.width / 2 - 195) < 2);
-    await studio.getByRole('button', { name: 'Notes', exact: true }).tap();
     await studio.getByRole('button', { name: 'Add canvas note' }).tap();
     await studio.getByLabel('Canvas note', { exact: true }).fill('Use natural light');
     await capture(page, 'creation-phone-notes');
-    await studio.getByRole('button', { name: 'Close Notes' }).tap();
+    assert.ok(await input.isVisible());
     await input.fill('Film a sunrise over misty mountains');
     await studio.getByRole('button', { name: 'Send message' }).tap();
-    const cloud = studio.locator('.thought');
-    await cloud.waitFor();
-    assert.ok(await cloud.evaluate(el => el.getAnimations().length > 0));
-    await cloud.evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
-    const reasoning = studio.locator('.reasoning-summary');
-    await reasoning.waitFor();
+    const pill = studio.locator('.creation-progress');
+    const pane = studio.locator('.conversation-scroll');
+    await pill.getByText('Thinking').waitFor();
+    const search = await searching.promise;
+    search();
+    await pill.getByText('Searching stock footage').waitFor();
+    assert.ok(!(await pill.innerText()).includes('private argument'));
+    assert.ok((await pet.boundingBox()).y < (await pill.boundingBox()).y);
+    assert.equal(await pane.isVisible(), false);
     await capture(page, 'creation-phone-thinking');
-    assert.ok((await pet.boundingBox()).y < (await cloud.boundingBox()).y);
-    assert.ok((await cloud.boundingBox()).y < (await reasoning.boundingBox()).y);
-    await reasoning.tap();
+    await pill.tap();
+    await page.waitForFunction(() => document.querySelector('.conversation-scroll[data-spreading]'));
+    await page.screenshot({ path: path.join(screenshots, 'creation-phone-wave.png'), animations: 'allow' });
+    await pet.tap();
+    await studio.locator('.creation-progress:not([data-spreading])').waitFor();
+    await pill.tap();
+    await studio.locator('.conversation-scroll:not([data-spreading])').waitFor();
+    assert.equal(await pill.isVisible(), false);
+    await studio.locator('.reasoning-summary').tap();
     await studio.getByText(/Planning a slow push/).waitFor();
+    finish();
+    await pane.getByText(/Your sunrise sequence/).waitFor();
+    await capture(page, 'creation-phone-reasoning');
+    await studio.locator('.reasoning-summary').tap();
     await studio.locator('.reasoning-disclosure').evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true })
         .filter(a => a.effect.getTiming().iterations === 1).map(a => a.finished)));
-    await capture(page, 'creation-phone-reasoning');
-    await reasoning.tap();
-    finish();
-    await studio.getByRole('button', { name: 'Follow up' }).waitFor();
-    await studio.getByText(/Your sunrise sequence/).waitFor();
-    assert.equal(await page.locator('.unified-notification-container.has-notifications').count(), 0);
     await capture(page, 'creation-phone-output');
+    await pet.tap();
+    await pill.getByText('Your sunrise sequence is ready.').waitFor();
+    await studio.locator('.creation-progress:not([data-spreading])').waitFor();
+    await capture(page, 'creation-phone-result');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     for (const [width, height] of [[320, 568], [430, 932], [844, 390], [768, 1024]]) {
         await page.setViewportSize({ width, height });
+        await pill.tap();
+        await pane.waitFor();
+        assert.equal(await pane.getAttribute('data-spreading'), null);
         await capture(page, 'creation-output-' + width);
-        assert.equal(await studio.locator('.conversation-scroll').evaluate(el => el.scrollTop), 0);
-        const bounds = await studio.getByRole('button', { name: 'Follow up' }).boundingBox();
-        assert.ok(bounds.y + bounds.height <= height && bounds.x + bounds.width <= width);
         assert.ok(await studio.evaluate(el => el.scrollWidth <= el.clientWidth));
-        assert.ok(await studio.locator('.conversation-scroll').evaluate(el => el.clientHeight > 100 && el.scrollWidth <= el.clientWidth));
+        assert.ok(await pane.evaluate(el => el.clientHeight > 100 && el.scrollWidth <= el.clientWidth));
+        await pet.tap();
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await studio.getByRole('button', { name: 'Content', exact: true }).tap();
     await studio.getByText('Generated Video', { exact: true }).waitFor();
     await studio.getByRole('button', { name: 'Close Content' }).tap();
-    await cloud.tap();
-    await studio.getByRole('button', { name: 'Close Your prompt' }).tap();
-    await studio.getByRole('button', { name: 'Follow up' }).tap();
-    await input.waitFor();
-    await capture(page, 'creation-phone-followup');
-    assert.ok(await input.evaluate(el => el === document.activeElement));
+    await pill.tap();
+    await input.fill('Change the framing');
+    await studio.getByRole('button', { name: 'Send message' }).tap();
+    await studio.locator('.conversation-user-message').getByText('Change the framing').waitFor();
+    assert.equal(await pill.isVisible(), false);
+    await pet.tap();
+    await pill.getByText('Thinking').waitFor();
     assert.deepEqual(errors, []);
 });
 
@@ -1043,7 +1072,6 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     assert.equal(await composer.getAttribute('placeholder'), 'Describe a video…');
     assert.equal(await viewer.count(), 0);
     await capture(page, 'creation-mobile-composer');
-    await studio.getByRole('button', { name: 'Ideas', exact: true }).tap();
     const kinetic = studio.getByRole('button', { name: /Kinetic typography/ });
     assert.equal(await kinetic.evaluate(button => button.parentElement.getAnimations({ subtree: true }).length), 0);
     await kinetic.tap();
@@ -1145,7 +1173,7 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     await clickComposerAction(studio, 'View chat history');
     await page.getByText('Saved trailer', { exact: true }).click();
     await page.getByRole('button', { name: 'Open in Creation Workspace' }).click();
-    await studio.getByRole('button', { name: 'Video Canvas', exact: true }).waitFor();
+    await studio.locator('.creation-progress').waitFor();
     await opener.tap();
     await menu.getByRole('button', { name: 'Video Canvas', exact: true }).tap();
     const library = viewer.getByRole('list', { name: 'Videos in this chat' });
@@ -1172,6 +1200,7 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     await studio.getByTitle(/Hold the final title/).waitFor();
     assert.equal(calls.some(call => call.event === 'send_message'), false);
     await studio.getByRole('button', { name: 'Send message' }).tap();
+    await studio.locator('.creation-progress').tap();
     await studio.locator('.conversation-response').getByText('Fixture', { exact: false }).waitFor();
     const revision = calls.find(call => call.event === 'send_message');
     assert.equal(revision.body.agent_mode, 'creation');
