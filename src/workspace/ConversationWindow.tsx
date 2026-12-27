@@ -40,6 +40,8 @@ import '../creation/creation-desktop.css';
 import '../creation/creation-mobile.css';
 import '../creation/creation-canvas.css';
 import '../creation/mobile-canvas.css';
+import { creationTitle, liveCaption, resultCaption } from '../creation/creation-caption';
+import { useLiquidActivity } from '../creation/useLiquidActivity';
 import { CreationCloud } from '../creation/CreationCloud';
 import { useCanvasNotes } from '../creation/CanvasNotes';
 
@@ -166,7 +168,7 @@ export function ConversationWindow({
   const turns = queuedTurn ? [...run.turns, queuedTurn] : run.turns;
   const activeTurnId = run.activeTurnId ?? queuedTurn?.id;
   const latestId = turns.at(-1)?.id;
-  const { scroll, thread, prepareSend, followLatest } = useThreadScroll(visible && !mobileCreation, true, latestId, composerOrigin);
+  const { scroll, thread, prepareSend, followLatest } = useThreadScroll(visible, true, latestId, composerOrigin);
 
   function handlePrompt(promptId: string) {
     handled.current = promptId;
@@ -234,28 +236,30 @@ export function ConversationWindow({
     onHome();
   }
   const lastTurn = turns.at(-1);
-  const notes = useCanvasNotes();
-  const [sheet, setSheet] = useState<'ideas' | 'notes' | 'prompt'>();
-  const [previousTurns, setPreviousTurns] = useState(false);
   const mobileStart = mobileCreation && !lastTurn && run.readStatus === 'ready';
-  useEffect(() => {
-    if (!mobileCreation || !visible) setSheet(undefined);
-  }, [mobileCreation, visible]);
+  const chat = useLiquidActivity(mobileCreation && visible, scroll);
+  const canvasNotes = useCanvasNotes(mobileCreation, chat.open ? chat.toggle : undefined);
+  const mobileChat = mobileCreation && (chat.open || run.readStatus !== 'ready');
   useLayoutEffect(() => {
-    if (!mobileCreation || !visible) return;
-    // A new card starts at its heading. Let the reader control scrolling as it grows.
-    if (run.questions || run.plan || lastTurn?.error) followLatest();
-    else scroll.current?.scrollTo(0, 0);
-  }, [latestId, mobileCreation, visible, run.questions, run.plan, lastTurn?.error]);
+    if (mobileChat) followLatest();
+  }, [latestId, mobileChat, run.questions, run.plan, lastTurn?.error]);
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const [drawer, setDrawer] = useState<'activity' | 'preview'>();
   const [cloudOrigin, setCloudOrigin] = useState<DOMRect>();
   const [followUp, setFollowUp] = useState(false);
   const busy = Boolean(queuedTurn) || run.state !== 'ready';
-  const composing = !lastTurn || followUp || Boolean((!busy && videoNotes.length) || lastTurn.error || localError);
-  const thought = !composing && lastTurn
-    ? lastTurn.prompt || (mobileCreation && !lastTurn.files.length && !lastTurn.links?.length ? 'Saved creation' : 'Attached context')
-    : '';
+  const composing = mobileCreation ? mobileChat || !busy :
+    !lastTurn || followUp || Boolean((!busy && videoNotes.length) || lastTurn.error || localError);
+  const thought = desktopViewer && !composing ? creationTitle(run.title || resume?.title || '', turns[0]) : '';
+  const caption = !creation || !lastTurn ? '' : run.questions || run.plan ? 'Needs your answer'
+    : run.state === 'stopping' ? 'Stopping' : busy ? liveCaption(lastTurn, mobileCreation)
+    : mobileCreation ? resultCaption(lastTurn) : '';
+  const files = lastTurn?.files ?? [];
+  function activatePet() {
+    if (mobileCreation && (lastTurn || chat.open)) chat.toggle();
+    else if (desktopViewer && busy) setDrawer('activity');
+    else compose();
+  }
   const activity = desktopViewer && drawer === 'activity';
   const previewOpen = desktopViewer && drawer === 'preview';
   const openHistory = () => onOpenHistory(creation ? 'creation' : coder ? 'coder' : undefined);
@@ -324,7 +328,6 @@ export function ConversationWindow({
       setViewerExpanded(false);
       setDrawer(undefined);
       setFollowUp(true);
-      setSheet(undefined);
       setDraft(current => current ? current + '\n' + prompt : prompt);
     });
     input.focus();
@@ -410,12 +413,16 @@ export function ConversationWindow({
     <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons}
       aria-label={creation ? 'Creation Workspace' : 'Aetheria conversation'} data-creation={desktopViewer || undefined}
       onKeyDown={event => {
+        if (chat.open && event.key === 'Escape' && !event.defaultPrevented && !mobileViewer && !showContent) {
+          event.preventDefault();
+          chat.toggle();
+        }
         if (activity && event.key === 'Escape' && !event.defaultPrevented) {
           setDrawer(undefined);
           workspace.current?.querySelector<HTMLButtonElement>('.creation-activity')?.focus();
         }
       }}
-      data-mobile-start={mobileStart || undefined} data-composing={creation && composing || undefined} data-activity={activity || undefined}
+      data-mobile-chat={mobileChat || undefined} data-mobile-start={mobileStart && !mobileChat || undefined} data-composing={creation && composing || undefined} data-activity={activity || undefined}
       data-creation-desktop={desktopViewer || undefined} data-creation-mobile={mobileCreation || undefined} hidden={!visible}>
       <HomeDock avatarUrl={avatarUrl} visible={visible} inactive={expanded}
         creationActive={creationMode} onOpen={(panel, origin) => dockActions[panel](origin)} />
@@ -424,22 +431,39 @@ export function ConversationWindow({
         <h1 ref={heading} tabIndex={-1}><button type="button" className="creation-mode-pill" aria-label="Close Creation Workspace" onClick={event => {
           closeMobileWorkspace(waveOrigin(event.currentTarget, event.detail ? event : undefined));
         }}><span><HomeIcon name="creation" /> Creation Workspace <HomeIcon name="close" /></span></button></h1>
-        <CreationWorkMenu hasVideo={mobileVideos.size > 0} onSelect={setMobileView}
-          onNotes={() => setSheet('notes')} onHistory={openHistory} onNew={onNewCreation}
-          onOpen={() => { if (savedVideos.unavailable) savedVideos.retry(); }} />
       </header> : !desktopViewer && <header className="conversation-topbar">
         <div className="chat-heading">
           <h1 ref={heading} tabIndex={-1}>{run.title || resume?.title || turns[0]?.prompt || project?.project_name || (coder ? 'Coder Workspace' : 'Conversation')}</h1>
           {actions}
         </div>
       </header>}
+      {mobileCreation && <div className="mobile-creation-bar">
+        <CreationWorkMenu hasVideo={mobileVideos.size > 0} onSelect={setMobileView}
+          onHistory={openHistory} onNew={onNewCreation}
+          onOpen={() => { if (savedVideos.unavailable) savedVideos.retry(); }} />
+        <button type="button" onClick={() => setShowContent(true)}><HomeIcon name="archive" />Content</button>
+        {canvasNotes.button}
+        {chat.open && actions}
+        <button type="button" aria-expanded={chat.open} onClick={chat.toggle}><HomeIcon name="chats" />Activity</button>
+      </div>}
       {creation && !expanded && <>
-        {desktopViewer && notes.board}
-        {visible && <CreationCloud origin={cloudOrigin} running={busy}
-          prompt={thought}
-          onPrompt={mobileCreation ? () => setSheet('prompt') : undefined}
-          attachment={lastTurn?.files.map(file => file.name).join(', ') ?? ''}
-          onActivate={busy ? mobileCreation ? followLatest : () => setDrawer('activity') : compose} />}
+        {desktopViewer && canvasNotes.board}
+        {visible && <CreationCloud origin={cloudOrigin} running={busy} prompt={thought} caption={caption}
+          mobileOpen={mobileCreation && (lastTurn || chat.open) ? chat.open : undefined}
+          completed={mobileCreation && Boolean(lastTurn && !busy && !lastTurn.error)}
+          onActivate={activatePet} />}
+      </>}
+      {mobileCreation && <>
+        {mobileStart && !mobileChat && <div className="mobile-creation-start">
+          <div className="creation-invite">What shall we <em>create?</em></div>
+          {start}
+        </div>}
+        {lastTurn && <button ref={chat.pill} type="button" className="creation-progress"
+          inert={mobileChat} aria-expanded={chat.open} onClick={chat.toggle}>
+          <strong>Aetheria <HomeIcon name="right" /></strong>
+          <span role="status" aria-atomic="true">{caption}</span>
+        </button>}
+        <div className="mobile-note-layer" hidden={mobileChat}>{canvasNotes.board}</div>
       </>}
       <div className="conversation-body">
       {desktopViewer && <CreationPreview request={request} conversationId={id} videos={restore && savedVideos.loading ? [] : [...videos.values()]} active={visible}
@@ -452,7 +476,7 @@ export function ConversationWindow({
               Content
             </button>
             <div className="creation-tools" ref={setToolsHost} />
-            {notes.button}
+            {canvasNotes.button}
             <button type="button" aria-expanded={previewOpen} onClick={() => setDrawer(previewOpen ? undefined : 'preview')}>
               {videos.size ? 'Video Canvas' : 'Ideas'}
             </button>
@@ -462,28 +486,23 @@ export function ConversationWindow({
             {busy && <button type="button" onClick={stop} disabled={run.state === 'stopping'}>Stop</button>}
           </>, onExpand: setViewerExpanded, onClose: closeDesktop,
           onSkillChanged: setActiveSkill, skillRequest, selectedSkillId: activeSkill?.id }} />}
-      <div className="conversation-scroll" ref={scroll} hidden={mobileStart || (desktopViewer && !activity)}
-        inert={expanded}>
+      <div className="conversation-scroll" ref={scroll} hidden={desktopViewer && !activity}
+        inert={expanded || (mobileCreation && !mobileChat)}>
         <Activity mode={visible ? 'visible' : 'hidden'}>
         <div ref={thread} className="conversation-thread" aria-label="Messages">
-          {activity && !turns.length && run.readStatus === 'ready' && <p>Sent prompts and replies will appear here.</p>}
+          {(activity || mobileChat) && !turns.length && run.readStatus === 'ready' && <p>Sent prompts and replies will appear here.</p>}
           {activity && (localError || run.notice) && <p role="alert">{localError || run.notice}</p>}
-          {creation && actions && <div className="chat-heading">{actions}</div>}
-          {mobileCreation && turns.length > 1 && <button type="button" className="creation-earlier"
-            aria-expanded={previousTurns} onClick={() => {
-              setPreviousTurns(!previousTurns);
-              if (!previousTurns) requestAnimationFrame(() => scroll.current?.scrollTo(0, 0));
-            }}>{previousTurns ? 'Hide earlier turns' : 'Earlier turns'}</button>}
+          {desktopViewer && actions && <div className="chat-heading">{actions}</div>}
           {run.readStatus === 'loading' && <p role="status">Loading conversation…</p>}
           {run.readStatus === 'error' && <button type="button" onClick={run.retryRead}>Retry loading conversation</button>}
           {turns.map(turn => (
-            <section className="conversation-turn" key={turn.id} hidden={mobileCreation && !previousTurns && turn !== lastTurn}>
-              {(!mobileCreation || turn !== lastTurn || composing) && (turn.prompt || turn.links?.length || turn.files.length > 0) && <div className="conversation-user-message" data-latest-prompt={turn.id === latestId || undefined}>
+            <section className="conversation-turn" key={turn.id}>
+              {(turn.prompt || turn.links?.length || turn.files.length > 0) && <div className="conversation-user-message" data-latest-prompt={turn.id === latestId || undefined}>
                 <SentLinks links={turn.links} />
                 {turn.prompt && <p>{turn.prompt}</p>}
                 <ComposerAttachments files={turn.files} theme={theme} />
               </div>}
-              {(!mobileCreation || turn !== lastTurn || composing) && <PromptActions prompt={turn.prompt} actions={replyActions} />}
+              <PromptActions prompt={turn.prompt} actions={replyActions} />
               <div className="conversation-response">
                 <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === activeTurnId}
                   browserFrames={visible && turn.id === run.activeTurnId ? run.browserFrames : undefined}
@@ -536,19 +555,19 @@ export function ConversationWindow({
       </div>
       </div>
       <footer className="conversation-composer-slot" ref={composerSlot} inert={expanded}>
-        {(desktopViewer || mobileStart) && <div className="creation-invite">What shall we <em>create?</em></div>}
+        {desktopViewer && <div className="creation-invite">What shall we <em>create?</em></div>}
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}</p>}
         {!activity && (localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
-        {mobileCreation && <span className="app-sr-only" role="status">
-          {busy ? 'Aetheria is working' : lastTurn?.answer && !lastTurn.error ? 'Response ready' : ''}
-        </span>}
-        {mobileCreation && !composing && <div className="mobile-creation-actions">
-          <button type="button" onClick={() => setShowContent(true)}><HomeIcon name="archive" />Content</button>
-          {busy ? <button type="button" onClick={stop} disabled={run.state === 'stopping'}>
-            <span className="stop-mark" />{run.state === 'stopping' ? 'Stopping…' : 'Stop'}
-          </button> : <button type="button" onClick={compose}><HomeIcon name="edit" />Follow up</button>}
+        {mobileCreation && !composing && <div className="mobile-creation-run">
+          <button type="button" aria-label="View request in Activity" onClick={chat.toggle}>
+            <span>{lastTurn?.prompt || 'View request'}</span>
+            {!!files.length && <small>{files[0].name}{files.length > 1 && ' +' + (files.length - 1)}</small>}
+          </button>
+          <button type="button" onClick={stop} disabled={run.state === 'stopping'}>
+            {run.state === 'stopping' ? 'Stopping…' : 'Stop'}
+          </button>
         </div>}
-        <ChatComposer request={request} toolsHost={toolsHost} active={composerActive && (!creation || (composing && !activity)) && !sheet && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
+        <ChatComposer request={request} toolsHost={toolsHost} active={composerActive && (!creation || (composing && !activity)) && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
           inputRef={composerInput} placeholder={mobileCreation ? 'Describe a video…' : desktopViewer ? 'Describe a video or edit…' : undefined}
           allowPlan={!creation || desktop} creationDesktop={desktopViewer}
           onFilesChange={creation ? setDraftFiles : undefined}
@@ -575,8 +594,10 @@ export function ConversationWindow({
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async (input, bounds) => {
             if (creation) {
-              setPreviousTurns(false);
-              setCloudOrigin(bounds);
+              if (mobileCreation) {
+                canvasNotes.fold();
+                if (chat.open) prepareSend(bounds);
+              } else setCloudOrigin(bounds);
               setDrawer(undefined);
               setFollowUp(false);
             } else prepareSend(bounds);
@@ -598,27 +619,11 @@ export function ConversationWindow({
           }}
           onStop={stop} onNewChat={creation ? onNewCreation : goHome} onOpenHistory={openHistory}
           onOpenContent={desktopViewer ? undefined : () => setShowContent(true)} />
-        {mobileStart && <div className="mobile-creation-shortcuts">
-          <button type="button" onClick={() => setSheet('ideas')}><HomeIcon name="creation" />Ideas</button>
-          <button type="button" onClick={() => setShowContent(true)}><HomeIcon name="archive" />Content</button>
-          <button type="button" onClick={() => setSheet('notes')}><HomeIcon name="edit" />Notes</button>
-        </div>}
         <ReplyActionFeedback actions={replyActions} />
       </footer>
       {mobileViewer && <MobileCreationViewer request={request} conversationId={id} view={mobileViewer} videos={[...mobileVideos.values()]}
         videoRequest={videoRequest} running={run.state !== 'ready'} onSelect={id => setVideoRequest({ id })}
         onStage={stageNote} onClose={() => setMobileView(undefined)} />}
-      {mobileCreation && sheet && <SecondaryDialog title={sheet === 'ideas' ? 'Ideas' : sheet === 'notes' ? 'Notes' : 'Your prompt'}
-        onClose={() => setSheet(undefined)}>
-        {sheet === 'ideas' ? start : sheet === 'notes' ? <>
-          {notes.button}{notes.board}
-        </> : lastTurn && <>
-          <p className="mobile-full-prompt">{lastTurn.prompt}</p>
-          <SentLinks links={lastTurn.links} />
-          <ComposerAttachments files={lastTurn.files} theme={theme} />
-          <PromptActions prompt={lastTurn.prompt} actions={replyActions} />
-        </>}
-      </SecondaryDialog>}
       {showContent && creation && <SecondaryDialog title="Content" onClose={() => setShowContent(false)}>
         {turns.length || restore ? <SessionContent id={run.conversationId} request={request} theme={theme}
           draftFiles={draftFiles} liveTurns={turns} /> : draftFiles.length
