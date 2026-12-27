@@ -79,7 +79,8 @@ body:has(.unified-notification-container.has-notifications) [data-creation-deskt
         overflow-wrap: anywhere;
     }
     & small {
-        font-size: 12px;
+        color: var(--home-muted);
+        font-size: 13px;
         font-weight: 500;
         max-width: 100%;
         text-overflow: ellipsis;
