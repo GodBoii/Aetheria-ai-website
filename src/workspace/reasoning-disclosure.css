@@ -177,6 +177,56 @@
 .reasoning-tool-row .t-acc-chevron { margin-inline-start: auto; }
 .activity-worker > summary .t-acc-chevron { margin-inline-start: 0; }
 .activity-worker > summary strong { font-weight: 600; text-transform: capitalize; }
+[data-specialist="coder"] { --agent-ink: #6940b9; }
+[data-specialist="computer"] { --agent-ink: #1264a6; }
+[data-specialist="creation"] { --agent-ink: #ae347d; }
+[data-specialist="cyber"] { --agent-ink: #127154; }
+.reasoning-disclosure[data-theme="dark"] {
+  & [data-specialist="coder"] { --agent-ink: #bda5ff; }
+  & [data-specialist="computer"] { --agent-ink: #83caff; }
+  & [data-specialist="creation"] { --agent-ink: #f6a4d2; }
+  & [data-specialist="cyber"] { --agent-ink: #81d9bb; }
+}
+.reasoning-disclosure [data-specialist] > summary.reasoning-tool-row {
+  min-block-size: 36px;
+  padding: 2px 6px;
+  font-size: 13px;
+  &:hover { background: var(--reasoning-hover); }
+  & > svg, & .specialist-indicator { color: var(--agent-ink); }
+  & strong { flex: 0 0 76px; }
+  & small { flex: 1; min-width: 0; font-size: inherit; }
+  @media (max-width: 600px) {
+    min-block-size: 42px;
+    font-size: 12px;
+    gap: 6px;
+    & strong { flex-basis: 66px; }
+  }
+}
+.specialist-indicator { display: flex; align-items: center; justify-content: center; flex: 0 0 14px; gap: 2px; }
+[data-state="Working"] > summary .specialist-indicator {
+  & i, &::before, &::after {
+    content: "";
+    width: 2px;
+    height: 7px;
+    border-radius: 2px;
+    background: currentColor;
+    @media (prefers-reduced-motion: no-preference) { animation: specialist-pulse 1.25s ease-in-out infinite; }
+  }
+  & i { height: 12px; animation-delay: -.24s; }
+  &::after { animation-delay: -.5s; }
+}
+@keyframes specialist-pulse { 50% { transform: scaleY(.4); } }
+[data-state="Completed"] > summary .specialist-indicator::after {
+  content: "";
+  width: 5px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+[data-specialist]:is([data-state="Failed"], [data-state="Timed out"]) > summary small {
+  color: light-dark(#aa302f, #ff9994);
+}
 .reasoning-tool-status { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 .reasoning-tool-status::before {
   content: '';
