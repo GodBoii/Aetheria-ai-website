@@ -8,6 +8,7 @@ import { HomeIcon } from '../home/HomeIcon';
 import './history.css';
 
 interface HistoryWindowProps {
+  preferredWorkspace?: 'creation' | 'coder' | 'computer';
   request: ApiRequest;
   theme: 'dark' | 'light';
   initialSessionId?: string;
@@ -218,7 +219,7 @@ function useLibrary(request: ApiRequest, view: 'recent' | 'archived', enabled: b
   return { pageState, loadPage };
 }
 
-export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, onDeleted, initialSessionId, resumeOpenChat }: HistoryWindowProps) {
+export function HistoryWindow({ preferredWorkspace, request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, onDeleted, initialSessionId, resumeOpenChat }: HistoryWindowProps) {
   const [expanded, setExpanded] = useState(false);
   const [revision, setRevision] = useState(0);
   const archiveId = useId();
@@ -280,6 +281,8 @@ export function HistoryWindow({ request, theme, onClose, onUseContext, onOpenCod
   function rows({ pageState, loadPage }: ReturnType<typeof useLibrary>, archived: boolean) {
     const page = pageState.page;
     const items = visibleSessions.filter(item => item.archived === archived);
+    if (preferredWorkspace) items.sort((a, b) =>
+      Number(b.workspace === preferredWorkspace) - Number(a.workspace === preferredWorkspace));
     return <>
       <ul>
         {items.map(session => <HistoryRow request={request} refresh={refresh} clickDelay={clickDelay} session={session} key={session.id}
