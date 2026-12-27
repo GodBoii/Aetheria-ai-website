@@ -19,6 +19,7 @@ import { PlanReviewForm } from '../workspace/PlanReviewForm';
 import { QuestionForm } from '../workspace/QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from '../workspace/ReplyActions';
 import { ChatActions, SentLinks } from './ChatActions';
+import { OpenChat } from './chat-links';
 import { HistoryReply } from './HistoryReply';
 import { historyError, parseHistoryFiles, parseHistoryTranscript, type HistorySession, type HistoryTranscript } from './history-data';
 
@@ -87,13 +88,16 @@ export function HistoryReader({ onChange, sessionId, session, titleOverride, req
   const tools = useContext(ToolPreferences)?.values ?? defaultTools;
   const details = transcript.kind === 'ready' ? transcript.value : null;
   const title = titleOverride ?? session?.title ?? details?.title ?? 'Conversation';
+  const openChat = useContext(OpenChat);
   const workspace = details?.workspace ?? session?.workspace;
+  const parentId = details?.parentId;
+  const localCoder = details?.localCoder || session?.localCoder;
   const project = details?.project ?? session?.project;
   const openCreation = workspace === 'creation' ? onOpenCreation : undefined;
   const resume = workspace === 'coder' ? onOpenCoder : openCreation;
-  const canReply = details !== null && workspace !== 'computer' && !resume;
+  const canReply = details !== null && !details.pending && !localCoder && workspace !== 'computer' && !resume;
   const run = useConversation({
-    request, conversationId: sessionId, restore: false, coder: workspace === 'coder', creation: workspace === 'creation',
+    request, conversationId: sessionId, restore: false, cyber: workspace === 'cyber', coder: workspace === 'coder', creation: workspace === 'creation',
     context: noContext, tools, visible: true, enabled: canReply, catchupActiveOnly: true,
   });
   const latestId = run.turns.at(-1)?.id;
@@ -224,8 +228,13 @@ export function HistoryReader({ onChange, sessionId, session, titleOverride, req
             </button>}
             {earlierError && <p className="history-error" role="alert">{earlierError}</p>}
             {workspace && <p className="history-workspace">
-              {workspace === 'creation' ? 'Creation Workspace' : workspace === 'coder' ? 'Coder Workspace' : 'Computer Workspace'}
+              {workspace[0].toUpperCase() + workspace.slice(1)} Workspace
               {project ? ` · ${project}` : ''}
+            </p>}
+            {(details.parentId || details.pending) && <p className="history-delegation">
+              {details.pending === 'PAUSED' ? 'Waiting for your reply. ' : details.pending && 'Task in progress. '}
+              {openChat && parentId && parentId !== sessionId &&
+                <button type="button" onClick={() => openChat(parentId)}>Open original chat</button>}
             </p>}
             {details.turns.length === 0 && run.turns.length === 0 && <p className="history-state">This session has no conversation history.</p>}
             {details.turns.map(({ id, question, answer, activity, error, retryId, retryPlan }, index) => (
@@ -287,7 +296,8 @@ export function HistoryReader({ onChange, sessionId, session, titleOverride, req
         )}
       </div>
       {details && workspace === 'computer' && <p className="history-desktop-only">Open in Computer Workspace on the Aetheria desktop app</p>}
-      {details && resume && <footer className="history-reply" inert={showContent}>
+      {details && localCoder && <p className="history-desktop-only">Continue this local project in the Aetheria desktop app.</p>}
+      {details && !details.pending && !localCoder && resume && <footer className="history-reply" inert={showContent}>
         <div className="history-reply-pill workspace-resume">
           <span className="history-reply-particles" aria-hidden="true" />
           <button className="history-reply-trigger" type="button" onClick={() => resume(sessionId)}>
