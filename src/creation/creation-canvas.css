@@ -1,4 +1,4 @@
-.aetheria-home[data-creation-desktop] .creation-dock {
+.aetheria-home:is([data-creation-desktop], [data-creation-mobile]) .creation-dock {
     position: fixed;
     inset: 0;
     pointer-events: none;
@@ -20,11 +20,11 @@
         height: 116px;
     }
 }
-body:has(.unified-notification-container.has-notifications) .creation-dock .creation-pet {
+body:has(.unified-notification-container.has-notifications) [data-creation-desktop] .creation-dock .creation-pet {
     visibility: hidden;
 }
 
-.aetheria-home[data-creation-desktop] .creation-dock {
+.aetheria-home:is([data-creation-desktop], [data-creation-mobile]) .creation-dock {
     & .thought {
         pointer-events: auto;
         position: absolute;
@@ -144,7 +144,7 @@ body:has(.unified-notification-container.has-notifications) .creation-dock .crea
     }
 }
 
-[data-creation-desktop][data-theme="dark"] .creation-pet .pet-particles { filter: invert(1) brightness(1.1); }
+[data-theme="dark"] .creation-pet .pet-particles { filter: invert(1) brightness(1.1); }
 .creation-board { position: absolute; inset: 76px 16px 16px var(--creation-left); }
 .scratch-note {
   position: absolute;
@@ -242,7 +242,7 @@ body:has(.unified-notification-container.has-notifications) .creation-dock .crea
   .aetheria-home[data-creation-desktop] .home-composer.chat-composer { overflow: auto; }
 }
 
-.aetheria-home[data-creation-desktop] .creation-dock button:hover { background: transparent; }
+.aetheria-home:is([data-creation-desktop], [data-creation-mobile]) .creation-dock button:hover { background: transparent; }
 .creation-dock button:focus-visible { outline: 2px solid var(--home-text); }
 .creation-viewer-tools button .home-icon-solid { display: none; }
 .creation-viewer-tools button .home-icon-outline { display: block; }
