@@ -39,7 +39,8 @@ function NoteCard({ note, update, remove }: {
 }
 
 // Each ConversationWindow owns its notes. They never enter the send payload.
-export function useCanvasNotes() {
+export function useCanvasNotes(mobile = false, onOpen?: () => void) {
+  const [folded, setFolded] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
   const next = useRef(0);
   const board = useRef<HTMLDivElement>(null);
@@ -50,14 +51,16 @@ export function useCanvasNotes() {
     setNotes(current => [...current, { id, x: x ?? offset, y: y ?? offset, text: '' }]);
     requestAnimationFrame(() => board.current?.querySelector<HTMLTextAreaElement>('section:last-child textarea')?.focus());
   }
+  const hidden = mobile && folded && notes.length > 0;
   return {
-    button: <button type="button" ref={trigger} aria-label="Add canvas note" title="Add a private note for this session" onClick={() => add()}>
+    fold: () => setFolded(true),
+    button: <button type="button" ref={trigger} aria-label={hidden ? 'Show canvas notes' : 'Add canvas note'} aria-pressed={mobile ? Boolean(notes.length && !hidden) : undefined} title="Add a private note for this session" onClick={() => { onOpen?.(); setFolded(false); if (!hidden) add(); }}>
       <svg fill="none" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" strokeLinecap="round">
         <path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6"/>
         <path d="m9 15 1-4 8.2-8.2a2.1 2.1 0 0 1 3 3L13 14zM16.5 4.5l3 3"/>
-      </svg>Note
+      </svg>{!mobile && 'Note'}
     </button>,
-    board: <div className="creation-board" ref={board} onDoubleClick={event => {
+    board: <div className="creation-board" hidden={hidden} ref={board} onDoubleClick={event => {
       if (event.target === event.currentTarget) add(event.nativeEvent.offsetX - 20, event.nativeEvent.offsetY - 16);
     }}>
       {notes.map(note => <NoteCard key={note.id} note={note}
