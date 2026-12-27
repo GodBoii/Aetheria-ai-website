@@ -38,6 +38,9 @@ import './conversation.css';
 import '../creation/creation.css';
 import '../creation/creation-desktop.css';
 import '../creation/creation-mobile.css';
+import '../creation/creation-canvas.css';
+import { CreationCloud } from '../creation/CreationCloud';
+import { useCanvasNotes } from '../creation/CanvasNotes';
 
 interface Props {
   request: ApiRequest;
@@ -62,7 +65,7 @@ interface Props {
   selected: readonly SelectedChat[];
   onSelect: (selection: readonly SelectedChat[]) => void;
   onOpenAccount: (origin?: WaveOrigin) => void;
-  onOpenHistory: () => void;
+  onOpenHistory: (workspace?: 'creation' | 'coder' | 'computer') => void;
   onOpenTasks: () => void;
   onOpenCoder: (conversationId: string, origin?: WaveOrigin) => void;
   onOpenCreation: (origin?: WaveOrigin) => void;
@@ -230,6 +233,36 @@ export function ConversationWindow({
     onHome();
   }
   const lastTurn = turns.at(-1);
+  const notes = useCanvasNotes();
+  const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
+  const [drawer, setDrawer] = useState<'activity' | 'preview'>();
+  const [cloudOrigin, setCloudOrigin] = useState<DOMRect>();
+  const [followUp, setFollowUp] = useState(false);
+  const busy = Boolean(queuedTurn) || run.state !== 'ready';
+  const composing = !lastTurn || followUp || Boolean((!busy && videoNotes.length) || lastTurn.error || localError);
+  const activity = desktopViewer && drawer === 'activity';
+  const previewOpen = desktopViewer && drawer === 'preview';
+  const openHistory = () => onOpenHistory(creation ? 'creation' : coder ? 'coder' : undefined);
+
+  useEffect(() => {
+    if (desktopViewer && (run.questions || run.plan || run.notice || lastTurn?.error || run.readStatus === 'error')) {
+      setViewerExpanded(false);
+      setDrawer('activity');
+    }
+  }, [desktopViewer, run.questions, run.plan, run.notice, lastTurn?.error, run.readStatus]);
+
+  useEffect(() => {
+    if (!desktopViewer || !visible) setCloudOrigin(undefined);
+  }, [desktopViewer, visible]);
+
+  function compose() {
+    flushSync(() => {
+      setDrawer(undefined);
+      setFollowUp(true);
+    });
+    composerInput.current?.focus();
+  }
+
   const videos = new Map<string, ReviewVideo>();
   const usePreview = creation || (desktop && (creationRequested || desktopMode !== undefined || run.savedCreation));
   if (usePreview) for (const turn of turns) {
@@ -248,6 +281,12 @@ export function ConversationWindow({
     const live = videos.get(saved.id);
     videos.set(saved.id, { ...saved, src: saved.src ?? live?.src });
   }
+  const latestVideo = [...videos.keys()].at(-1);
+  useEffect(() => {
+    if (desktopViewer && latestVideo && restore && !cloudOrigin) {
+      setDrawer(current => current ?? 'preview');
+    }
+  }, [desktopViewer, latestVideo, restore, cloudOrigin]);
   const previewedVideos = usePreview ? new Set(videos.keys()) : undefined;
   const mobileVideos = new Map(videos);
   if (mobileCreation) {
@@ -267,6 +306,8 @@ export function ConversationWindow({
     if (!input || input.readOnly || input.disabled) return;
     flushSync(() => {
       setViewerExpanded(false);
+      setDrawer(undefined);
+      setFollowUp(true);
       setDraft(current => current ? current + '\n' + prompt : prompt);
     });
     input.focus();
@@ -278,6 +319,8 @@ export function ConversationWindow({
       : run.readStatus === 'loading' || savedVideos.loading ? 'loading' : 'ready'} />;
 
   function stageNote(note: VideoNote) {
+    setDrawer(undefined);
+    setFollowUp(true);
     const previous = videoRequest?.note;
     setVideoNotes(current => previous && current.includes(previous)
       ? current.map(item => item === previous ? note : item) : [...current, note]);
@@ -306,8 +349,10 @@ export function ConversationWindow({
 
   function openVideo(id: string, note?: VideoNote) {
     setVideoRequest({ id, note });
-    if (desktop) openDesktop();
-    else setMobileView('video');
+    if (desktop) {
+      setDrawer('preview');
+      openDesktop();
+    } else setMobileView('video');
   }
 
   function closeMobileWorkspace(origin?: WaveOrigin) {
@@ -347,6 +392,13 @@ export function ConversationWindow({
     <VideoEditingContext.Provider value={holdLayout}>
     <main ref={workspace} className="aetheria-home conversation-workspace" data-theme={theme} data-animated-icons={animatedIcons}
       aria-label={creation ? 'Creation Workspace' : 'Aetheria conversation'} data-creation={desktopViewer || undefined}
+      onKeyDown={event => {
+        if (activity && event.key === 'Escape' && !event.defaultPrevented) {
+          setDrawer(undefined);
+          workspace.current?.querySelector<HTMLButtonElement>('.creation-activity')?.focus();
+        }
+      }}
+      data-composing={desktopViewer && composing || undefined} data-activity={activity || undefined}
       data-creation-desktop={desktopViewer || undefined} data-creation-mobile={mobileCreation || undefined} hidden={!visible}>
       <HomeDock avatarUrl={avatarUrl} visible={visible} inactive={expanded}
         creationActive={creationMode} onOpen={(panel, origin) => dockActions[panel](origin)} />
@@ -361,15 +413,40 @@ export function ConversationWindow({
           {actions}
         </div>
       </header>}
+      {desktopViewer && !expanded && <>
+        {notes.board}
+        {visible && <CreationCloud origin={cloudOrigin} running={busy}
+          prompt={!composing && lastTurn ? lastTurn.prompt || 'Attached context' : ''}
+          attachment={lastTurn?.files.map(file => file.name).join(', ') ?? ''}
+          onActivate={busy ? () => setDrawer('activity') : compose} />}
+      </>}
       <div className="conversation-body">
-      {desktopViewer && <CreationPreview request={request} conversationId={id} videos={[...videos.values()]} active={visible}
+      {desktopViewer && <CreationPreview request={request} conversationId={id} videos={restore && savedVideos.loading ? [] : [...videos.values()]} active={visible}
         running={run.state !== 'ready'} canStage={run.state === 'ready'} onStage={stageNote} videoRequest={videoRequest}
         onSelect={id => setVideoRequest({ id })}
-        desktop={{ start, heading, expanded, onExpand: setViewerExpanded, onClose: closeDesktop,
+        desktop={{ start, heading, expanded, activity, previewOpen, onHidePreview: () => setDrawer(undefined),
+          toolbar: <>
+            <button type="button" onClick={() => setShowContent(true)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>
+              Content
+            </button>
+            <div className="creation-tools" ref={setToolsHost} />
+            {notes.button}
+            <button type="button" aria-expanded={previewOpen} onClick={() => setDrawer(previewOpen ? undefined : 'preview')}>
+              {videos.size ? 'Video Canvas' : 'Ideas'}
+            </button>
+            <button type="button" aria-label="View chat history" title="Chats" onClick={openHistory}><HomeIcon name="chats" /></button>
+            <button className="creation-activity" type="button" aria-expanded={activity}
+              onClick={() => setDrawer(activity ? undefined : 'activity')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 6q0-2 2-2h12q2 0 2 2v10q0 2-2 2H9l-5 3ZM8 9h8M8 13h5"/></svg>Activity</button>
+            {busy && <button type="button" onClick={stop} disabled={run.state === 'stopping'}>Stop</button>}
+          </>, onExpand: setViewerExpanded, onClose: closeDesktop,
           onSkillChanged: setActiveSkill, skillRequest, selectedSkillId: activeSkill?.id }} />}
-      <div className="conversation-scroll" ref={scroll} inert={expanded}>
+      <div className="conversation-scroll" ref={scroll} hidden={desktopViewer && !activity}
+        inert={expanded}>
         <Activity mode={visible ? 'visible' : 'hidden'}>
         <div ref={thread} className="conversation-thread" aria-label="Messages">
+          {activity && !turns.length && run.readStatus === 'ready' && <p>Sent prompts and replies will appear here.</p>}
+          {activity && (localError || run.notice) && <p role="alert">{localError || run.notice}</p>}
           {creation && actions && <div className="chat-heading">{actions}</div>}
           {mobileCreation && !turns.length && !mobileVideos.size && run.readStatus === 'ready' && start}
           {run.readStatus === 'loading' && <p role="status">Loading conversation…</p>}
@@ -434,15 +511,16 @@ export function ConversationWindow({
       </div>
       </div>
       <footer className="conversation-composer-slot" ref={composerSlot} inert={expanded}>
+        {desktopViewer && <div className="creation-invite">What shall we <em>create?</em></div>}
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}</p>}
-        {(localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
+        {!activity && (localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
         {mobileCreation && <CreationWorkMenu hasVideo={mobileVideos.size > 0} onSelect={view => {
           setMobileView(view);
         }} onOpen={() => { if (savedVideos.unavailable) savedVideos.retry(); }} />}
-        <ChatComposer request={request} active={composerActive && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
+        <ChatComposer request={request} toolsHost={toolsHost} active={composerActive && (!desktopViewer || (composing && !activity)) && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
           inputRef={composerInput} placeholder={mobileCreation ? 'Describe a video…' : desktopViewer ? 'Describe a video or edit…' : undefined}
           allowPlan={!creation || desktop} creationDesktop={desktopViewer}
-          onFilesChange={mobileCreation ? setDraftFiles : undefined}
+          onFilesChange={creation ? setDraftFiles : undefined}
           hasFrameNotes={creationMode && videoNotes.length > 0}
           attachmentAddon={creationMode && (videoNotes.length > 0 || (desktop && activeSkill)) && <>
             {videoNotes.map((note, index) => <div className="canvas-chip" key={note.artifactId + ':' + index}>
@@ -465,11 +543,20 @@ export function ConversationWindow({
           failedLinks={failedLinks} initialFiles={failedFiles ?? initialFiles}
           context={selected} onRemoveContext={id => onSelect(selected.filter(chat => chat.id !== id))}
           onSend={async (input, bounds) => {
-            prepareSend(bounds);
+            if (desktopViewer) {
+              setCloudOrigin(bounds);
+              setDrawer(undefined);
+              setFollowUp(false);
+            } else prepareSend(bounds);
             setLocalError('');
             const notes = creationMode ? videoNotes : [];
             const submission = { ...input, templateId: retryTemplate?.id };
-            await run.send(notes.length ? { ...submission, plan: false, prompt: input.prompt || notes.map(videoNoteText).join('\n'), videoNotes: notes } : submission);
+            try {
+              await run.send(notes.length ? { ...submission, plan: false, prompt: input.prompt || notes.map(videoNoteText).join('\n'), videoNotes: notes } : submission);
+            } catch (error) {
+              if (desktopViewer) setFollowUp(true);
+              throw error;
+            }
             setRetryTemplateId(undefined);
             if (notes.length) {
               setVideoNotes(current => current.filter(note => !notes.includes(note)));
@@ -477,14 +564,20 @@ export function ConversationWindow({
             }
             if (homeDraftSeed) onHomeDraftSent();
           }}
-          onStop={stop} onNewChat={creation ? onNewCreation : goHome} onOpenHistory={onOpenHistory}
-          onOpenContent={desktopViewer && !turns.length ? undefined : () => setShowContent(true)} />
+          onStop={stop} onNewChat={creation ? onNewCreation : goHome} onOpenHistory={openHistory}
+          onOpenContent={desktopViewer ? undefined : () => setShowContent(true)} />
         <ReplyActionFeedback actions={replyActions} />
       </footer>
       {mobileViewer && <MobileCreationViewer request={request} conversationId={id} view={mobileViewer} videos={[...mobileVideos.values()]}
         videoRequest={videoRequest} running={run.state !== 'ready'} onSelect={id => setVideoRequest({ id })}
         onStage={stageNote} onClose={() => setMobileView(undefined)} />}
-      {showContent && <Attachments request={request} id={run.conversationId} theme={theme} onClose={() => setShowContent(false)} />}
+      {showContent && desktopViewer && <SecondaryDialog title="Content" onClose={() => setShowContent(false)}>
+        {turns.length || restore ? <SessionContent id={run.conversationId} request={request} theme={theme}
+          draftFiles={draftFiles} liveTurns={turns} /> : draftFiles.length
+          ? <ComposerAttachments files={draftFiles} theme={theme} />
+          : <p>No files attached yet.</p>}
+      </SecondaryDialog>}
+      {showContent && !desktopViewer && <Attachments request={request} id={run.conversationId} theme={theme} onClose={() => setShowContent(false)} />}
       {selectedImage && <SecondaryDialog title={selectedImage.title} onClose={() => setSelectedImage(undefined)}>
         <PreviewViewer title={`${selectedImage.title} preview`} panByDefault>
           <OutputImage className="conversation-image-full" src={selectedImage.src} alt={selectedImage.title} />
