@@ -136,7 +136,7 @@ function inlineImage(value: unknown, type: unknown) {
   return /^[A-Za-z0-9+/=]+$/.test(value) ? `data:${mime};base64,${value}` : null;
 }
 
-export function useConversation({ request, conversationId, restore, resume, context, tools, coder, creation, project, visible, enabled = true, catchupActiveOnly = false }: {
+export function useConversation({ request, conversationId, restore, resume, context, tools, coder, creation, project, visible, inlineCompletion = false, enabled = true, catchupActiveOnly = false }: {
   request: ApiRequest;
   conversationId: string;
   restore: boolean;
@@ -146,6 +146,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   coder: boolean;
   creation?: boolean;
   visible: boolean;
+  inlineCompletion?: boolean;
   project?: DeploymentProject;
   enabled?: boolean;
   catchupActiveOnly?: boolean;
@@ -179,6 +180,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const pendingAnswers = useRef<{ id: string; dispose: (error: Error) => void }>(null);
   const answerSubmission = useRef<{ requestId: string; submissionId: string }>(null);
   const visibleRef = useRef(visible);
+  const inlineCompletionRef = useRef(inlineCompletion);
+  useEffect(() => { inlineCompletionRef.current = inlineCompletion; }, [inlineCompletion]);
   const pending = useRef<{ id: string; text: string; activity: ActivityEntry[] } | null>(null);
   const frame = useRef<number | undefined>(undefined);
 
@@ -259,7 +262,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
             body: 'Your response is ready.', data: { conversationId }, icon: '/assets/icon.png', tag: `aetheria-${conversationId}`,
           });
         }).catch(fallback);
-      } else if (settings.runCompleteNotifications !== false) {
+      } else if (settings.runCompleteNotifications !== false
+        && (!inlineCompletionRef.current || !visibleRef.current || document.hidden)) {
         notifyChat('Your response is ready.', 'success', visibleRef.current ? undefined : conversationId);
       }
     }
