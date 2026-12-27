@@ -10,7 +10,7 @@ for (const name of ['pptx', 'pptx-preview', 'pptx-editor']) {
 }
 const indexHtml = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
 const staticFiles = [
-    'robots.txt', 'sitemap.xml', 'manifest.json', 'sw.js', '.well-known',
+    'desktop-login.html', 'robots.txt', 'sitemap.xml', 'manifest.json', 'sw.js', '.well-known',
     'assets/icon.png', 'assets/splash-512.png', 'assets/stock1.png', 'assets/stock2_github.png',
     'assets/stock3_rocket.png', 'assets/stock5_sandbox.png',
 ];
