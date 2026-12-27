@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
-import { parseHistoryTranscript } from '../history/history-data';
+import { parseHistoryTranscript, type HistorySession } from '../history/history-data';
 import { isRecord } from '../onboarding/model';
 import { presentationTemplates } from '../home/homeData';
 import { createChatConnection, prepareMessageFiles, type ChatFile } from './transport';
@@ -168,7 +168,7 @@ function inlineImage(value: unknown, type: unknown) {
   return /^[A-Za-z0-9+/=]+$/.test(value) ? `data:${mime};base64,${value}` : null;
 }
 
-export function useConversation({ request, conversationId, restore, resume, context, tools, coder, creation, project, visible, inlineCompletion = false, enabled = true, catchupActiveOnly = false }: {
+export function useConversation({ request, conversationId, restore, resume, context, tools, coder, creation, cyber, project, visible, inlineCompletion = false, enabled = true, catchupActiveOnly = false }: {
   request: ApiRequest;
   conversationId: string;
   restore: boolean;
@@ -177,6 +177,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   tools: ToolSettings;
   coder: boolean;
   creation?: boolean;
+  cyber?: boolean;
   visible: boolean;
   inlineCompletion?: boolean;
   project?: DeploymentProject;
@@ -194,9 +195,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const [questions, setQuestions] = useState<AgentQuestions | null>(null);
   const [notice, setNotice] = useState('');
   const [title, setTitle] = useState('');
-  const [savedCoder, setSavedCoder] = useState(false);
-  const [savedComputer, setSavedComputer] = useState(false);
-  const [savedCreation, setSavedCreation] = useState(false);
+  const [savedWorkspace, setSavedWorkspace] = useState<HistorySession['workspace'] | 'local-coder'>(null);
+  const savedCreation = savedWorkspace === 'creation';
   const [truncated, setTruncated] = useState(false);
   const [readRevision, setReadRevision] = useState(0);
   const [readStatus, setReadStatus] = useState<'loading' | 'ready' | 'error'>(restore ? 'loading' : 'ready');
@@ -327,9 +327,9 @@ export function useConversation({ request, conversationId, restore, resume, cont
       if (transcript.workspace === 'computer' && !restoringRunningChat) {
         throw new Error('Continue computer-control chats in the Aetheria desktop app.');
       }
-      setSavedCoder(transcript.workspace === 'coder');
-      setSavedComputer(transcript.workspace === 'computer');
-      setSavedCreation(transcript.workspace === 'creation');
+      if (transcript.localCoder && !restoringRunningChat) throw new Error('Continue this local project in the Aetheria desktop app.');
+      if (transcript.pending) throw new Error('Continue this task in the original chat.');
+      setSavedWorkspace(transcript.localCoder ? 'local-coder' : transcript.workspace);
       setTitle(transcript.title ?? '');
       setTurns(transcript.turns.map(turn => ({
         ...blankTurn(turn.id, turn.question),
@@ -792,7 +792,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
 
   const uploaded = useRef(new WeakMap<File, ChatFile>());
   const send = useCallback(async (input: TurnRequest, { approved, queuedId, retry, retryOf }: { approved?: Run; queuedId?: string; retry?: Run; retryOf?: string } = {}) => {
-    if (savedComputer) throw new Error('Continue computer-control chats in the Aetheria desktop app.');
+    if (savedWorkspace === 'local-coder') throw new Error('Continue this local project in the Aetheria desktop app.');
+    if (savedWorkspace === 'computer') throw new Error('Continue computer-control chats in the Aetheria desktop app.');
     const transport = wire.current;
     if (!transport?.socket.connected) throw new Error('Waiting for the chat to reconnect. Try again in a moment.');
     if (active.current || remote.current) throw new Error('Wait for the current response to finish.');
@@ -856,7 +857,8 @@ export function useConversation({ request, conversationId, restore, resume, cont
         thinking_mode: input.ultra ? 'ultra' : 'standard',
         is_deepsearch: false,
         ...(useCreation ? { agent_mode: 'creation', ...(notes?.length ? { displayMessage: input.prompt.trim() } : {}) }
-          : (coder || savedCoder) ? { agent_mode: 'coder', coder_execution_target: 'cloud',
+          : (cyber || savedWorkspace === 'cyber') ? { agent_mode: 'cyber' }
+          : (coder || savedWorkspace === 'coder') ? { agent_mode: 'coder', coder_execution_target: 'cloud',
           workspace_context: project ? { site_id: project.site_id, deployment_id: project.deployment_id,
             hostname: project.hostname, project_name: project.project_name } : {} } : {}),
       };
@@ -885,7 +887,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       finishRun(id);
       throw error;
     }
-  }, [conversationId, context, request, tools, coder, creation, savedCoder, savedComputer, savedCreation, project]);
+  }, [conversationId, context, request, tools, coder, creation, cyber, savedWorkspace, savedCreation, project]);
 
   async function stop() {
     const selection = remote.current;
