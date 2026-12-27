@@ -93,7 +93,14 @@ function createParticlePet(container, reducedMotion, signal) {
     }
     reducedMotion.addEventListener('change', sync, { signal });
     document.addEventListener('visibilitychange', sync, { signal });
+    signal.addEventListener('abort', () => cancelAnimationFrame(frame), { once: true });
     return sync;
+}
+
+export function mountCreationPet(button, signal) {
+    button.innerHTML = PET_MARKUP;
+    const sync = createParticlePet(button, window.matchMedia('(prefers-reduced-motion: reduce)'), signal);
+    sync();
 }
 
 class NotificationService {
