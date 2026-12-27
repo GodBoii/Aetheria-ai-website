@@ -3816,9 +3816,112 @@ test('Arsenal previews exclude sensitive fields and group only matching spreadsh
     assert.deepEqual(errors, []);
 });
 
+test('Inline specialists keep live and replayed activity scoped by run', { timeout: 45000 }, async t => {
+    const sent = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, reducedMotion: 'no-preference', onChat: packet => {
+        packet.receipt({});
+        sent.resolve(packet);
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Review the release');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    const { body, emit } = await sent.promise;
+    const events = [];
+    function step(fields) {
+        const event = { channel: 'agent_step', sequence: events.length, ...fields };
+        events.push(event);
+        emit(event.channel, { id: body.id, ...event });
+    }
+    const coder = { delegation_id: 'one', delegated_agent: 'coder' };
+    const computer = { delegation_id: 'two', delegated_agent: 'computer' };
+    const creation = { worker_run_id: 'three', worker_role: 'Creation' };
+    const cyber = { worker_run_id: 'four', worker_role: 'Cyber' };
+    step({ ...coder, type: 'delegation_start', task_description: 'Check the build' });
+    step({ ...coder, type: 'tool_start', name: 'run_tests' });
+    step({ ...computer, type: 'delegation_start' });
+    step({ ...computer, type: 'tool_start', name: 'observe_screen' });
+    step({ ...creation, type: 'worker_start' });
+    step({ ...creation, type: 'worker_end', worker_status: 'completed', worker_result: 'Rendered trailer.' });
+    step({ ...cyber, type: 'tool_start', name: 'inspect_runtime_logs' });
+    const rows = page.locator('[data-specialist]');
+    await page.locator('.reasoning-summary').press('Enter');
+    await rows.last().getByText('Analyzing').waitFor();
+    assert.deepEqual(await rows.locator('summary strong').allTextContents(), ['Coder', 'Computer', 'Creation', 'Cyber']);
+    await rows.first().getByText('Running tests').waitFor();
+    const pulse = rows.first().locator('.specialist-indicator i');
+    assert.equal(await pulse.evaluate(el => getComputedStyle(el).animationName), 'specialist-pulse');
+    await capture(page, 'specialists-live');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await pulse.evaluate(el => getComputedStyle(el).animationName), 'none');
+    await rows.first().locator('summary').press('Enter');
+    step({ ...coder, type: 'delegation_end', success: false, error: 'Tests failed.' });
+    await rows.first().getByText('Tests failed.').waitFor();
+    await rows.first().getByText('Check the build').waitFor();
+    step({ ...computer, type: 'delegation_end', success: true });
+    step({ ...cyber, type: 'worker_end', worker_status: 'paused' });
+    await page.route(backendOrigin + '/api/sessions/saved-chat/history*', route => route.fulfill({ json: { runs: [
+        { run_id: 'review', user_message: 'Review the release', metadata: { activity_events: events.slice().reverse() } },
+    ] } }));
+    await page.reload();
+    await page.getByRole('button', { name: 'Window controls' }).click();
+    await page.getByRole('button', { name: 'Toggle Theme' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: /^Saved conversation/ }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.reasoning-summary').click();
+    await rows.nth(2).locator('summary').click();
+    await rows.nth(2).getByText('Rendered trailer.').waitFor();
+    assert.deepEqual(await rows.locator('summary small').allTextContents(), ['Failed', 'Completed', 'Completed', 'Waiting for input']);
+    await capture(page, 'specialists-history');
+    assert.deepEqual(errors, []);
+});
+
+test('Cyber history links back, blocks unfinished replies and restores Cyber mode', { timeout: 45000 }, async t => {
+    const sent = Promise.withResolvers();
+    const { page, errors } = await fixture(t, { finished: true, onChat: packet => {
+        packet.receipt({});
+        sent.resolve(packet.body);
+        return true;
+    } });
+    const delegation = { member_id: 'aetheria-cyber', parent_session_id: 'saved-chat' };
+    let status = 'PAUSED';
+    await page.route(backendOrigin + '/api/sessions/page*', route => route.fulfill({ json: {
+        sessions: [{ session_id: 'review', session_title: 'Release review', is_cyber: 1 }], next_cursor: null,
+    } }));
+    await page.route(backendOrigin + '/api/sessions/review/history*', route => route.fulfill({ json: {
+        runs: [{ run_id: 'child', user_message: 'Inspect the release', delegation, status }],
+    } }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByRole('button', { name: 'Search your chats' }).click();
+    await page.getByRole('searchbox').fill('cyber');
+    const badge = page.locator('.history-workspace-badge[data-workspace="cyber"]');
+    await badge.locator('svg').waitFor();
+    await badge.click();
+    await page.getByText(/Waiting for your reply/).waitFor();
+    assert.equal(await page.locator('.history-reply').count(), 0);
+    await capture(page, 'cyber-paused');
+    await page.getByRole('button', { name: 'Open original chat' }).click();
+    await page.getByText('Saved answer', { exact: true }).first().waitFor();
+    status = 'COMPLETED';
+    await page.locator('.history-back').click();
+    await badge.click();
+    await page.locator('.history-reply-trigger').click();
+    await page.locator('.history-reply textarea').fill('Explain the findings');
+    await page.locator('.history-reply-send').click();
+    const body = await sent.promise;
+    assert.equal(body.conversationId, 'review');
+    assert.equal(body.agent_mode, 'cyber');
+    assert.deepEqual(errors, []);
+});
+
 test('Delegation approval keeps full instructions as text and computer access on desktop', async t => {
     const sent = Promise.withResolvers();
-    const { page, errors } = await fixture(t, { finished: true, width: 390, onChat: packet => {
+    const { page, errors, calls } = await fixture(t, { finished: true, width: 390, onChat: packet => {
         packet.receipt({});
         sent.resolve(packet);
         return true;
@@ -3830,7 +3933,7 @@ test('Delegation approval keeps full instructions as text and computer access on
     const { body, emit } = await sent.promise;
     const taskDetails = '<b>Review</b>\n' + 'Long instruction '.repeat(120);
     emit('user_question', { id: body.id, conversationId: body.conversationId, requestId: randomUUID(),
-        questions: ['coder', 'computer'].map(id => ({ id, approval: 'aetheria-' + id, question: 'Allow ' + id + '?',
+        questions: ['coder', 'computer', 'cyber'].map(id => ({ id, approval: 'aetheria-' + id, question: 'Allow ' + id + '?',
             taskDetails, options: [{ label: 'Allow once' }, { label: 'Deny' }] })) });
     const details = page.getByText('View full task');
     await details.first().press('Enter');
@@ -3838,8 +3941,23 @@ test('Delegation approval keeps full instructions as text and computer access on
     assert.equal(await task.textContent(), taskDetails);
     assert.ok(await task.evaluate(node => node.scrollHeight > node.clientHeight && !node.children.length));
     await page.getByRole('group', { name: 'Allow coder?' }).getByLabel('Allow once').check();
-    assert.equal(await page.getByLabel('Allow once').count(), 1);
+    assert.equal(await page.getByLabel('Allow once').count(), 2);
+    const cyber = page.getByRole('group', { name: 'Allow cyber?' });
+    await cyber.getByLabel('Deny').check();
+    await cyber.getByLabel('Allow once').check();
     await page.getByRole('group', { name: 'Allow computer?' }).getByLabel('Deny').check();
+    await page.getByRole('button', { name: 'Submit answers' }).click();
+    await cyber.waitFor({ state: 'detached' });
+    const answer = calls.find(call => call.event === 'submit_user_answers');
+    assert.deepEqual(answer.body.answers.cyber.selected, ['Allow once']);
+    emit('user_question', { id: body.id, conversationId: body.conversationId, requestId: randomUUID(),
+        questions: [{ id: 'cyber', approval: 'aetheria-cyber', question: 'Allow cyber?',
+            options: [{ label: 'Allow once' }, { label: 'Deny' }] }] });
+    await cyber.getByLabel('Deny').check();
+    await page.getByRole('button', { name: 'Submit answers' }).click();
+    await cyber.waitFor({ state: 'detached' });
+    const denial = calls.findLast(call => call.event === 'submit_user_answers');
+    assert.deepEqual(denial.body.answers.cyber.selected, ['Deny']);
     assert.deepEqual(errors, []);
 });
 
