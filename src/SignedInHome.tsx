@@ -58,7 +58,7 @@ interface Props {
 }
 
 type Theme = 'light' | 'dark';
-type Overlay = { kind: 'account'; origin?: WaveOrigin } | { kind: 'history'; id?: string } | { kind: 'tasks' }
+type Overlay = { kind: 'account'; origin?: WaveOrigin } | { kind: 'history'; id?: string; preferredWorkspace?: 'creation' | 'coder' | 'computer' } | { kind: 'tasks' }
   | { kind: 'coder'; project?: DeploymentProject; conversationId?: string; origin?: WaveOrigin };
 type Conversation = {
   key: string;
@@ -412,7 +412,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
           initialFiles={conversation.files} tools={tools}
           selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
           onOpenAccount={origin => openWorkspace({ kind: 'panel', panel: 'profile', origin })}
-          onOpenHistory={() => openWorkspace({ kind: 'panel', panel: 'history' })}
+          onOpenHistory={preferredWorkspace => setOverlay({ kind: 'history', preferredWorkspace })}
           onOpenTasks={() => openWorkspace({ kind: 'panel', panel: 'tasks' })}
           onOpenCreation={origin => openCreation(origin)}
           onCloseCreation={closeCreation}
@@ -437,7 +437,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
             <CoderWindow request={request} userId={user.id} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
               conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding} />
           ) : (
-            <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow initialSessionId={overlay.id} request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
+            <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow preferredWorkspace={overlay.preferredWorkspace} initialSessionId={overlay.id} request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
               resumeOpenChat={id => {
                 if (!conversations.some(chat => chat.id === id && chat.key !== visibleChat)) return false;
                 openConversation({ id });
