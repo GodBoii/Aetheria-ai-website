@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
+import { Specialist, specialistRole } from './Specialist';
 import { ThinkingOrb } from 'thinking-orbs';
 import { useMotionPaused } from '../useMotionPaused';
 import type { ApiRequest } from '../account-api';
@@ -94,10 +95,21 @@ function ActivityList({ rows, active, request, browserFrames }: {
     {rows.map(entry => {
       if (entry.kind === 'worker') {
         const state = entry.status === 'Working' && !active ? 'Interrupted' : entry.status;
-        return <details className="reasoning-tool activity-worker" key={entry.scope}>
-          <summary className="reasoning-tool-row"><HomeIcon name="chip" /><strong>{entry.owner.replaceAll('_', ' ')}</strong>
-            <small className="reasoning-tool-status" data-state={state}>{state}</small><Chevron /></summary>
-          <ActivityList rows={entry.children} active={active} request={request} />
+        const role = specialistRole(entry.owner);
+        return <details className="reasoning-tool activity-worker" key={entry.scope} data-specialist={role} data-state={state}>
+          <summary className="reasoning-tool-row">
+            {role ? <>
+              <Specialist role={role} />
+              <small>{state === 'Working' && entry.action || state}</small>
+              <span className="specialist-indicator" aria-hidden="true"><i /></span>
+            </> : <>
+              <HomeIcon name="chip" /><strong>{entry.owner.replaceAll('_', ' ')}</strong>
+              <small className="reasoning-tool-status" data-state={state}>{state}</small>
+            </>}
+            <Chevron />
+          </summary>
+          {entry.task && <div className="reasoning-text">{entry.task}</div>}
+          <ActivityList rows={entry.children} active={state === 'Working'} request={request} />
           {entry.report ? <div className="reasoning-text">{entry.report}</div>
             : !entry.children.length && <div className="reasoning-text">{state === 'Completed' ? 'Task completed.' : state}</div>}
         </details>;
@@ -131,7 +143,7 @@ export const ReasoningDisclosure = memo(function ReasoningDisclosure({ entries, 
   const counts = [countLabel(thoughts, 'thought'), countLabel(agents, 'agent'), countLabel(tools + Number(hasBrowser), 'tool')].filter(Boolean);
 
   return (
-    <details className="reasoning-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
+    <details className="reasoning-disclosure" data-theme={theme} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary className="reasoning-summary" aria-disabled={!hasEntries || undefined} tabIndex={hasEntries ? undefined : -1}
         onClick={hasEntries ? undefined : event => event.preventDefault()}>
         <ThinkingOrb state="solving" size={64} theme={theme} speed={0.25} paused={!active || motionPaused} aria-hidden="true" />
