@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { BorderBeam } from 'border-beam';
 import { HomeIcon } from '../home/HomeIcon';
@@ -47,6 +48,7 @@ interface ChatComposerProps {
   initialPlan?: boolean;
   allowPlan?: boolean;
   creationDesktop?: boolean;
+  toolsHost?: HTMLElement | null;
   placeholder?: string;
   initialUltra?: boolean;
   initialMemory?: boolean;
@@ -58,7 +60,7 @@ interface ChatComposerProps {
 export function ChatComposer({
   request, active, surface = 'conversation', inputRef, template, attachmentAddon, hasFrameNotes, draft, onDraftChange, onFilesChange, onSend, onStop,
   stage = 'ready', context = [], onRemoveContext, onOpenHistory, onOpenContent, onNewChat,
-  initialPlan = false, allowPlan = true, creationDesktop, placeholder, initialUltra = false, initialMemory = true, failedLinks, initialFiles, theme = 'dark',
+  initialPlan = false, allowPlan = true, creationDesktop, toolsHost, placeholder, initialUltra = false, initialMemory = true, failedLinks, initialFiles, theme = 'dark',
 }: ChatComposerProps) {
   const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   useEffect(() => { onFilesChange?.(files); }, [files, onFilesChange]);
@@ -253,6 +255,23 @@ export function ChatComposer({
     return true;
   }
 
+  const toolMenu = <div className="home-tools-anchor" ref={tools} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setShowTools(false);
+    }} onKeyDown={event => {
+      if (event.key !== 'Escape' || !showTools) return;
+      event.stopPropagation();
+      if (submenu) { setSubmenu(false); submenuTrigger.current?.focus(); return; }
+      setShowTools(false);
+      toolsTrigger.current?.focus();
+    }}>
+      <button ref={toolsTrigger} type="button" aria-label="Configure memory and plugins" title="Configure memory and plugins" aria-expanded={showTools} aria-controls={menuId} onClick={() => setShowTools(!showTools)}>{creationDesktop ? 'Tools' : <HomeIcon name="shuffle" />}</button>
+      <div className="home-composer-tools" id={menuId} hidden={!showTools}>
+        <button type="button" role="switch" aria-checked={memory} onClick={() => setMemory(!memory)}><HomeIcon name="brain" /> Memory <span className="home-memory-switch" /></button>
+        <button type="button" ref={submenuTrigger} aria-expanded={submenu} onClick={() => setSubmenu(!submenu)}><HomeIcon name="wrench" /> Plugins <HomeIcon name="right" /></button>
+        {showTools && submenu && <ToolsSubmenu />}
+      </div>
+    </div>;
+
   return (
     <form data-tour="prompt" ref={form} className="home-composer chat-composer" data-surface={surface} data-phone-composer={phone || undefined}
       aria-label={surface === 'home' ? 'New conversation' : 'Conversation composer'} data-theme={theme} data-mode={mode}
@@ -327,22 +346,7 @@ export function ChatComposer({
             currentTarget.value = '';
           }} />
           <button type="button" data-tour="attach" aria-label="Attach files" title="Attach files" onClick={() => filePicker.current?.click()}><HomeIcon name="attach" /></button>
-          <div className="home-tools-anchor" ref={tools} onBlur={event => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setShowTools(false);
-          }} onKeyDown={event => {
-            if (event.key !== 'Escape' || !showTools) return;
-            event.stopPropagation();
-            if (submenu) { setSubmenu(false); submenuTrigger.current?.focus(); return; }
-            setShowTools(false);
-            toolsTrigger.current?.focus();
-          }}>
-            <button ref={toolsTrigger} type="button" aria-label="Configure memory and plugins" title="Configure memory and plugins" aria-expanded={showTools} aria-controls={menuId} onClick={() => setShowTools(!showTools)}><HomeIcon name="shuffle" /></button>
-            <div className="home-composer-tools" id={menuId} hidden={!showTools}>
-              <button type="button" role="switch" aria-checked={memory} onClick={() => setMemory(!memory)}><HomeIcon name="brain" /> Memory <span className="home-memory-switch" /></button>
-              <button type="button" ref={submenuTrigger} aria-expanded={submenu} onClick={() => setSubmenu(!submenu)}><HomeIcon name="wrench" /> Plugins <HomeIcon name="right" /></button>
-              {showTools && submenu && <ToolsSubmenu />}
-            </div>
-          </div>
+          {toolsHost && creationDesktop ? createPortal(toolMenu, toolsHost) : toolMenu}
           <button type="button" aria-label="View chat history" title="View chat history" onClick={onOpenHistory}><HomeIcon name="chats" /></button>
           {onOpenContent && (
             <button type="button" aria-label="View session content" title="View session content" onClick={onOpenContent}>
