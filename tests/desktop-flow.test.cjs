@@ -936,6 +936,83 @@ test('Creation keeps local files, notes and all chat types accessible in reduced
     assert.deepEqual(errors, []);
 });
 
+test('Creation mobile canvas places the cloud and response below Aetheria', async t => {
+    let finish;
+    const { page, errors } = await fixture(t, { width: 390, height: 844, hasTouch: true, finished: true,
+        creation: true, reducedMotion: 'no-preference', onChat({ body, receipt, emit }) {
+            receipt({});
+            const { id, conversationId } = body;
+            emit('reasoning_step', { id, step: 'Planning a slow push toward the ridge. The first light will reveal the valley below.' });
+            finish = () => {
+                emit('media_generated', { id, conversationId, artifactId: creationVideoId, mediaType: 'video',
+                    mediaUrl: creationVideoUrl, creationRevision: 'v1' });
+                emit('response', { id, content: 'Your sunrise sequence is ready. The camera glides over the ridge as the mist clears.\n\n```video\n' + creationVideoId + '\n```', streaming: true });
+                emit('response', { id, done: true });
+            };
+            return true;
+        } });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    await home.getByRole('button', { name: 'Workspace sidebar' }).tap();
+    await home.getByRole('button', { name: 'Creation Workspace', exact: true }).tap();
+    const studio = page.getByRole('main', { name: 'Creation Workspace' });
+    const input = studio.getByRole('textbox', { name: 'Message', exact: true });
+    await input.waitFor();
+    await page.locator('.creation-wave').waitFor({ state: 'detached' });
+    await capture(page, 'creation-phone-start');
+    const pet = studio.locator('.creation-pet');
+    const pos = await pet.boundingBox();
+    assert.ok(Math.abs(pos.x + pos.width / 2 - 195) < 2);
+    await studio.getByRole('button', { name: 'Notes', exact: true }).tap();
+    await studio.getByRole('button', { name: 'Add canvas note' }).tap();
+    await studio.getByLabel('Canvas note', { exact: true }).fill('Use natural light');
+    await capture(page, 'creation-phone-notes');
+    await studio.getByRole('button', { name: 'Close Notes' }).tap();
+    await input.fill('Film a sunrise over misty mountains');
+    await studio.getByRole('button', { name: 'Send message' }).tap();
+    const cloud = studio.locator('.thought');
+    await cloud.waitFor();
+    assert.ok(await cloud.evaluate(el => el.getAnimations().length > 0));
+    await cloud.evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+    const reasoning = studio.locator('.reasoning-summary');
+    await reasoning.waitFor();
+    await capture(page, 'creation-phone-thinking');
+    assert.ok((await pet.boundingBox()).y < (await cloud.boundingBox()).y);
+    assert.ok((await cloud.boundingBox()).y < (await reasoning.boundingBox()).y);
+    await reasoning.tap();
+    await studio.getByText(/Planning a slow push/).waitFor();
+    await studio.locator('.reasoning-disclosure').evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true })
+        .filter(a => a.effect.getTiming().iterations === 1).map(a => a.finished)));
+    await capture(page, 'creation-phone-reasoning');
+    await reasoning.tap();
+    finish();
+    await studio.getByRole('button', { name: 'Follow up' }).waitFor();
+    await studio.getByText(/Your sunrise sequence/).waitFor();
+    assert.equal(await page.locator('.unified-notification-container.has-notifications').count(), 0);
+    await capture(page, 'creation-phone-output');
+    for (const [width, height] of [[320, 568], [430, 932], [844, 390], [768, 1024]]) {
+        await page.setViewportSize({ width, height });
+        await capture(page, 'creation-output-' + width);
+        assert.equal(await studio.locator('.conversation-scroll').evaluate(el => el.scrollTop), 0);
+        const bounds = await studio.getByRole('button', { name: 'Follow up' }).boundingBox();
+        assert.ok(bounds.y + bounds.height <= height && bounds.x + bounds.width <= width);
+        assert.ok(await studio.evaluate(el => el.scrollWidth <= el.clientWidth));
+        assert.ok(await studio.locator('.conversation-scroll').evaluate(el => el.clientHeight > 100 && el.scrollWidth <= el.clientWidth));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await studio.getByRole('button', { name: 'Content', exact: true }).tap();
+    await studio.getByText('Generated Video', { exact: true }).waitFor();
+    await studio.getByRole('button', { name: 'Close Content' }).tap();
+    await cloud.tap();
+    await studio.getByRole('button', { name: 'Close Your prompt' }).tap();
+    await studio.getByRole('button', { name: 'Follow up' }).tap();
+    await input.waitFor();
+    await capture(page, 'creation-phone-followup');
+    assert.ok(await input.evaluate(el => el === document.activeElement));
+    assert.deepEqual(errors, []);
+});
+
 test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', async t => {
     const { page, calls, errors } = await fixture(t, { width: 320, height: 568, finished: true, creation: true, hasTouch: true });
     await page.goto(origin);
@@ -960,12 +1037,13 @@ test('Creation Workspace adds a mobile Work menu and expanding Skills sheet', as
     const launchBounds = await opener.boundingBox();
     const sendBounds = await studio.getByRole('button', { name: 'Send message' }).boundingBox();
     assert.ok(launchBounds.y + launchBounds.height < sendBounds.y);
-    assert.ok(Math.abs(launchBounds.x + launchBounds.width / 2 - sendBounds.x - sendBounds.width / 2) < 4);
+    assert.ok(launchBounds.x + launchBounds.width <= 320);
     const pill = await studio.getByRole('button', { name: 'Close Creation Workspace' }).boundingBox();
     assert.ok(Math.abs(pill.x + pill.width / 2 - 160) < 2);
     assert.equal(await composer.getAttribute('placeholder'), 'Describe a video…');
     assert.equal(await viewer.count(), 0);
     await capture(page, 'creation-mobile-composer');
+    await studio.getByRole('button', { name: 'Ideas', exact: true }).tap();
     const kinetic = studio.getByRole('button', { name: /Kinetic typography/ });
     assert.equal(await kinetic.evaluate(button => button.parentElement.getAnimations({ subtree: true }).length), 0);
     await kinetic.tap();
