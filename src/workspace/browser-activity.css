@@ -78,7 +78,7 @@
 .browser-trigger .browser-frame {
   max-height: 230px;
 }
-.browser-preview .browser-trigger svg {
+.browser-preview .browser-trigger > svg {
   position: absolute;
   right: 6px;
   bottom: 6px;
@@ -96,8 +96,8 @@
   .browser-preview { animation: browser-arrive 180ms ease-out; }
   .browser-fold { transition: grid-template-rows 240ms ease, padding-bottom 240ms ease, opacity 160ms ease; }
   .browser-summary svg:last-child, .browser-summary svg:first-child path { transition: transform 200ms ease; }
-  .browser-trigger svg { transition: transform 150ms ease; }
-  .browser-trigger:is(:hover, :focus-visible) svg { transform: scale(1.1); }
+  .browser-trigger > svg { transition: transform 150ms ease; }
+  .browser-trigger:is(:hover, :focus-visible) > svg { transform: scale(1.1); }
 }
 @keyframes browser-arrive {
   from { opacity: 0; transform: translateY(6px); }
@@ -156,19 +156,29 @@
 .browser-image-bounds { position: absolute; pointer-events: none; z-index: 1; }
 .browser-pointer {
   position: absolute;
+  left: 50%;
+  top: 50%;
   filter: drop-shadow(0 1px 1px #fff) drop-shadow(0 2px 4px #29136655);
   font: 600 clamp(10px, 3.4cqw, 14px)/1.3 system-ui;
 }
 .browser-pointer > span { position: absolute; }
-.browser-pointer > span::before {
-  content: '';
+.browser-pointer .browser-glyph {
   position: absolute;
-  width: 1.55em;
-  height: 1.9em;
-  background: #6941df;
-  clip-path: polygon(0 0, 100% 61%, 55% 65%, 32% 100%);
-  transform-origin: top left;
+  width: 2em;
+  height: auto;
+  left: -.15em;
+  top: -.15em;
+  transform-origin: .15em .15em;
   transform: scale(var(--pointer-x, 1), var(--pointer-y, 1));
+}
+.browser-pointer .browser-glyph[data-icon=hand] {
+  left: -.77em;
+  transform-origin: .77em .15em;
+}
+.browser-pointer .browser-glyph[data-icon=mouse] {
+  left: -1em;
+  top: -1.18em;
+  transform: none;
 }
 .browser-pointer-label {
   position: absolute;
@@ -185,25 +195,26 @@
 .browser-pointer[data-left=true] .browser-pointer-label { left: auto; right: 1.25em; }
 .browser-pointer[data-above=true] .browser-pointer-label { top: auto; bottom: 1.5em; }
 @media (prefers-reduced-motion: no-preference) {
-  .browser-pointer { transition: left 150ms ease-out, top 150ms ease-out; }
-  .browser-pointer [data-reaction=click] { animation: browser-press 260ms 120ms ease-out; }
-  .browser-pointer [data-reaction=click]::after {
+  .browser-pointer { transition: left 180ms ease-in-out, top 180ms ease-in-out; }
+  .browser-pointer[data-parked=false] [data-reaction=click][data-confirmed=false] { animation: browser-press 230ms ease-out; }
+  .browser-pointer[data-parked=false] [data-reaction=click][data-confirmed=false]::after {
     content: '';
     position: absolute;
     inset: -1em;
     border: 2px solid #9376ff;
     border-radius: 50%;
-    animation: browser-click 420ms 150ms ease-out both;
+    animation: browser-click 420ms ease-out both;
   }
-  .browser-pointer [data-reaction=scroll] { animation: browser-scroll 520ms ease-in-out; }
+  .browser-pointer [data-reaction=scroll][data-confirmed=false] { animation: browser-scroll 340ms ease-in-out 2; }
+  .browser-pointer [data-direction=down] { --wheel-shift: .5em; }
+  .browser-pointer [data-direction=up] { --wheel-shift: -.5em; }
   .browser-pointer [data-reaction=type] { animation: browser-press 145ms 3 ease-in-out; }
   .browser-pointer [data-reaction=focus] span { animation: browser-focus 540ms ease-out; }
   .browser-pointer [data-reaction=page] span { animation: browser-page 320ms ease-out; }
 }
 @keyframes browser-press { 45% { transform: scale(.82); } }
 @keyframes browser-scroll {
-  30% { transform: translateY(-.85em); }
-  65% { transform: translateY(.45em); }
+  50% { transform: translateY(var(--wheel-shift, 0)); scale: .92; }
 }
 @keyframes browser-focus { 45% { box-shadow: 0 0 0 4px #a488ff99; } }
 @keyframes browser-page { 45% { transform: scale(1.07); background: #7143d3; } }
