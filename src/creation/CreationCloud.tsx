@@ -78,12 +78,13 @@ function morph(bubble: HTMLButtonElement, start: DOMRect) {
     return cancel;
 }
 
-export function CreationCloud({ prompt, attachment, running, origin, onPrompt, onActivate }: {
+export function CreationCloud({ prompt, caption, running, origin, mobileOpen, completed, onActivate }: {
   prompt: string;
-  attachment: string;
+  caption: string;
   running: boolean;
   origin?: DOMRect;
-  onPrompt?: () => void;
+  mobileOpen?: boolean;
+  completed?: boolean;
   onActivate: () => void;
 }) {
   const id = useId();
@@ -108,9 +109,9 @@ export function CreationCloud({ prompt, attachment, running, origin, onPrompt, o
       cancel();
     };
   }, [origin, Boolean(prompt)]);
-  const action = onPrompt ? 'View prompt' : running ? 'View activity' : 'Write a follow-up';
+  const action = running ? 'View activity' : 'Write a follow-up';
   return <div className="creation-dock">
-    {prompt && <button type="button" ref={bubble} className="thought" onClick={onPrompt ?? onActivate}
+    {prompt && <button type="button" ref={bubble} className="thought" onClick={onActivate}
       title={action} aria-label={action + ' · ' + prompt}>
       <span className="glass" style={{ clipPath: 'url(#puff-' + id + ')' }} />
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
@@ -124,11 +125,12 @@ export function CreationCloud({ prompt, attachment, running, origin, onPrompt, o
         </defs>
         <path d={contour} fill="none" stroke={'url(#rim-' + id + ')'} vectorEffect="non-scaling-stroke"/>
       </svg>
-      <span className="idea">{prompt}</span><small>{attachment}</small>
+      <span className="idea">{prompt}</span><small role="status">{caption}</small>
       <span className="thought-dots" hidden={!running} aria-hidden="true"><i/><i/><i/></span>
       <b/><b/><b/>
     </button>}
     <button type="button" className="creation-pet has-notifications" ref={pet} onClick={onActivate}
-      data-mood={running ? 'connection' : undefined} aria-label={running ? 'View activity' : 'Ask Aetheria'} />
+      data-mood={running ? 'connection' : completed ? 'success' : undefined} aria-expanded={mobileOpen}
+      aria-label={mobileOpen ? 'Collapse conversation' : mobileOpen === false ? 'Show conversation' : running ? 'View activity' : 'Ask Aetheria'} />
   </div>;
 }
