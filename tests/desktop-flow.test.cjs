@@ -663,8 +663,8 @@ test('Video editor shares cuts between saved Content and AI review and exports a
     await page.keyboard.press('Escape');
     await editor.waitFor({ state: 'detached' });
     assert.equal(await review.getByLabel('Frame note').inputValue(), 'Keep this note');
-    await page.getByRole('button', { name: 'View session content', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Conversation content' }).getByText('Final cut.webm', { exact: true }).locator('..').getByRole('button', { name: 'Edit video' }).click();
+    await page.getByRole('button', { name: 'Content', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Content', exact: true }).getByText('Final cut.webm', { exact: true }).locator('..').getByRole('button', { name: 'Edit video' }).click();
     await editor.getByLabel('Edited video preview').waitFor();
     assert.equal(await clips.count(), 2);
     await editor.getByRole('button', { name: /Back$/ }).click();
@@ -724,14 +724,12 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await page.waitForFunction(() => window.creationWaveSeen);
     await page.locator('.creation-wave').waitFor({ state: 'detached' });
     assert.equal(await home.isVisible(), false);
-    await studio.getByRole('heading', { name: 'Start a video' }).waitFor();
     const composer = studio.getByRole('textbox', { name: 'Message', exact: true });
     const preview = studio.locator('.creation-desktop-viewer');
-    const viewerBounds = await preview.boundingBox();
     const composerBounds = await studio.getByRole('form', { name: 'Conversation composer' }).boundingBox();
-    assert.ok(Math.abs(viewerBounds.x - 1536 * .52) < 2 && Math.abs(viewerBounds.y - 864 * .03) < 2);
-    assert.ok(Math.abs(viewerBounds.width - 1536 * .47) < 2 && Math.abs(viewerBounds.height - 864 * .95) < 2);
-    assert.ok(Math.abs(composerBounds.x - (40 + 1536 * .02)) < 2 && Math.abs(composerBounds.y + composerBounds.height - 844) < 2);
+    assert.ok(Math.abs(composerBounds.x + composerBounds.width / 2 - 768) < 2);
+    assert.ok(Math.abs(composerBounds.y + composerBounds.height / 2 - 432) < 2);
+    await studio.getByText('What shall we').waitFor();
     assert.equal(await studio.getByRole('button', { name: 'Creation Workspace', exact: true }).getAttribute('aria-pressed'), 'true');
     assert.equal(await composer.inputValue(), 'An unfinished brief');
     await studio.getByRole('button', { name: 'Close viewer' }).click();
@@ -742,7 +740,19 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await page.locator('.creation-wave').waitFor({ state: 'detached' });
     await capture(page, 'creation-desktop-empty');
     assert.equal(await composer.getAttribute('placeholder'), 'Describe a video or edit…');
+    await studio.getByRole('button', { name: 'Add canvas note' }).click();
+    await studio.getByLabel('Canvas note', { exact: true }).fill('Private reminder');
+    assert.ok(await composer.isVisible());
+    const handle = studio.getByRole('button', { name: 'Move note', exact: true });
+    const before = await handle.boundingBox();
+    await handle.press('ArrowRight');
+    assert.equal((await handle.boundingBox()).x, before.x + 12);
+    await studio.getByRole('button', { name: 'Remove note' }).click();
+    await studio.getByRole('button', { name: 'Configure memory and plugins' }).click();
+    await studio.getByRole('switch', { name: 'Memory' }).waitFor();
+    await page.keyboard.press('Escape');
     await composer.fill('My first shot');
+    await preview.getByRole('button', { name: 'Ideas' }).click();
     const opening = preview.getByRole('button', { name: /Cinematic opening/ });
     await opening.focus();
     await page.keyboard.press('Enter');
@@ -775,6 +785,7 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await reader.getByRole('button', { name: 'Use in this chat' }).click();
     await reader.getByRole('button', { name: 'In use' }).waitFor();
     await reader.getByRole('button', { name: '← Back' }).click();
+    await preview.getByRole('button', { name: 'Ideas' }).click();
     await preview.getByRole('button', { name: 'Expand viewer' }).click();
     await studio.getByRole('dialog', { name: 'Creation Workspace' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.creation-desktop-viewer').getBoundingClientRect().width > 1400);
@@ -782,12 +793,26 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await preview.getByRole('button', { name: /Product reveal/ }).click();
     assert.match(await composer.inputValue(), /The product is $/);
     assert.ok(await composer.evaluate(input => input === document.activeElement));
+    await preview.getByRole('button', { name: 'Ideas' }).click();
     await preview.getByRole('button', { name: 'Expand viewer' }).click();
     await page.keyboard.press('Escape');
     await preview.getByRole('button', { name: 'Expand viewer' }).waitFor();
 
     await composer.fill('Make a vertical launch trailer');
     await composer.press('Enter');
+    const cloud = studio.locator('.thought');
+    await cloud.waitFor();
+    assert.equal(await composer.isVisible(), false);
+    assert.ok(await cloud.evaluate(node => node.getAnimations().length > 0));
+    await page.screenshot({ path: path.join(screenshots, 'creation-morph.png'), animations: 'allow' });
+    await cloud.evaluate(node => Promise.allSettled(node.getAnimations().map(animation => animation.finished)));
+    await capture(page, 'creation-thought');
+    await preview.getByRole('button', { name: 'Content', exact: true }).click();
+    const folder = studio.getByRole('dialog', { name: 'Content', exact: true });
+    await folder.getByText('Generated Video', { exact: true }).waitFor();
+    assert.equal(await folder.getByRole('link', { name: 'Open file' }).getAttribute('href'), creationVideoUrl);
+    await page.keyboard.press('Escape');
+    await preview.getByRole('button', { name: 'Video Canvas' }).click();
     const draw = preview.getByRole('button', { name: 'Draw' });
     await draw.waitFor();
     const sent = calls.find(call => call.event === 'send_message' && call.body.message === 'Make a vertical launch trailer').body;
@@ -810,6 +835,7 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     assert.equal(await studio.locator('.canvas-chip').count(), 1);
     await composer.fill('Keep the font size');
     await composer.press('Enter');
+    await studio.getByRole('button', { name: 'Activity', exact: true }).click();
     await studio.locator('.conversation-response').getByText('Fixture', { exact: false }).waitFor();
     const revision = calls.findLast(call => call.event === 'send_message');
     assert.equal(revision.body.displayMessage, 'Keep the font size');
@@ -818,6 +844,8 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     assert.equal(note.comment, 'Move the title up slightly');
     assert.ok(note.strokes[0].length > 1 && note.strokes[0].every(point => point.every(axis => axis >= 0 && axis <= 1)));
     await capture(page, 'creation-desktop-review');
+    await studio.getByRole('button', { name: 'Activity', exact: true }).click();
+    await studio.getByRole('button', { name: 'Ask Aetheria' }).click();
     await composer.fill('Preserve this draft');
     await page.evaluate(() => window.resetCreationWave());
     await studio.getByRole('button', { name: 'Close viewer' }).click();
@@ -832,6 +860,79 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await studio.getByRole('button', { name: 'Creation Workspace', exact: true }).click();
     await conversation.getByRole('button', { name: 'Video Canvas', exact: true }).click();
     await preview.getByRole('button', { name: 'Draw' }).waitFor();
+    assert.deepEqual(errors, []);
+});
+
+test('Creation restores rejected prompts and lets the user stop from the thought cloud', async t => {
+    let run;
+    let cancelled = false;
+    const { page, errors } = await fixture(t, { finished: true, creation: true, onChat({ body, receipt }) {
+        if (!run) receipt({ accepted: false, message: 'Already running' });
+        else receipt({});
+        run = { conversationId: body.conversationId, messageId: body.id };
+        return true;
+    } });
+    await page.route(backendOrigin + '/api/conversations/*/cancel', route => {
+        assert.deepEqual(route.request().postDataJSON(), { messageId: run.messageId });
+        cancelled = true;
+        return route.fulfill({ status: 202, json: { ...run, accepted: true } });
+    });
+    await page.route(backendOrigin + '/api/conversations/*/view?*', route => route.fulfill({
+        json: { ...run, status: cancelled ? 'cancelled' : 'running', content: 'Draft answer' },
+    }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Creation Workspace', exact: true }).click();
+    const studio = page.getByRole('main', { name: 'Creation Workspace' });
+    const input = studio.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('Sketch a scene');
+    await input.press('Enter');
+    await studio.getByText('Already running', { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), 'Sketch a scene');
+    await input.press('Enter');
+    await studio.locator('.thought-dots').waitFor();
+    await capture(page, 'creation-thinking');
+    await studio.locator('.thought').click();
+    await studio.locator('.conversation-scroll').waitFor();
+    await studio.getByRole('button', { name: 'Stop', exact: true }).click();
+    await studio.getByText('Response stopped.', { exact: true }).waitFor();
+    assert.equal(await studio.locator('.thought-dots').isVisible(), false);
+    assert.deepEqual(errors, []);
+});
+
+test('Creation keeps local files, notes and all chat types accessible in reduced motion', async t => {
+    const { page, errors } = await fixture(t, { width: 920, height: 700, finished: true, creation: true });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    await home.getByRole('button', { name: 'Window controls' }).click();
+    await home.getByRole('button', { name: 'Toggle Theme' }).click();
+    await home.getByRole('button', { name: 'Creation Workspace', exact: true }).click();
+    const studio = page.getByRole('main', { name: 'Creation Workspace' });
+    await studio.locator('.creation-board').dblclick({ position: { x: 40, y: 40 } });
+    const note = studio.getByLabel('Canvas note', { exact: true });
+    await note.fill('Local only');
+    await studio.getByRole('button', { name: 'View chat history' }).click();
+    await page.getByText('Saved trailer', { exact: true }).waitFor();
+    assert.deepEqual(await page.locator('.history-session:visible').evaluateAll(nodes => nodes.map(n => n.dataset.historyId)),
+        ['saved-creation', 'saved-chat']);
+    await page.getByRole('button', { name: 'Close Chats' }).click();
+    assert.equal(await note.inputValue(), 'Local only');
+    await studio.locator('input[type=file]').setInputFiles(path.join(__dirname, 'fixtures', 'creation-review.webm'));
+    await studio.getByRole('button', { name: 'Content', exact: true }).click();
+    await studio.getByRole('dialog', { name: 'Content', exact: true }).getByText('creation-review.webm', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await studio.getByRole('button', { name: 'Remove creation-review.webm' }).click();
+    await capture(page, 'creation-light-note');
+    const input = studio.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('Make a vertical launch trailer');
+    await input.press('Enter');
+    const thought = studio.locator('.thought');
+    await thought.waitFor();
+    assert.equal(await thought.evaluate(node => node.getAnimations().length), 0);
+    await capture(page, 'creation-light-cloud');
+    await thought.click();
+    await input.waitFor();
     assert.deepEqual(errors, []);
 });
 
