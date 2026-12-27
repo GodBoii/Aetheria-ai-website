@@ -1,0 +1,62 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Open Aetheria</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 24px;
+      background: #0d0d0e; color: #fafafa; font: 16px/1.55 system-ui, sans-serif; text-align: center }
+    main { width: min(100%, 420px) }
+    h1 { margin: 0; font-size: clamp(28px, 5vw, 38px); line-height: 1.18; letter-spacing: -.04em }
+    p { margin: 16px auto 32px; color: #bdbdc4; text-wrap: balance }
+    button { width: 100%; border: 0; border-radius: 30px; background: white; color: #111;
+      padding: 14px; font: inherit; font-weight: 600; cursor: pointer }
+    button:hover { background: #e6e6ea }
+    button:focus-visible { outline: 3px solid #a6bfff; outline-offset: 5px }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sign in from Aetheria</h1>
+    <p>Return to the desktop app and choose Continue with Google to start a new sign-in.</p>
+    <button hidden>Open Aetheria</button>
+  </main>
+  <script>
+    (() => {
+      const params = new URLSearchParams(location.hash.slice(1));
+      const failed = params.has('error') || new URLSearchParams(location.search).has('error');
+      history.replaceState(null, '', location.pathname);
+      const title = document.querySelector('h1');
+      const message = document.querySelector('p');
+      const button = document.querySelector('button');
+      if (failed) {
+        title.textContent = 'Sign-in was interrupted';
+        return;
+      }
+      const access_token = params.get('access_token');
+      const refresh_token = params.get('refresh_token');
+      if (!access_token || !refresh_token) return;
+
+      // Forward only the two values the desktop app accepts. Never persist the session here.
+      let link = 'aios://auth-callback#' + new URLSearchParams({ access_token, refresh_token });
+      title.textContent = 'You’re signed in';
+      message.textContent = 'Once Aetheria opens, you can close this tab.';
+      button.hidden = false;
+      const openApp = () => { if (link) location.assign(link); };
+      button.addEventListener('click', openApp);
+      setTimeout(() => {
+        link = '';
+        title.textContent = 'This link has expired';
+        message.textContent = 'If Aetheria didn’t open, sign in again from the desktop app.';
+        button.hidden = true;
+      }, 120000);
+      openApp();
+    })();
+  </script>
+</body>
+</html>
