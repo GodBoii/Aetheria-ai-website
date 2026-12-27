@@ -201,7 +201,7 @@ export function CreationPreview({ videos, request, conversationId, active, runni
   canStage: boolean;
   onStage: (note: VideoNote) => void;
   desktop?: Pick<ComponentProps<typeof DesktopCreationPanel>, 'heading' | 'expanded' | 'onExpand' | 'onClose'
-    | 'onSkillChanged' | 'skillRequest' | 'selectedSkillId'> & { start: React.ReactNode };
+    | 'toolbar' | 'activity' | 'previewOpen' | 'onHidePreview' | 'onSkillChanged' | 'skillRequest' | 'selectedSkillId'> & { start: React.ReactNode };
   videoRequest?: { id: string; note?: VideoNote };
   onSelect: (id: string) => void;
 }) {
@@ -213,7 +213,7 @@ export function CreationPreview({ videos, request, conversationId, active, runni
       </select>;
   const note = videoRequest?.note?.artifactId === video?.id ? videoRequest?.note : undefined;
   const player = video && <VideoReview onDraft={setPinned} key={JSON.stringify([video.id, note])} note={note} video={video} request={request} conversationId={conversationId}
-    active={active} canStage={canStage} onStage={onStage} desktop={Boolean(desktop)} />;
+    active={active && (!desktop || desktop.previewOpen)} canStage={canStage} onStage={onStage} desktop={Boolean(desktop)} />;
   if (desktop) return <DesktopCreationPanel {...desktop} request={request} conversationId={conversationId} video={video}>
     {player ? <>{revisions}{player}</> : desktop.start}
   </DesktopCreationPanel>;
