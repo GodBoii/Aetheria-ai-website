@@ -13,13 +13,43 @@ import { createActivityStream, readActivity, type ActivityEntry } from './conver
 import { chatStep, ReportChatStep } from './chat-step';
 import { readRunningChatView, turnOutcome, type RunningChat } from './running-chat-data';
 import type { VideoNote } from '../creation/creation-data';
+import { parseToolOutput } from './tool-preview';
 
 export interface SelectedChat { id: string; title: string }
+type PixelPoint = { x: number; y: number };
+type BrowserMotion =
+  | { action: 'Scrolling'; direction?: 'up' | 'down' }
+  | { action: 'Clicking' | 'Hovering'; start: PixelPoint }
+  | { action: 'Dragging'; start: PixelPoint; end: PixelPoint };
+
 export interface BrowserSnapshot {
   src: string;
   host: string;
   action: string;
   cursor?: { x: number; y: number };
+  direction?: 'up' | 'down';
+  motion?: BrowserMotion;
+}
+
+function scrollDirection(value: unknown) {
+  return value === 'up' || value === 'down' ? value : undefined;
+}
+
+function browserMotion(name: string, raw: unknown): BrowserMotion | undefined {
+  if (!['scroll', 'click_coordinates', 'drag_coordinates', 'hover_coordinates'].includes(name)) return;
+  const args = parseToolOutput(raw);
+  if (!isRecord(args)) return;
+  if (name === 'scroll') return { action: 'Scrolling', direction: scrollDirection(args.direction) };
+  function point(x: unknown, y: unknown) {
+    if (typeof x === 'number' && Number.isInteger(x) && x >= 0
+      && typeof y === 'number' && Number.isInteger(y) && y >= 0) return { x, y };
+  }
+  const start = point(args.x, args.y);
+  if (!start) return;
+  if (name === 'drag_coordinates') {
+    const end = point(args.end_x, args.end_y);
+    if (end) return { action: 'Dragging', start, end };
+  } else return { action: name === 'click_coordinates' ? 'Clicking' : 'Hovering', start };
 }
 
 function browserCursor(value: unknown) {
@@ -31,6 +61,8 @@ function browserCursor(value: unknown) {
 const browserActions = new Map([
   ['navigate', 'Opened page'], ['get_current_view', 'Viewed page'], ['scroll', 'Scrolled'],
   ['click', 'Clicked'], ['click_by_text', 'Clicked'], ['click_coordinates', 'Clicked'],
+  ['hover', 'Hovered'], ['hover_coordinates', 'Hovered'], ['drag_coordinates', 'Dragged'],
+  ['select_option', 'Selected'], ['move', 'Moved'], ['drop', 'Dropped'],
   ['type_text', 'Typed'], ['press_key', 'Pressed key'], ['focus_element', 'Focused field'],
   ['go_back', 'Went back'], ['go_forward', 'Went forward'], ['refresh', 'Reloaded'],
   ['open_new_tab', 'Opened tab'], ['switch_to_tab', 'Switched tabs'],
@@ -440,11 +472,25 @@ export function useConversation({ request, conversationId, restore, resume, cont
         finishRun(id, 'completed');
       }
     }
+    function updateBrowserMotion(value: Record<string, unknown>) {
+      if (!isRecord(value.tool)) return;
+      const name = value.name ?? value.tool.tool_name;
+      if (typeof name !== 'string' || !browserActions.has(name)) return;
+      const type = value.step_type ?? value.type;
+      if (type !== 'tool_start' && !(type === 'tool_end' && value.tool.tool_call_error)) return;
+      const motion = type === 'tool_start' ? browserMotion(name, value.tool.tool_args) : undefined;
+      setBrowserFrames(frames => {
+        const last = frames.at(-1);
+        if (!last || (!motion && !last.motion)) return frames;
+        return [...frames.slice(0, -1), { ...last, motion }];
+      });
+    }
     function activity(channel: 'agent_step' | 'reasoning_step' | 'computer_tool_result_preview', value: unknown) {
       const run = active.current;
       if (!run || !isRecord(value) || value.id !== run.id || (value.conversationId && value.conversationId !== conversationId)) return;
       const entries = run.activity.append({ ...value, channel });
       if (entries) {
+        if (channel === 'agent_step' && visibleRef.current) updateBrowserMotion(value);
         reportStep(conversationId, run.id, chatStep(value, channel));
         queueStream(run.id, entries);
       }
@@ -683,7 +729,15 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const host = browserHost(value.page_url);
       const action = typeof value.action === 'string' ? browserActions.get(value.action) : undefined;
       const cursor = browserCursor(value.cursor);
-      setBrowserFrames(frames => [...frames, { src, host, action: action ?? '', cursor }]);
+      setBrowserFrames(frames => {
+        const last = frames.at(-1);
+        const motion = last?.motion;
+        const direction = scrollDirection(value.direction) ?? (action === 'Scrolled' && motion?.action === 'Scrolling'
+          ? motion.direction : undefined);
+        // Tool movement belongs to the live preview only. Keep the original screenshot for history.
+        const history = last && motion ? [...frames.slice(0, -1), { ...last, motion: undefined }] : frames;
+        return [...history, { src, host, action: action ?? '', cursor, direction }];
+      });
     });
     socket.on('error', (value: unknown) => {
       const run = active.current;
