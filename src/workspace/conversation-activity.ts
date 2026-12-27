@@ -10,7 +10,7 @@ export type ActivityEntry =
   | { kind: 'worker'; scope: string; owner: string; status: string; report: string }
   | { kind: 'terminal'; owner: string; scope: string; execution: string; command: string; text: string; exit?: number }
   | { kind: 'reasoning' | 'log'; owner: string; scope: string; text: string }
-  | { kind: 'tool'; owner: string; scope: string; invocation: string; name: string; status: 'running' | 'completed' | 'failed'; preview?: ToolPreview };
+  | { kind: 'tool'; owner: string; scope: string; invocation: string; name: string; action?: 'click' | 'scroll' | 'navigate'; status: 'running' | 'completed' | 'failed'; preview?: ToolPreview };
 
 function activityText(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -86,7 +86,11 @@ function appendActivity(entries: ActivityEntry[], event: Record<string, unknown>
       || ['error', 'failed', 'cancelled', 'denied'].includes(activityText(output.status))
     ));
     const previous = entries[index];
+    const action = /browser|computer/i.test(name) && isRecord(args) ? activityText(args.action).toLowerCase() : '';
     const entry: ActivityEntry = {
+      ...(/^(click|right_click|double_click)$/.test(action) ? { action: 'click' }
+        : /^scroll(_up|_down)?$/.test(action) ? { action: 'scroll' }
+        : /^(navigate|open_url|goto)$/.test(action) ? { action: 'navigate' } : {}),
       kind: 'tool', owner, scope, name, invocation,
       preview: (ended ? readToolPreview(name, output, tool?.metadata, failed, args) : undefined)
         ?? (!failed && previous?.kind === 'tool' ? previous.preview : undefined),
