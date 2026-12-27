@@ -3,9 +3,8 @@ import { HomeIcon } from '../home/HomeIcon';
 
 export type CreationWorkView = 'video' | 'skills';
 
-export function CreationWorkMenu({ hasVideo, onSelect, onOpen, onNotes, onHistory, onNew }: {
+export function CreationWorkMenu({ hasVideo, onSelect, onOpen, onHistory, onNew }: {
   hasVideo: boolean;
-  onNotes: () => void;
   onHistory: () => void;
   onNew: () => void;
   onSelect: (view: CreationWorkView) => void;
@@ -68,12 +67,11 @@ export function CreationWorkMenu({ hasVideo, onSelect, onOpen, onNotes, onHistor
         fromKeyboard.current = event.detail === 0;
         setPhase('opening');
         onOpen();
-      }}><HomeIcon name="case" /></button>
+      }}>Work <span aria-hidden="true">⌄</span></button>
     <div ref={menu} id={id} className={`creation-work-options t-dropdown ${phase === 'open' ? 'is-open' : phase === 'closing' ? 'is-closing' : ''}`}
       hidden={phase === 'closed'} inert={!open} data-origin="top-right" role="group" aria-label="Creation work">
       {hasVideo && <button type="button" onClick={() => choose(() => onSelect('video'))}><HomeIcon name="film" /> Video Canvas</button>}
       <button type="button" onClick={() => choose(() => onSelect('skills'))}><HomeIcon name="book" /> Skills</button>
-      <button type="button" onClick={() => choose(onNotes)}><HomeIcon name="edit" />Notes</button>
       <button type="button" onClick={() => choose(onHistory)}><HomeIcon name="chats" />Chats</button>
       <button type="button" onClick={() => choose(onNew)}><HomeIcon name="plus" />New chat</button>
     </div>
