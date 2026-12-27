@@ -7,6 +7,43 @@ after(() => server.close());
 const { readActivity, createActivityStream } = await server.ssrLoadModule('/src/workspace/conversation-activity.ts');
 const { visibleActivity } = await server.ssrLoadModule('/src/workspace/visible-activity.ts');
 
+const { parseHistoryTranscript } = await server.ssrLoadModule('/src/history/history-data.ts');
+
+test('workspace metadata preserves desktop targets and direct Cyber sessions', () => {
+  const direct = parseHistoryTranscript({ workspace_metadata: { workspace_kind: 'normal' }, metadata: { workspace_mode: 'cyber' } });
+  assert.equal(direct.workspace, 'cyber');
+  for (const role of ['coder', 'computer', 'creation', 'cyber', 'presentation']) {
+    const delegation = { member_id: 'aetheria-' + role, parent_session_id: 'original' };
+    const child = parseHistoryTranscript({ runs: [{ delegation, status: 'RUNNING' }] });
+    assert.equal(child.workspace, role === 'presentation' ? null : role);
+    assert.equal(child.parentId, 'original');
+    assert.equal(child.pending, 'RUNNING');
+  }
+  for (const execution_target of ['cloud', 'local']) {
+    const child = parseHistoryTranscript({ workspace_metadata: { workspace_kind: 'coder', snapshot: { execution_target } },
+      metadata: { delegation: { parent_session_id: '../invalid' } }, runs: [{ status: 'RUNNING' }] });
+    assert.equal(child.parentId, undefined);
+    assert.equal(child.pending, undefined);
+    assert.equal(child.localCoder, execution_target === 'local');
+  }
+});
+
+test('distinct Creation runs survive replay and never expose arguments in labels', () => {
+  const first = { worker_role: 'Creation', worker_run_id: 'a' };
+  const second = { worker_role: 'Creation', worker_run_id: 'b' };
+  const events = [
+    { ...first, type: 'worker_start' },
+    { ...first, type: 'worker_end', worker_status: 'completed', worker_result: 'Ready' },
+    { ...second, type: 'tool_start', name: 'render_preview', tool: { tool_args: { prompt: 'PRIVATE' } } },
+    { ...second, type: 'worker_start' },
+  ];
+  const { rows } = visibleActivity(readActivity(events));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].report, 'Ready');
+  assert.equal(rows[1].action, 'Rendering');
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE/);
+});
+
 function result(name, output) {
   return { channel: 'agent_step', step_type: 'tool_end', tool: { tool_name: name, tool_output: output } };
 }
