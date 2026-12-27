@@ -3,6 +3,7 @@ import type { ApiRequest } from '../account-api';
 import { historyDate, historyError, parseHistoryPage, type HistoryPage, type HistorySession } from './history-data';
 import { HistoryReader } from './HistoryReader';
 import { ChatActions, ChatIcon } from './ChatActions';
+import { Specialist } from '../workspace/Specialist';
 import { OpenChat } from './chat-links';
 import { HomeIcon } from '../home/HomeIcon';
 import './history.css';
@@ -76,7 +77,7 @@ function HistoryRow({ request, refresh, clickDelay, session, selected, onOpen, o
         <span className="history-session-meta">
           {session.createdAt && <time dateTime={session.createdAt.toISOString()}>{historyDate(session.createdAt)}</time>}
           {session.workspace && <span className="history-workspace-badge" data-workspace={session.workspace}>
-            {session.workspace === 'creation' ? 'Creation' : session.workspace === 'coder' ? 'Coder' : 'Computer'}
+            <Specialist role={session.workspace} />
           </span>}
           {session.project && <span>{session.project}</span>}
         </span>
@@ -275,6 +276,7 @@ export function HistoryWindow({ preferredWorkspace, request, theme, onClose, onU
   const selected = Array.from(selection, ([id, title]) => ({ id, title: renamed.get(id) ?? title }));
   const visibleSessions = sessions.filter(item => !term
     || item.title.normalize().toLocaleLowerCase().includes(term) || item.id.normalize().toLocaleLowerCase().includes(term)
+    || item.workspace?.includes(term)
     || item.project?.normalize().toLocaleLowerCase().includes(term));
   const activeSession = sessions.find(item => item.id === reader);
 
