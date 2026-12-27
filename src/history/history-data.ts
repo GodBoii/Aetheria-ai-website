@@ -5,7 +5,8 @@ export interface HistorySession {
   id: string;
   title: string;
   createdAt: Date | null;
-  workspace: 'coder' | 'computer' | 'creation' | null;
+  localCoder: boolean;
+  workspace: 'coder' | 'computer' | 'creation' | 'cyber' | null;
   project: string | null;
   pinned: boolean;
   archived: boolean;
@@ -29,8 +30,11 @@ interface HistoryTurn {
 }
 
 export interface HistoryTranscript {
+  parentId?: string;
+  pending?: 'RUNNING' | 'PAUSED';
   beforeTurn: number | null;
   title: string | null;
+  localCoder: boolean;
   workspace: HistorySession['workspace'];
   project: HistorySession['project'];
   turns: HistoryTurn[];
@@ -68,14 +72,18 @@ function savedQuestion(run: Record<string, unknown>) {
   return typeof run.user_message === 'string' ? run.user_message : markdown(record(run.input)?.input_content);
 }
 
-function workspaceInfo(value: Record<string, unknown>): Pick<HistorySession, 'workspace' | 'project'> {
+function workspaceInfo(value: Record<string, unknown>, first?: Record<string, unknown>): Pick<HistorySession, 'workspace' | 'project' | 'localCoder'> {
   const metadata = record(value.workspace_metadata);
+  const session = record(value.metadata);
+  const source = record(session?.delegation) ?? record(first?.delegation);
   const kind = text(metadata?.workspace_kind);
-  const agent = text(value.agent_id).toLowerCase().replaceAll(' ', '-');
+  const agent = (text(source?.member_id) || text(value.agent_id)).toLowerCase().replaceAll(' ', '-');
   const workspace = kind === 'coder' || kind === 'computer' || kind === 'creation' ? kind
+    : kind === 'cyber' || session?.workspace_mode === 'cyber' || agent === 'aetheria-cyber' || value.is_cyber === 1 || value.is_cyber === true ? 'cyber'
     : agent === 'aetheria-coder' ? 'coder' : agent === 'aetheria-computer' ? 'computer'
-      : agent === 'creation-workflow' ? 'creation' : null;
-  return { workspace, project: text(metadata?.project_name) || null };
+      : agent === 'creation-workflow' || agent === 'aetheria-creation' ? 'creation' : null;
+  const localCoder = workspace === 'coder' && record(metadata?.snapshot)?.execution_target === 'local';
+  return { workspace, localCoder, project: text(metadata?.project_name) || null };
 }
 
 function date(value: unknown) {
@@ -140,7 +148,15 @@ export function parseHistoryTranscript(value: unknown): HistoryTranscript {
     if (!question && !answer && activity.length === 0 && !outcome.error) return [];
     return [{ id: text(run.run_id) || `turn-${(beforeTurn ?? 0) + position}`, question, answer, activity, ...outcome }];
   });
-  return { title: text(payload.session_title) || null, beforeTurn, turns, ...workspaceInfo(payload) };
+  const first = record(runs[0]);
+  const source = record(record(payload.metadata)?.delegation) ?? record(first?.delegation);
+  const parent = text(source?.parent_session_id);
+  const status = record(first?.delegation) && text(first?.status).toUpperCase();
+  return {
+    title: text(payload.session_title) || null, beforeTurn, turns, ...workspaceInfo(payload, first),
+    parentId: /^[\w-]{1,128}$/.test(parent) && parent !== payload.session_id ? parent : undefined,
+    pending: status === 'RUNNING' || status === 'PAUSED' ? status : undefined,
+  };
 }
 
 function webLink(label: string, value: unknown) {
