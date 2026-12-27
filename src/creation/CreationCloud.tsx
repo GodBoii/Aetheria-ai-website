@@ -78,11 +78,12 @@ function morph(bubble: HTMLButtonElement, start: DOMRect) {
     return cancel;
 }
 
-export function CreationCloud({ prompt, attachment, running, origin, onActivate }: {
+export function CreationCloud({ prompt, attachment, running, origin, onPrompt, onActivate }: {
   prompt: string;
   attachment: string;
   running: boolean;
   origin?: DOMRect;
+  onPrompt?: () => void;
   onActivate: () => void;
 }) {
   const id = useId();
@@ -106,10 +107,10 @@ export function CreationCloud({ prompt, attachment, running, origin, onActivate 
       reduced.removeEventListener('change', cancel);
       cancel();
     };
-  }, [origin]);
-  const action = running ? 'View activity' : 'Write a follow-up';
+  }, [origin, Boolean(prompt)]);
+  const action = onPrompt ? 'View prompt' : running ? 'View activity' : 'Write a follow-up';
   return <div className="creation-dock">
-    {prompt && <button type="button" ref={bubble} className="thought" onClick={onActivate}
+    {prompt && <button type="button" ref={bubble} className="thought" onClick={onPrompt ?? onActivate}
       title={action} aria-label={action + ' · ' + prompt}>
       <span className="glass" style={{ clipPath: 'url(#puff-' + id + ')' }} />
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
@@ -128,6 +129,6 @@ export function CreationCloud({ prompt, attachment, running, origin, onActivate 
       <b/><b/><b/>
     </button>}
     <button type="button" className="creation-pet has-notifications" ref={pet} onClick={onActivate}
-      data-mood={running ? 'connection' : undefined} aria-label={running ? action : 'Ask Aetheria'} />
+      data-mood={running ? 'connection' : undefined} aria-label={running ? 'View activity' : 'Ask Aetheria'} />
   </div>;
 }
