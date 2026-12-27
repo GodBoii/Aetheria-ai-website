@@ -53,12 +53,9 @@
   --dropdown-ease: cubic-bezier(.22, 1, .36, 1);
   position: absolute;
   z-index: 4;
-  inset-block-end: calc(100% + 7px);
+  inset-block-start: 3px;
+  pointer-events: auto;
   inset-inline-end: calc(max(11px, env(safe-area-inset-right)) + 6px);
-}
-
-[data-creation-mobile] .conversation-composer-slot:has(.home-composer:not([data-phone-composer])) .creation-work {
-  inset-inline-end: max(18px, calc((100% - 530px) / 2 + 12px));
 }
 
 [data-creation-mobile] button.creation-work-trigger {
@@ -76,7 +73,9 @@
 .creation-work-trigger svg { width: 19px; height: 19px; }
 .creation-work-options {
   position: absolute;
-  inset: auto 0 calc(100% + 7px) auto;
+  inset: calc(100% + 7px) 0 auto auto;
+  max-height: calc(100dvh - 90px);
+  overflow: auto;
   display: grid;
   width: 154px;
   gap: 3px;
@@ -97,7 +96,7 @@
 }
 .creation-work-options svg { width: 16px; height: 16px; color: var(--creation-accent); }
 .creation-work-options.t-dropdown {
-  transform-origin: bottom right;
+  transform-origin: top right;
   transform: scale(var(--dropdown-pre-scale));
   opacity: 0;
   pointer-events: none;
