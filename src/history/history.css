@@ -199,7 +199,25 @@
 .history-paperclip { display: inline-flex; flex: none; }
 .history-paperclip svg { width: 12px; height: 12px; }
 .history-session-meta time { flex: none; }
+.history-delegation { color: var(--history-muted); }
+.history-delegation button {
+  font: inherit;
+  color: var(--history-text);
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.history-workspace-badge[data-workspace="cyber"] { color: #81d9bb; background: #14b8a622; }
+.history-window[data-theme="light"] .history-workspace-badge[data-workspace="cyber"] { color: #115e59; }
+.history-workspace-badge svg { width: 13px; height: 13px; }
+.history-workspace-badge strong { font-weight: 500; }
 .history-workspace-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 1px 5px;
   border: 1px solid var(--history-border);
   border-radius: 5px;
