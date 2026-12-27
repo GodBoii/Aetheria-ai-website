@@ -11,11 +11,15 @@ type Skill = VideoSkill;
 const automatic: Skill = { id: '', name: 'Automatic', instructions: 'The video agent chooses its workflow for each request.' };
 const focusable = 'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), video[controls], [tabindex="0"]';
 
-export function DesktopCreationPanel({ request, conversationId, children, heading, expanded, onExpand, onClose, video,
+export function DesktopCreationPanel({ request, conversationId, children, toolbar, previewOpen, activity, onHidePreview, heading, expanded, onExpand, onClose, video,
   onSkillChanged, skillRequest, selectedSkillId = '' }: {
   request: ApiRequest;
   conversationId: string;
   children: ReactNode;
+  toolbar: ReactNode;
+  previewOpen: boolean;
+  activity: boolean;
+  onHidePreview: () => void;
   heading: RefObject<HTMLHeadingElement | null>;
   expanded: boolean;
   onExpand: (expanded: boolean) => void;
@@ -70,6 +74,10 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
       setError('');
     }
   }, [skillRequest]);
+
+  useEffect(() => {
+    if (activity || previewOpen) setReader(undefined);
+  }, [activity, previewOpen]);
 
   function applyCatalog(result: Catalog) {
     setCatalog(result);
@@ -179,6 +187,7 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
     }
   }
 
+  const showing = previewOpen || Boolean(reader) || expanded;
   const skills = [automatic, ...catalog?.skills ?? []].filter(skill => skill.name.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     {expanded && <div className="creation-viewer-backdrop" aria-hidden="true" onClick={toggleExpanded} />}
@@ -190,6 +199,7 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
           if (menuOpen) { setMenu('closing'); trigger.current?.focus(); }
           else if (reader) closeReader();
           else if (expanded) toggleExpanded();
+          else if (previewOpen || activity) onHidePreview();
           else onClose(waveOrigin(heading.current));
         }
         if (expanded && event.key === 'Tab') {
@@ -213,7 +223,7 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
                 if (!catalog) void update('GET');
               }}>Skills</button>
             <div ref={dropdown} id={menuId} className={`creation-skill-menu t-dropdown ${menu === 'open' ? 'is-open' : menu === 'closing' ? 'is-closing' : ''}`}
-              data-origin="top-right" hidden={menu === 'closed'} inert={!menuOpen}
+              data-origin="top-left" hidden={menu === 'closed'} inert={!menuOpen}
               onBlur={event => {
                 if (event.relatedTarget instanceof Node && event.relatedTarget !== trigger.current
                   && !event.currentTarget.contains(event.relatedTarget)) setMenu('closing');
@@ -230,17 +240,22 @@ export function DesktopCreationPanel({ request, conversationId, children, headin
               </> : <p role="status">{error || 'Loading skills…'}</p>}
             </div>
           </div>
-          {video && <button type="button" aria-label="Download video" title="Download video" disabled={downloading} onClick={() => void download()}><HomeIcon name="download" /></button>}
-          <button ref={resize} type="button" className="creation-viewer-expand" aria-pressed={expanded}
+          {!expanded && toolbar}
+          {video && showing && <button type="button" aria-label="Download video" title="Download video" disabled={downloading} onClick={() => void download()}><HomeIcon name="download" /></button>}
+          {showing && <button ref={resize} type="button" className="creation-viewer-expand" aria-pressed={expanded}
             aria-label={expanded ? 'Restore viewer size' : 'Expand viewer'} title={expanded ? 'Restore viewer size · Esc' : 'Expand viewer'}
-            onClick={toggleExpanded}><HomeIcon name={expanded ? 'viewer-restore' : 'viewer-expand'} /></button>
+            onClick={toggleExpanded}><HomeIcon name={expanded ? 'viewer-restore' : 'viewer-expand'} /></button>}
+          {showing && !expanded && <button type="button" aria-label="Hide panel" onClick={() => {
+            if (reader) closeReader();
+            onHidePreview();
+          }} title="Hide panel">Hide</button>}
           <button type="button" className="creation-viewer-close" aria-label="Close viewer" title="Close viewer" onClick={event => {
             onClose(waveOrigin(event.currentTarget, event.detail ? event : undefined));
           }}><HomeIcon name="close" /></button>
         </div>
       </header>
-      <div className="creation-viewer-content" ref={body}>
-        <div className="creation-desktop-preview" hidden={Boolean(reader)}>{children}</div>
+      <div className="creation-viewer-content" hidden={!showing && (!error || activity || menuOpen)} ref={body}>
+        <div className="creation-desktop-preview" hidden={Boolean(reader) || !showing}>{children}</div>
         {reader && <section className="creation-skill-reader" aria-label="Video skill">
           <header>
             <button type="button" onClick={closeReader}>← Back</button>
