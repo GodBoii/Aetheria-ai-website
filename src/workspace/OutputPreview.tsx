@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import { PreviewViewer } from './PreviewViewer';
 import type { StructuredKind } from './StructuredPreview';
@@ -68,19 +68,28 @@ export function OutputImage({ src, alt, className }: { src: string; alt: string;
 
 function Diagram({ source, title }: { source: string; title: string }) {
   const id = useId().replace(/[^a-z0-9_-]/gi, '');
+  const placeholder = useRef<HTMLParagraphElement>(null);
   const [result, setResult] = useState<{ source: string; image?: string }>();
 
   useEffect(() => {
+    const target = placeholder.current;
+    if (!target) return;
     let current = true;
-    void renderDiagramImage(`aetheria-diagram-${id}`, source).then(image => {
-      if (current) setResult({ source, image });
-    }).catch(() => {
-      if (current) setResult({ source });
-    });
-    return () => { current = false; };
+    // A restored chat can contain many diagrams well above the current reply.
+    const observer = new IntersectionObserver(entries => {
+      if (!current || !entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      void renderDiagramImage(`aetheria-diagram-${id}`, source).then(image => {
+        if (current) setResult({ source, image });
+      }).catch(() => {
+        if (current) setResult({ source });
+      });
+    }, { rootMargin: '600px 0px' });
+    observer.observe(target);
+    return () => { current = false; observer.disconnect(); };
   }, [id, source]);
 
-  if (result?.source !== source) return <p role="status">Rendering diagram…</p>;
+  if (result?.source !== source) return <p ref={placeholder} role="status">Rendering diagram…</p>;
   if (!result.image) return <p role="status">Could not render this diagram. Open Code to view its source.</p>;
   return <OutputImage src={result.image} alt={title} className="output-diagram-image" />;
 }
