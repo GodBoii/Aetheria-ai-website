@@ -4,7 +4,6 @@ import type { ApiRequest } from '../account-api';
 import { startAuthParticles } from '../auth/authParticles';
 import { presentationTemplates } from './homeData';
 import { HomeDock } from './HomeDock';
-import type { WaveOrigin } from '../workspace/useSurfaceWave';
 import { HomeIcon } from './HomeIcon';
 import { PresentationTemplates } from './HomeShortcuts';
 import './home.css';
@@ -13,7 +12,7 @@ export type WorkspacePanel = 'history' | 'tasks' | 'coder' | 'creation' | 'profi
 
 export type HomeRequest =
   | ({ kind: 'prompt'; templateId?: string } & ComposerSubmission)
-  | { kind: 'panel'; panel: WorkspacePanel; origin?: WaveOrigin };
+  | { kind: 'panel'; panel: WorkspacePanel };
 
 interface HomeScreenProps {
   request: ApiRequest;
@@ -97,8 +96,8 @@ export function HomeScreen({
     });
   }, []);
 
-  function openPanel(panel: WorkspacePanel, origin?: WaveOrigin) {
-    onOpenWorkspace({ kind: 'panel', panel, origin });
+  function openPanel(panel: WorkspacePanel) {
+    onOpenWorkspace({ kind: 'panel', panel });
   }
 
   function selectTemplate(id: string | undefined) {
