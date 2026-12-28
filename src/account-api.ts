@@ -48,5 +48,10 @@ export async function accountRequest(userId: string, path: string, options: Requ
     throw Object.assign(new Error(message), { status: response.status, code: typeof code === 'string' ? code : undefined });
   }
   if (payload === null) throw new Error('The server returned an unreadable response.');
+  if (options.method && options.method !== 'GET') {
+    const key = path.startsWith('/api/user-files') ? 'files' : path.startsWith('/api/memories') ? 'memory'
+      : path.startsWith('/api/sessions/') ? 'chats' : path === '/api/onboarding' ? 'preferences' : null;
+    if (key) window.dispatchEvent(new CustomEvent('account-write', { detail: key === 'preferences' ? [key, 'memory'] : [key] }));
+  }
   return payload;
 }
