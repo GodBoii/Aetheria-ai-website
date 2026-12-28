@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import type { ApiRequest } from '../account-api';
 import { ReportChatStep, type ChatStep } from '../workspace/chat-step';
 import { readRunningChats, type RunningChat } from '../workspace/running-chat-data';
-import { useSurfaceWave, waveOrigin, type WaveOrigin } from '../workspace/useSurfaceWave';
+import { useRunningChatsWave, waveOrigin, type WaveOrigin } from '../workspace/useSurfaceWave';
 import { HomeIcon } from './HomeIcon';
 import './running-chats.css';
 
@@ -12,7 +12,7 @@ type Discovery = {
   status: 'loading' | 'ready' | 'error';
   refresh: () => void;
   currentId?: string;
-  onOpen: (chat: RunningChat, focusTarget: HTMLButtonElement, origin?: WaveOrigin) => void;
+  onOpen: (chat: RunningChat, focusTarget: HTMLButtonElement) => void;
 };
 
 const RunningChatsContext = createContext<Discovery | null>(null);
@@ -154,7 +154,7 @@ export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect
   const [origin, setOrigin] = useState<WaveOrigin>();
   const [mode, setMode] = useState<'closed' | 'hover' | 'pinned'>('closed');
   const open = enabled && mode !== 'closed';
-  useSurfaceWave(panel, 'running-chats', open ? origin : undefined);
+  useRunningChatsWave(panel, open ? origin : undefined);
 
   useEffect(() => {
     if (!enabled) setMode('closed');
@@ -220,12 +220,11 @@ export function RunningChats({ enabled, onSelect }: { enabled: boolean; onSelect
         {chats.length > 0 && <ul>{chats.map(chat => (
           <li key={chat.conversationId}>
             <button type="button" aria-current={currentId === chat.conversationId ? 'true' : undefined}
-              onClick={event => {
+              onClick={() => {
                 if (!trigger.current) return;
-                const rowOrigin = waveOrigin(event.currentTarget, event.detail ? event : undefined);
                 trigger.current.focus();
                 setMode('closed');
-                onOpen(chat, trigger.current, rowOrigin);
+                onOpen(chat, trigger.current);
                 onSelect();
               }}>
               <span>{chat.title}</span>
