@@ -6,5 +6,8 @@ interface Transport {
   logout(owner: string): Promise<void>;
 }
 export function deviceTransport(client: SupabaseClient): Transport;
-export function startDevices(owner: string, transport: Transport, kind: 'Web', version: string): () => void;
+export function startDevices(owner: string, transport: Transport, kind: 'Web', version: string, onRevoked: undefined, adapter: {
+  read(owner: string, path: string, signal: AbortSignal): Promise<unknown>;
+  apply(owner: string, key: import('./cloud-sync').Domain, value: unknown, signal: AbortSignal): Promise<void>;
+}): () => void;
 export function mountDevices(host: HTMLElement): () => void;
