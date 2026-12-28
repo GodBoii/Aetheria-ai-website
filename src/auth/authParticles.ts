@@ -81,6 +81,7 @@ interface ParticleOptions {
 interface SceneBounds {
   width: number;
   height: number;
+  density: number;
   small: boolean;
   centerX: number;
   centerY: number;
@@ -210,20 +211,20 @@ export function startAuthParticles({
     const density = Math.min(window.devicePixelRatio || 1, maxDensity) * quality;
     const pixelWidth = Math.max(1, Math.round(width * density));
     const pixelHeight = Math.max(1, Math.round(height * density));
+    const centerX = mark.left - bounds.left + mark.width / 2;
+    const centerY = mark.top - bounds.top + mark.height / 2;
+    const scale = Math.min(mark.width * (space ? 0.46 : 0.38), mark.height * 0.43, 220);
+    // ResizeObserver also delivers the initial dimensions after the synchronous paint.
+    if (scene && scene.width === width && scene.height === height && scene.density === density
+      && scene.small === small && scene.centerX === centerX && scene.centerY === centerY && scene.scale === scale
+      && canvas.width === pixelWidth && canvas.height === pixelHeight) return;
     if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
     }
     context?.setTransform(density, 0, 0, density, 0, 0);
     const firstPaint = !scene;
-    scene = {
-      width,
-      height,
-      small,
-      centerX: mark.left - bounds.left + mark.width / 2,
-      centerY: mark.top - bounds.top + mark.height / 2,
-      scale: Math.min(mark.width * (space ? 0.46 : 0.38), mark.height * 0.43, 220),
-    };
+    scene = { width, height, density, small, centerX, centerY, scale };
     renderer?.resize(scene);
     draw();
     if (firstPaint) syncMotion();
@@ -285,8 +286,8 @@ export function startAuthParticles({
     renderer = setup();
     if (gl && !renderer) return;
     contextLost = false;
+    scene = undefined;
     resize();
-    syncMotion();
   }, listenerOptions);
   reducedMotion.addEventListener('change', syncMotion, listenerOptions);
   document.addEventListener('visibilitychange', syncMotion, listenerOptions);
