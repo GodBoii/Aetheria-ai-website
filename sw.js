@@ -43,8 +43,8 @@ self.addEventListener('fetch', event => {
         return;
     }
 
-    if (staticPaths.has(url.pathname) || url.pathname.startsWith('/assets/react/')) {
-        event.respondWith(immutableAsset(request));
+    if (!request.headers.has('Range') && (staticPaths.has(url.pathname) || url.pathname.startsWith('/assets/react/'))) {
+        event.respondWith(immutableAsset(event));
     }
 });
 
@@ -57,11 +57,22 @@ async function navigation(request) {
     }
 }
 
-async function immutableAsset(request) {
-    const cache = await caches.open(SHELL_CACHE);
-    const cached = await cache.match(request, { ignoreVary: true });
-    if (cached) return cached;
+async function immutableAsset(event) {
+    const { request } = event;
+    try {
+        const cached = await caches.match(request, { cacheName: SHELL_CACHE, ignoreVary: true });
+        if (cached) return cached;
+    } catch (error) {
+        console.warn('[PWA] Asset cache unavailable', error);
+        return fetch(request);
+    }
     const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
+    // Stream the original response while the worker persists its copy.
+    if (response.status === 200) {
+        const copy = response.clone();
+        event.waitUntil(caches.open(SHELL_CACHE)
+            .then(cache => cache.put(request, copy))
+            .catch(error => console.warn('[PWA] Could not cache asset', error)));
+    }
     return response;
 }
