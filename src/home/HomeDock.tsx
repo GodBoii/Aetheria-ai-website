@@ -213,7 +213,7 @@ export function HomeDock({ avatarUrl, onOpen, visible = true, creationActive = f
 
   function openPanel(panel: DockPanel, event: MouseEvent<HTMLButtonElement>) {
     const shortcut = event.currentTarget;
-    const origin = waveOrigin(shortcut, event.detail ? event : undefined);
+    const origin = panel === 'creation' && creationActive ? waveOrigin(shortcut, event.detail ? event : undefined) : undefined;
     if (mobile) {
       shortcut.focus({ preventScroll: true });
       setExpanded(false);
