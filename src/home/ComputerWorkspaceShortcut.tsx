@@ -1,23 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { DistortionWave } from 'distortion-waves';
 import { ComputerWorkspaceArtwork } from './ComputerWorkspaceArtwork';
 import { HomeIcon } from './HomeIcon';
 import './computer-workspace-shortcut.css';
-
-const waveStyle = {
-  anticipation: 0.08,
-  travel: 0.5,
-  returnSpeed: 2.5,
-  amplitude: 25,
-  aberration: 0.65,
-  rimStrength: 0.75,
-  linger: 0.1,
-  rimFade: 0.24,
-  hairlineLinger: 0.04,
-  hairlineFade: 0.24,
-  particleCount: 0,
-  particleLife: 0,
-};
 
 export function ComputerWorkspaceShortcut() {
   const id = useId();
@@ -71,21 +55,17 @@ export function ComputerWorkspaceShortcut() {
         <HomeIcon name="computer" />
       </button>
       <div className="home-computer-card" id={id} data-open={open} inert={!open}>
-        <DistortionWave className="home-computer-wave" type="horizontal" source={trigger}
-          revealed={open} palette="ocean" waveStyle={waveStyle} resolution={1}
-          revealedContent={<ComputerWorkspaceArtwork />}
-          overlay={
-            <a className="home-computer-download"
-              href="https://aetheriaai.online/download" target="_blank" rel="noopener noreferrer">
-              <strong>Computer Workspace</strong>
-              <span className="home-computer-download-label">
-                <HomeIcon name="download" />
-                Get app
-              </span>
-            </a>
-          }>
-          <div className="home-computer-backdrop" />
-        </DistortionWave>
+        <div className="home-computer-frame">
+          <ComputerWorkspaceArtwork />
+          <a className="home-computer-download"
+            href="https://aetheriaai.online/download" target="_blank" rel="noopener noreferrer">
+            <strong>Computer Workspace</strong>
+            <span className="home-computer-download-label">
+              <HomeIcon name="download" />
+              Get app
+            </span>
+          </a>
+        </div>
       </div>
     </div>
   );
