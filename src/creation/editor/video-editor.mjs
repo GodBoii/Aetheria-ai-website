@@ -8,8 +8,6 @@ import { makeTrack, switchAngle, sourceAt } from './video-tracks.mjs';
 import { selectedTrack, trackLanes } from './video-track-controls.mjs';
 import { videoMonitor } from './video-monitor.mjs';
 import { mountTargets, motionSelection } from './video-targets.mjs';
-import { applyAlignment, syncAngles } from './video-sync.mjs';
-import { trackTargets, transcribeClip } from './video-analysis.mjs';
 
 import { clock, rulerStep, snapTime, viewport, visibleObjects, hitTest, outline } from './video-workspace.mjs';
 
@@ -58,6 +56,14 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     const ctx = canvas.getContext('2d', { alpha: false });
     const track = $('.ve-track');
     const seek = $('.ve-track input');
+    const playhead = $('.ve-line');
+    const elapsed = $('output');
+    const grid = button('grid');
+    const left = button('left');
+    const right = button('right');
+    const remove = button('remove');
+    const splitButton = button('split');
+    const clipList = $('.ve-clips');
     const zoom = $('.ve-tools input');
     const message = $('.ve-message');
     const status = $('small');
@@ -132,11 +138,16 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         if (panel === 'Frame') return current().clip;
     }
     function decorate() {
+        const showGrid = grid.ariaPressed === 'true';
+        const target = !playing && selectedObject();
+        if (!showGrid && !target) {
+            if (!guides.hidden) guides.hidden = true;
+            if (!selection.hidden) selection.hidden = true;
+            return;
+        }
         const view = viewport(canvas);
-        if (button('grid').ariaPressed === 'true') outline(guides, view, { x: .5, y: .5, w: 1, h: 1 });
-        else guides.hidden = true;
-        const target = selectedObject();
-        outline(selection, view, !playing && target && objects().find(o => o.target === target));
+        outline(guides, view, showGrid && { x: .5, y: .5, w: 1, h: 1 });
+        outline(selection, view, target && objects().find(o => o.target === target));
     }
 
     function paint() {
@@ -145,13 +156,20 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         monitor.paint(project, time, clip, sourceTime, panel, options.motion);
     }
 
+    let editingLayer;
     function position(refreshFields = true) {
         const { clip, sourceTime, index } = current();
+        // Read geometry before changing the timeline so playback doesn't force a second layout.
+        const fraction = time / total();
+        const x = fraction * track.clientWidth;
+        const scrollLeft = scroll.scrollLeft;
+        const width = scroll.clientWidth;
         monitor.sync(project, time, clip, sourceTime, panel, playing);
-        $('output').textContent = clock(time) + ' / ' + clock(total());
+        const label = clock(time) + ' / ' + clock(total());
+        if (elapsed.textContent !== label) elapsed.textContent = label;
         seek.value = time;
-        $('.ve-line').style.left = time / total() * 100 + '%';
-        const selected = $('.ve-clips').children[index];
+        playhead.style.left = fraction * 100 + '%';
+        const selected = clipList.children[index];
         if (selected && !selected.hasAttribute('aria-current')) {
             $('.ve-clips [aria-current]')?.removeAttribute('aria-current');
             selected.setAttribute('aria-current', 'true');
@@ -159,21 +177,22 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         }
         monitor.paint(project, time, clip, sourceTime, panel, options.motion);
         decorate();
-        const x = time / total() * track.clientWidth;
-        if (!drag && (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth)) {
-            scroll.scrollLeft = x - scroll.clientWidth / 3;
+        if (!drag && (x < scrollLeft || x > scrollLeft + width)) {
+            scroll.scrollLeft = x - width / 3;
         }
         const layer = panel === 'Tracks' && selectedTrack(project, options);
         const target = layer || clip;
         const at = layer ? sourceAt(layer, time) : sourceTime;
-        button('left').disabled = !!layer || index === 0;
-        button('right').disabled = !!layer || index === project.clips.length - 1;
-        button('remove').disabled = !layer && project.clips.length === 1;
-        button('split').disabled = at === null || Math.min(at - target.in, target.out - at) < frame - 1e-8;
-        for (const [key, name] of [['split','Split'],['copy','Duplicate'],['remove','Delete']]) {
-            const btn = button(key);
-            const title = name + (layer ? ' selected track' : ' main clip');
-            if (btn.title !== title) btn.title = title;
+        left.disabled = !!layer || index === 0;
+        right.disabled = !!layer || index === project.clips.length - 1;
+        remove.disabled = !layer && project.clips.length === 1;
+        splitButton.disabled = at === null || Math.min(at - target.in, target.out - at) < frame - 1e-8;
+        if (editingLayer !== Boolean(layer)) {
+            editingLayer = Boolean(layer);
+            const suffix = layer ? ' selected track' : ' main clip';
+            splitButton.title = 'Split' + suffix;
+            button('copy').title = 'Duplicate' + suffix;
+            remove.title = 'Delete' + suffix;
         }
     }
 
@@ -501,6 +520,8 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     async function analyze(key, progress, signal) {
         const { clip, sourceTime } = current();
         const asset = assets.get(clip.source);
+        const { trackTargets, transcribeClip } = await import('./video-analysis.mjs');
+        signal.throwIfAborted();
         if (key === 'follow') {
             const results = await trackTargets(asset, clip, project.ratio, original, sourceTime, options.motion.targets, progress, signal);
             signal.throwIfAborted();
@@ -576,6 +597,8 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
                 const tracks = items.map(item => makeTrack(item.source, assets.get(item.source), kind, time >= total() ? 0 : time));
                 if (kind === 'camera' && project.clips.some(c => c.speed === 1 && assets.get(c.source).audio)) {
                     status.textContent = 'Matching sound…';
+                    const { syncAngles, applyAlignment } = await import('./video-sync.mjs');
+                    signal.throwIfAborted();
                     const results = await syncAngles(project, assets, () => {}, signal, tracks);
                     signal.throwIfAborted();
                     applyAlignment(results);
@@ -663,6 +686,8 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         if (key === 'back' || key === 'next') return jump(time + (key === 'back' ? -frame : frame));
         if (key === 'export') return void runJob('Export', renderFile);
         if (key === 'sync') return void runJob('Aligning waveforms', async (progress, signal) => {
+            const { syncAngles, applyAlignment } = await import('./video-sync.mjs');
+            signal.throwIfAborted();
             const results = await syncAngles(project, assets, progress, signal);
             signal.throwIfAborted();
             checkpoint();
