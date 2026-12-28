@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCloudUpdate } from '../cloud-sync';
 import type { ApiRequest } from '../../account-api';
 import { ServiceDialog, ServiceError, ServiceHeader, ServiceIcon } from './ServiceControls';
 import { contentText, dateText, errorText, list, object, optionalText, useServiceData } from './service-data';
@@ -127,7 +128,8 @@ function MemoryCard({ row, pending, onEdit, onDelete }: {
 
 export function Memory({ request }: { request: ApiRequest }) {
   const load = useCallback(async (signal: AbortSignal) => parseMemories(await request('/api/memories', { signal })), [request]);
-  const { state, refresh } = useServiceData(load);
+  const { state, refresh, replace } = useServiceData(load);
+  useCloudUpdate('memory', value => replace(parseMemories({ ok: true, memories: value })));
   const [editor, setEditor] = useState<Editor>();
   const [remove, setRemove] = useState<MemoryRow>();
   const [pending, setPending] = useState(false);
