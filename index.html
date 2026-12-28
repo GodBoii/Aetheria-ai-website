@@ -47,6 +47,10 @@
         margin: 0;
         z-index: 9999;
       }
+      /* Keep the initial prompt off workspace controls. Account can still open the modal. */
+      #root:not(:has(#auth-gate)) ~ #analytics-preferences[open]:not(:modal) {
+        display: none;
+      }
       #analytics-preferences::backdrop { background: #0009; }
       #analytics-preferences p { margin: 0 0 8px; }
       #analytics-preferences button {
@@ -132,6 +136,7 @@
           document.body.append(panel);
 
           document.addEventListener('aetheria:analytics-settings', () => {
+            if (panel.open && !panel.getClientRects().length) panel.close();
             if (panel.open) {
               if (!panel.matches(':modal')) allow.focus();
               return;
