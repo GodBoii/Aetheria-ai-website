@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import type { ExportTurn, SavedAttachment } from './export-conversation';
 import './reply-actions.css';
@@ -11,7 +11,14 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
 
-  async function copy(text: string, kind: 'prompt' | 'response' = 'response') {
+  // Every reply shares the same controls. Read the latest committed transcript
+  // on export so streaming tokens don't invalidate all previous replies.
+  const transcript = useRef({ title, turns, loadEarlierForExport, prepareExport });
+  useLayoutEffect(() => {
+    transcript.current = { title, turns, loadEarlierForExport, prepareExport };
+  }, [title, turns, loadEarlierForExport, prepareExport]);
+
+  const copy = useCallback(async (text: string, kind: 'prompt' | 'response' = 'response') => {
     setClipboardStatus('');
     setError('');
     try {
@@ -23,15 +30,16 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
       setError(`Could not copy the ${kind}.`);
       return false;
     }
-  }
+  }, []);
 
-  function share(response?: ExportTurn) {
+  const share = useCallback((response?: ExportTurn) => {
     setError('');
     setSharedResponse(response);
-  }
+  }, []);
 
-  async function exportPdf(response?: ExportTurn) {
+  const exportPdf = useCallback(async (response?: ExportTurn) => {
     if (exporting) return;
+    const { title, turns, loadEarlierForExport, prepareExport } = transcript.current;
     setExporting(true);
     setError('');
     try {
@@ -45,9 +53,10 @@ export function useReplyActions(title: string, turns: readonly ExportTurn[],
     } finally {
       setExporting(false);
     }
-  }
+  }, [exporting]);
 
-  return { sharedResponse, clipboardStatus, error, exporting, copy, share, exportPdf };
+  return useMemo(() => ({ sharedResponse, clipboardStatus, error, exporting, copy, share, exportPdf }),
+    [sharedResponse, clipboardStatus, error, exporting, copy, share, exportPdf]);
 }
 
 type Actions = ReturnType<typeof useReplyActions>;
