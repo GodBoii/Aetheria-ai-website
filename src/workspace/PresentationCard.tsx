@@ -80,30 +80,31 @@ function DeckDialog({ deck, request, theme, systemAccent, close }: Settings & { 
     const current: DeckSession = { dirty: false };
     session.current = current;
     setState({ kind: 'loading' });
-    async function load() {
-      let url = deck.url;
+    let url = deck.url;
+    async function download() {
+      const fresh = () => deckAddress(deck, request, signal);
+      if (!url || (retry && deck.id === undefined && deck.upload)) url = await fresh();
       try {
-        const fresh = () => deckAddress(deck, request, signal);
-        if (!url || (retry && deck.id === undefined && deck.upload)) url = await fresh();
-        let bytes;
-        try {
-          bytes = await readDeck(url, signal);
-        } catch (error) {
-          signal.throwIfAborted();
-          if (error instanceof DeckTooLarge || (deck.id === undefined && !deck.upload)) throw error;
-          const renewed = await fresh();
-          if (renewed === url) throw error;
-          url = renewed;
-          bytes = await readDeck(url, signal);
-        }
+        return await readDeck(url, signal);
+      } catch (error) {
         signal.throwIfAborted();
-        const { openPresentation } = await import('./presentation-viewer');
+        if (error instanceof DeckTooLarge || (deck.id === undefined && !deck.upload)) throw error;
+        const renewed = await fresh();
+        if (renewed === url) throw error;
+        url = renewed;
+        return readDeck(url, signal);
+      }
+    }
+    async function load() {
+      try {
+        const [bytes, { openPresentation }] = await Promise.all([download(), import('./presentation-viewer')]);
         signal.throwIfAborted();
         await openPresentation({ container: container.current!, controls: controls.current!, bytes,
           filename: deck.filename, save, expand, signal, session: current });
         if (!signal.aborted) setState({ kind: 'ready' });
       } catch (error) {
         if (signal.aborted) return;
+        controller.abort();
         const message = error instanceof DeckTooLarge ? error.message
           : url ? 'Could not preview this presentation. Try again or download it to open in PowerPoint.'
             : 'Could not find the presentation. Try again.';
