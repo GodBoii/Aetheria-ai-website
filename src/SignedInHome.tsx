@@ -18,8 +18,8 @@ import type { CoderChatAction } from './coder/coder-model';
 import type { SelectedChat, TurnRequest } from './workspace/useConversation';
 import type { RunningChat } from './workspace/running-chat-data';
 import type { ToolSettings as ToolValues } from './workspace/tool-config';
-import { waveOrigin, type WaveOrigin } from './workspace/useSurfaceWave';
-import { useCreationWave } from './creation/useCreationWave';
+import type { WaveOrigin } from './workspace/useSurfaceWave';
+import { useCreationCloseWave } from './creation/useCreationWave';
 import { useCreationDesktop } from './creation/useCreationDesktop';
 
 const loadConversation = () => import('./workspace/ConversationWindow');
@@ -58,8 +58,8 @@ interface Props {
 }
 
 type Theme = 'light' | 'dark';
-type Overlay = { kind: 'account'; origin?: WaveOrigin } | { kind: 'history'; id?: string; preferredWorkspace?: 'creation' | 'coder' | 'computer' } | { kind: 'tasks' }
-  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string; origin?: WaveOrigin };
+type Overlay = { kind: 'account' } | { kind: 'history'; id?: string; preferredWorkspace?: 'creation' | 'coder' | 'computer' } | { kind: 'tasks' }
+  | { kind: 'coder'; project?: DeploymentProject; conversationId?: string };
 type Conversation = {
   key: string;
   id: string;
@@ -91,8 +91,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
   const startsInTasks = preferences.start === 'tasks';
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [visibleChat, setVisibleChat] = useState<string | null>(null);
-  const [runningWave, setRunningWave] = useState<WaveOrigin>();
-  const [creationOpening, setCreationOpening] = useState<{ origin?: WaveOrigin }>();
+  const [creationOpening, setCreationOpening] = useState(false);
   const [homeDraft, setHomeDraft] = useState('');
   const [homeDraftSeed, setHomeDraftSeed] = useState<{ prompt: string }>();
   const desktop = useCreationDesktop();
@@ -110,7 +109,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
   const waveLayer = useRef<HTMLDivElement>(null);
   const creationReturn = useRef<string | null>(null);
   const creationFocus = useRef<HTMLElement | null>(null);
-  useCreationWave(waveLayer, closingWave, true);
+  useCreationCloseWave(waveLayer, closingWave);
 
   useEffect(() => {
     function accountShortcut(event: KeyboardEvent) {
@@ -124,13 +123,12 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
       }
       else {
         overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        const dock = conversationVisible ? document.querySelector('.conversation-workspace:not([hidden])') : home.current;
-        setOverlay({ kind: 'account', origin: waveOrigin(dock?.querySelector('[data-label="Profile"]') ?? null) });
+        setOverlay({ kind: 'account' });
       }
     }
     window.addEventListener('keydown', accountShortcut);
     return () => window.removeEventListener('keydown', accountShortcut);
-  }, [overlay, conversationVisible]);
+  }, [overlay]);
 
   useEffect(() => {
     const scheme = matchMedia(schemeQuery);
@@ -164,7 +162,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
     return () => target.removeEventListener('input', prepare);
   }, [conversations.length]);
 
-  function openConversation(next: Partial<Omit<Conversation, 'key' | 'selected'>> = {}, selection: readonly SelectedChat[] = [], origin?: WaveOrigin) {
+  function openConversation(next: Partial<Omit<Conversation, 'key' | 'selected'>> = {}, selection: readonly SelectedChat[] = []) {
     if (!conversationVisible) homeFocus.current = overlayFocus.current;
     const existing = next.id && conversations.find(chat => chat.id === next.id);
     const key = existing ? existing.key : crypto.randomUUID();
@@ -176,8 +174,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
         : [...current, entry]);
     }
     setOverlay(null);
-    setRunningWave(origin);
-    setCreationOpening(undefined);
+    setCreationOpening(false);
     setHomeDraftSeed(undefined);
     setClosingWave(undefined);
     setVisibleChat(key);
@@ -205,7 +202,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
     return () => navigator.serviceWorker?.removeEventListener('message', receive);
   }, []);
 
-  function openCreation(origin?: WaveOrigin, id?: string, fresh = false) {
+  function openCreation(id?: string, fresh = false) {
     if (!fresh) {
       creationReturn.current = visibleChat;
       creationFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -214,7 +211,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
     const conversationId = id ?? previous?.id;
     openConversation({ id: conversationId, creation: true, restore: id !== undefined });
     if (desktop && !conversationVisible && !conversationId && homeDraft) setHomeDraftSeed({ prompt: homeDraft });
-    setCreationOpening({ origin });
+    setCreationOpening(true);
   }
 
   function closeCreation(origin?: WaveOrigin, keepConversation?: boolean, draft?: string) {
@@ -223,9 +220,8 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
       setVisibleChat(fromAnotherChat ? creationReturn.current : null);
       if (draft !== undefined && (homeDraftSeed || !homeDraft)) setHomeDraft(draft);
     }
-    setCreationOpening(undefined);
+    setCreationOpening(false);
     setHomeDraftSeed(undefined);
-    setRunningWave(undefined);
     setClosingWave(origin);
     requestAnimationFrame(() => {
       const source = keepConversation ? null : creationFocus.current;
@@ -239,16 +235,15 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
     });
   }
 
-  function openRunningChat(chat: RunningChat, focusTarget: HTMLButtonElement, origin?: WaveOrigin) {
+  function openRunningChat(chat: RunningChat, focusTarget: HTMLButtonElement) {
     overlayFocus.current = focusTarget;
     creationReturn.current = visibleChat;
     creationFocus.current = focusTarget;
-    openConversation({ id: chat.conversationId, restore: true, resume: chat }, [], origin);
+    openConversation({ id: chat.conversationId, restore: true, resume: chat });
   }
 
   function returnHome() {
     setVisibleChat(null);
-    setRunningWave(undefined);
     requestAnimationFrame(() => {
       const source = homeFocus.current;
       source?.focus();
@@ -281,10 +276,10 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
       openConversation({ prompt: request, composerOrigin: composer?.getBoundingClientRect() });
     }
     else if (request.kind === 'panel' && request.panel === 'history') setOverlay({ kind: 'history' });
-    else if (request.kind === 'panel' && request.panel === 'profile') setOverlay({ kind: 'account', origin: request.origin });
+    else if (request.kind === 'panel' && request.panel === 'profile') setOverlay({ kind: 'account' });
     else if (request.kind === 'panel' && request.panel === 'tasks') setOverlay({ kind: 'tasks' });
-    else if (request.kind === 'panel' && request.panel === 'coder') setOverlay({ kind: 'coder', origin: request.origin });
-    else if (request.kind === 'panel' && request.panel === 'creation') openCreation(request.origin);
+    else if (request.kind === 'panel' && request.panel === 'coder') setOverlay({ kind: 'coder' });
+    else if (request.kind === 'panel' && request.panel === 'creation') openCreation();
   }
 
   function closeOverlay() {
@@ -403,23 +398,22 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
         <ConversationWindow key={conversation.key} visible={visibleChat === conversation.key} composerActive={visibleChat === conversation.key && overlay === null}
           request={request} theme={theme} animatedIcons={device.animatedIcons} avatarUrl={avatarUrl}
           id={conversation.id} restore={conversation.restore} resume={conversation.resume} coder={conversation.coder} project={conversation.project}
-          creation={conversation.creation} creationOpening={visibleChat === conversation.key ? creationOpening : undefined}
+          creation={conversation.creation} creationOpening={visibleChat === conversation.key && creationOpening}
           homeDraftSeed={visibleChat === conversation.key ? homeDraftSeed : undefined}
           onHomeDraftSent={() => { setHomeDraft(''); setHomeDraftSeed(undefined); }}
           windowControls={<WindowControls theme={theme} onToggleTheme={toggleTheme} />}
           initialPrompt={conversation.prompt} initialPromptId={conversation.promptId} composerOrigin={conversation.composerOrigin}
-          runningWave={visibleChat === conversation.key ? runningWave : undefined}
           initialFiles={conversation.files} tools={tools}
           selected={conversation.selected} onSelect={selection => selectChats(conversation.key, selection)} onHome={returnHome}
-          onOpenAccount={origin => openWorkspace({ kind: 'panel', panel: 'profile', origin })}
+          onOpenAccount={() => openWorkspace({ kind: 'panel', panel: 'profile' })}
           onOpenHistory={preferredWorkspace => setOverlay({ kind: 'history', preferredWorkspace })}
           onOpenTasks={() => openWorkspace({ kind: 'panel', panel: 'tasks' })}
-          onOpenCreation={origin => openCreation(origin)}
+          onOpenCreation={() => openCreation()}
           onCloseCreation={closeCreation}
-          onNewCreation={() => openCreation(undefined, undefined, true)}
-          onOpenCoder={(id, origin) => {
+          onNewCreation={() => openCreation(undefined, true)}
+          onOpenCoder={id => {
             overlayFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project, origin });
+            setOverlay({ kind: 'coder', conversationId: conversation.coder ? id : undefined, project: conversation.project });
           }} />
       ))}
       </Suspense>
@@ -429,15 +423,14 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
             <AccountWindow user={{ id: user.id, name, email: user.email, avatarUrl }} request={request}
               preferences={preferences} theme={theme} settings={device} onPreferencesSaved={onPreferencesSaved}
               onSettingsChanged={updateDevice} onThemeChanged={chooseTheme} onSignOut={signOut} onClose={closeOverlay}
-              openingWave={overlay.origin}
-              onStartCoding={(project, origin) => setOverlay({ kind: 'coder', project, origin })} />
+              onStartCoding={project => setOverlay({ kind: 'coder', project })} />
           ) : overlay.kind === 'tasks' ? (
             <TasksWindow theme={theme} userId={user.id} onClose={closeOverlay} />
           ) : overlay.kind === 'coder' ? (
             <CoderWindow request={request} userId={user.id} theme={theme} onClose={closeOverlay} initialProject={overlay.project}
-              conversationId={overlay.conversationId} openingWave={overlay.origin} onOpenChat={startCoding} />
+              conversationId={overlay.conversationId} onOpenChat={startCoding} />
           ) : (
-            <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow preferredWorkspace={overlay.preferredWorkspace} initialSessionId={overlay.id} request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(undefined, id)}
+            <HistoryBoundary close={closeOverlay}>{HistoryWindow => <HistoryWindow preferredWorkspace={overlay.preferredWorkspace} initialSessionId={overlay.id} request={request} theme={theme} onClose={closeOverlay} onOpenCoder={id => openConversation({ id, coder: true, restore: true })} onOpenCreation={id => openCreation(id)}
               resumeOpenChat={id => {
                 if (!conversations.some(chat => chat.id === id && chat.key !== visibleChat)) return false;
                 openConversation({ id });
