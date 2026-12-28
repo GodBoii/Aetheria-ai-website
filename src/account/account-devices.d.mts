@@ -1,6 +1,7 @@
 ﻿import type { SupabaseClient } from '@supabase/supabase-js';
 
 interface Transport {
+  control(owner: string, action: string, payload: object): Promise<unknown>;
   request(owner: string, action: string, payload: object): Promise<unknown>;
   watch(owner: string, notify: (id: string, revoked: boolean, invalidated: boolean) => void): () => void;
   logout(owner: string): Promise<void>;
