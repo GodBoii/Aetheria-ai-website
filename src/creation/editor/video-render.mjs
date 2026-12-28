@@ -1,15 +1,15 @@
-import {
-    Input, BlobSource, ALL_FORMATS, CanvasSink, Output, BufferTarget, Mp4OutputFormat,
-    WebMOutputFormat, CanvasSource, AudioBufferSource, canEncodeAudio, canEncodeVideo,
-} from 'mediabunny';
-import { dimensions, duration, lengthOf, fades, fadeAt, clamp } from './video-timeline.mjs';
-import { cameraAt, composite, sourceAt } from './video-tracks.mjs';
+import { Input, BlobSource, ALL_FORMATS, CanvasSink } from 'mediabunny';
+import { lengthOf, fades, fadeAt } from './video-timeline.mjs';
 
 export async function openMedia(blob, name, audioOnly, signal) {
     signal.throwIfAborted();
     const generic = !blob.type || blob.type === 'application/octet-stream';
     if (!audioOnly && (/^image\/(png|jpeg|webp)$/.test(blob.type) || (generic && /\.(png|jpe?g|webp)$/i.test(name)))) {
         const poster = await createImageBitmap(blob);
+        if (signal.aborted) {
+            poster.close();
+            signal.throwIfAborted();
+        }
         signal.addEventListener('abort', () => poster.close(), { once: true });
         const strip = document.createElement('canvas');
         strip.width = 96;
@@ -29,9 +29,13 @@ export async function openMedia(blob, name, audioOnly, signal) {
     const end = await (track || audioTrack).computeDuration();
     if (!Number.isFinite(end) || end <= 0) throw Error('Cannot determine media duration.');
     const asset = { blob, name, end };
-    if (audioTrack) {
+    async function prepareAudio() {
+        if (!audioTrack) return;
         const decoder = new OfflineAudioContext(2, 1, 48000);
-        asset.audio = await decoder.decodeAudioData(await blob.arrayBuffer());
+        const bytes = await blob.arrayBuffer();
+        signal.throwIfAborted();
+        asset.audio = await decoder.decodeAudioData(bytes);
+        signal.throwIfAborted();
         const samples = asset.audio.getChannelData(0);
         const wave = document.createElement('canvas');
         wave.width = 600;
@@ -48,7 +52,8 @@ export async function openMedia(blob, name, audioOnly, signal) {
         }
         asset.wave = wave.toDataURL();
     }
-    if (track) {
+    async function prepareVideo() {
+        if (!track) return;
         asset.first = await track.getFirstTimestamp();
         asset.track = track;
         asset.width = await track.getDisplayWidth();
@@ -67,6 +72,7 @@ export async function openMedia(blob, name, audioOnly, signal) {
         }
         asset.strip = strip;
         const poster = await new CanvasSink(track, { width: Math.min(asset.width, 960) }).getCanvas(asset.first);
+        signal.throwIfAborted();
         asset.poster = poster?.canvas;
         asset.video = document.createElement('video');
         asset.video.preload = 'auto';
@@ -81,6 +87,9 @@ export async function openMedia(blob, name, audioOnly, signal) {
         }, { once: true });
         asset.video.src = url;
     }
+    // Audio decoding and the timeline thumbnails use independent decoders.
+    await Promise.all([prepareAudio(), prepareVideo()]);
+    signal.throwIfAborted();
     return asset;
 }
 
@@ -127,125 +136,8 @@ export function mix(context, project, assets, offset, until = Infinity) {
     return () => nodes.forEach(node => node.stop());
 }
 
-// Each overlapping source gets a sequential decoder, shared across primary clip boundaries.
-function layerFrames(project, assets, fps, seconds) {
-    const readers = new Map();
-    function visible(track, time) {
-        return sourceAt(track, time) !== null && (track.kind !== 'camera' || cameraAt(project, time) === track);
-    }
-    for (const track of project.tracks) {
-        if (track.kind === 'audio' || track.hidden) continue;
-        const asset = assets.get(track.source);
-        function* timestamps() {
-            for (let n = 0; n / fps < seconds; n++) {
-                if (visible(track, n / fps)) yield Math.max(asset.first, sourceAt(track, n / fps));
-            }
-        }
-        const stream = asset.still ? null : new CanvasSink(asset.track, { poolSize: 2 }).canvasesAtTimestamps(timestamps());
-        readers.set(track, stream);
-    }
-    const frames = new Map();
-    const frameFor = track => frames.get(track);
-    return {
-        async read(time) {
-            frames.clear();
-            for (const [track, stream] of readers) {
-                if (!visible(track, time)) continue;
-                const image = stream ? (await stream.next()).value?.canvas : assets.get(track.source).poster;
-                if (!image) throw Error('Could not decode ' + assets.get(track.source).name);
-                frames.set(track, image);
-            }
-            return frameFor;
-        },
-        async close() {
-            for (const stream of readers.values()) await stream?.return();
-        },
-    };
-}
-
 export async function encode(project, assets, limit, fps, progress, signal) {
-    const original = assets.get('original');
-    const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = dimensions(project.ratio, original.width, original.height, limit);
-    const ctx = canvas.getContext('2d', { alpha: false });
-    const seconds = duration(project.clips);
-    const sound = (project.music?.volume > 0 && project.music.start < seconds)
-        || project.clips.some(c => c.volume > 0 && assets.get(c.source).audio)
-        || project.tracks.some(t => !t.muted && t.kind !== 'camera' && t.start < seconds && t.volume > 0 && assets.get(t.source).audio);
-    const mp4 = await canEncodeVideo('avc', { width: canvas.width, height: canvas.height })
-        && (!sound || await canEncodeAudio('aac', { sampleRate: 48000, numberOfChannels: 2 }));
-    const output = new Output({ format: mp4 ? new Mp4OutputFormat() : new WebMOutputFormat(), target: new BufferTarget() });
-    const video = new CanvasSource(canvas, { codec: mp4 ? 'avc' : 'vp9', bitrate: 6_000_000 });
-    output.addVideoTrack(video, { frameRate: fps });
-    const audio = sound && new AudioBufferSource({ codec: mp4 ? 'aac' : 'opus', bitrate: 160000 });
-    if (audio) output.addAudioTrack(audio);
-    await output.start();
-    const layers = layerFrames(project, assets, fps, seconds);
-    try {
-        if (audio) {
-            // Keep the stereo mix buffer below 4 MB. Use absolute sample offsets so
-            // consecutive buffers meet exactly and fades continue across boundaries.
-            const rate = 48000;
-            const samples = Math.ceil(seconds * rate);
-            const chunk = 10 * rate;
-            for (let first = 0; first < samples; first += chunk) {
-                signal.throwIfAborted();
-                const length = Math.min(chunk, samples - first);
-                const context = new OfflineAudioContext(2, length, rate);
-                mix(context, project, assets, first / rate, (first + length) / rate);
-                const rendered = await context.startRendering();
-                signal.throwIfAborted();
-                await audio.add(rendered);
-            }
-            audio.close();
-        }
-        let start = 0;
-        let n = 0;
-        for (const clip of project.clips) {
-            const asset = assets.get(clip.source);
-            const end = start + lengthOf(clip);
-            const firstFrame = n;
-            const sourceTime = i => clip.in + (i / fps - start) * clip.speed;
-            // The camera replaces the base picture. Main audio and titles still follow the clip.
-            function needsMain(i) {
-                if (!project.cuts.length) return true;
-                const angle = cameraAt(project, i / fps);
-                return !angle || angle.hidden;
-            }
-            function* times() {
-                for (let i = firstFrame; i / fps < end; i++) {
-                    if (needsMain(i)) yield Math.max(asset.first, sourceTime(i));
-                }
-            }
-            let stream;
-            try {
-                for (; n / fps < end; n++) {
-                    signal.throwIfAborted();
-                    let image = asset.poster;
-                    if (!asset.still && needsMain(n)) {
-                        stream ??= new CanvasSink(asset.track, { poolSize: 2 }).canvasesAtTimestamps(times());
-                        image = (await stream.next()).value?.canvas;
-                        if (!image) throw Error('Cannot decode this frame. Try another source.');
-                    }
-                    const time = n / fps;
-                    const frameFor = await layers.read(time);
-                    composite(ctx, clip, sourceTime(n), image, project, time, frameFor);
-                    await video.add(time, Math.min(1 / fps, seconds - time));
-                    progress(clamp((n + 1) / fps / seconds, 0, 1));
-                }
-            } finally {
-                await stream?.return();
-            }
-            start = end;
-        }
-        video.close();
-        await output.finalize();
-        const extension = mp4 ? 'mp4' : 'webm';
-        return { extension, blob: new Blob([output.target.buffer], { type: 'video/' + extension }) };
-    } catch (error) {
-        await output.cancel();
-        throw error;
-    } finally {
-        await layers.close();
-    }
+    const writer = await import('./video-export.mjs');
+    signal.throwIfAborted();
+    return writer.encode(project, assets, limit, fps, progress, signal);
 }
