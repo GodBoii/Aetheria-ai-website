@@ -694,6 +694,36 @@ async function checkPendingSkill(page, form) {
     await page.unroute(path, failSave);
 }
 
+test('Account and workspaces open without distortion overlays', async t => {
+    const { page } = await fixture(t, { finished: true, creation: true, reducedMotion: 'no-preference' });
+    await page.goto(origin);
+    await signIn(page);
+    await page.evaluate(() => {
+        window.openingWaveSeen = false;
+        new MutationObserver(records => {
+            for (const record of records) {
+                if ([...record.addedNodes].some(node => node instanceof Element && node.matches('.surface-wave'))) {
+                    window.openingWaveSeen = true;
+                }
+            }
+        }).observe(document.body, { childList: true, subtree: true });
+    });
+    for (const name of ['Account', 'Coder Workspace', 'Creation Workspace']) {
+        const creation = name === 'Creation Workspace';
+        await page.getByRole('button', { name: name === 'Account' ? 'Profile' : name, exact: true }).click();
+        const panel = page.getByRole(creation ? 'main' : 'dialog', { name, exact: true });
+        await panel.waitFor();
+        await page.evaluate(async () => {
+            for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+        });
+        assert.equal(await page.evaluate(() => window.openingWaveSeen), false, name);
+        if (!creation) {
+            await page.keyboard.press('Escape');
+            await panel.waitFor({ state: 'hidden' });
+        }
+    }
+});
+
 test('Creation Workspace sends video jobs and reviews frames on desktop', async t => {
     const { page, calls, errors } = await fixture(t, { width: 1536, height: 864, finished: true, creation: true, reducedMotion: 'no-preference' });
     await page.goto(origin);
@@ -721,7 +751,6 @@ test('Creation Workspace sends video jobs and reviews frames on desktop', async 
     await launch.focus();
     await page.keyboard.press('Enter');
     await studio.getByRole('heading', { name: 'Creation Workspace' }).waitFor();
-    await page.waitForFunction(() => window.creationWaveSeen);
     await page.locator('.creation-wave').waitFor({ state: 'detached' });
     assert.equal(await home.isVisible(), false);
     const composer = studio.getByRole('textbox', { name: 'Message', exact: true });
@@ -1757,10 +1786,8 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     await page.mouse.move(end.x + 8, start.y + start.height / 2, { steps: 12 });
     await download.hover();
     assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
-    await page.waitForFunction(() => {
-        const layer = document.querySelector('.home-computer-card [data-dw-layer="revealed"]');
-        return layer && getComputedStyle(layer).opacity === '1';
-    });
+
+    assert.equal(await card.locator('canvas').count(), 0);
     await capture(page, 'computer-workspace-dark');
     await page.mouse.move(400, 130);
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
@@ -1796,10 +1823,7 @@ test('Computer Workspace opens a desktop download card on hover, keyboard, and t
     await mobileCard.getByRole('link', { name: 'Computer Workspace Get app' }).waitFor();
     assert.equal(await mobileTrigger.getAttribute('aria-expanded'), 'true');
     await mobileCard.locator('.home-computer-artwork').waitFor();
-    await touch.page.waitForFunction(() => {
-        const layer = document.querySelector('.home-computer-card [data-dw-layer="revealed"]');
-        return layer && getComputedStyle(layer).opacity === '1';
-    });
+
     const bounds = await mobileCard.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320);
     assert.equal(await mobileCard.locator('canvas').count(), 0);
