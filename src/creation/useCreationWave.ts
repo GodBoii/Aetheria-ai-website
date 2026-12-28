@@ -3,7 +3,7 @@ import { defaultStyle, duration, WaveController } from 'distortion-waves';
 import type { WaveOrigin } from '../workspace/useSurfaceWave';
 import { creationDesktopQuery } from './useCreationDesktop';
 
-export function useCreationWave(target: RefObject<HTMLElement | null>, origin?: WaveOrigin, closing = false) {
+export function useCreationCloseWave(target: RefObject<HTMLElement | null>, origin?: WaveOrigin) {
   useEffect(() => {
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     if (!target.current || !origin || document.hidden || motion.matches) return;
@@ -37,17 +37,17 @@ export function useCreationWave(target: RefObject<HTMLElement | null>, origin?: 
       renderer.destroy();
       host.remove();
     }
-    const type = closing || matchMedia('(max-width: 720px)').matches ? 'center' : 'horizontal';
+    const type = 'center';
     const style = { ...defaultStyle(type), anticipation: .02, travel: .28, particleCount: 0, rimStrength: 0 };
     const start = style.anticipation / duration(style);
-    const end = (style.anticipation + style.travel * (desktop ? (closing ? .22 : .70) : (closing ? .42 : .80))) / duration(style);
+    const end = (style.anticipation + style.travel * (desktop ? .22 : .42)) / duration(style);
     const { rect, pointer } = anchor;
-    const composer = desktop && closing && [...document.querySelectorAll('.home-composer')].find(element => element.getClientRects().length);
+    const composer = desktop && [...document.querySelectorAll('.home-composer')].find(element => element.getClientRects().length);
     const destination = composer ? composer.getBoundingClientRect() : null;
     const source = destination
       ? { x: destination.x + destination.width / 2 - bounds.x - .5, y: destination.y + destination.height / 2 - bounds.y - .5, w: 1, h: 1 }
       : { x: rect.x - bounds.x, y: rect.y - bounds.y, w: rect.width, h: rect.height };
-    const focus = pointer && !(desktop && closing) ? { x: pointer.clientX - bounds.x, y: pointer.clientY - bounds.y } : null;
+    const focus = pointer && !desktop ? { x: pointer.clientX - bounds.x, y: pointer.clientY - bounds.y } : null;
     const options = { type, palette: 'colorful', source, focus, capture: false, live: false,
       prewarm: false, resolution: .35, waveStyle: style } satisfies Parameters<WaveController['update']>[0];
     let startedAt: number | undefined;
@@ -57,7 +57,7 @@ export function useCreationWave(target: RefObject<HTMLElement | null>, origin?: 
       const progress = (now - startedAt) / 280;
       if (progress >= 1) return stop();
       try {
-        renderer.update({ ...options, scrub: start + (end - start) * (closing ? 1 - progress : progress) });
+        renderer.update({ ...options, scrub: start + (end - start) * (1 - progress) });
         if (!renderer.debug.webgl) return stop();
       } catch {
         return stop();
@@ -71,5 +71,5 @@ export function useCreationWave(target: RefObject<HTMLElement | null>, origin?: 
     motion.addEventListener('change', stop, { signal });
     frame = requestAnimationFrame(draw);
     return stop;
-  }, [target, origin, closing]);
+  }, [target, origin]);
 }
