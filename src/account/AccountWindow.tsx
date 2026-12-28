@@ -9,7 +9,6 @@ import { AccountOverview } from './AccountOverview';
 import { AccountServices } from './services/AccountServices';
 import type { DeploymentProject } from './services/AccountServices';
 import { AccountSections } from './sections/AccountSections';
-import { useSurfaceWave, type WaveOrigin } from '../workspace/useSurfaceWave';
 import './account.css';
 import './account-phone.css';
 
@@ -52,14 +51,13 @@ interface Props {
   onSettingsChanged: (settings: DeviceSettings) => void;
   onThemeChanged: (theme: Theme, source: HTMLSelectElement) => void;
   onSignOut: () => Promise<void>;
-  onStartCoding: (project: DeploymentProject, origin?: WaveOrigin) => void;
-  openingWave?: WaveOrigin;
+  onStartCoding: (project: DeploymentProject) => void;
   onClose: () => void;
 }
 
 export function AccountWindow({
   user, request, theme, preferences, settings: deviceSettings, onPreferencesSaved, onSettingsChanged,
-  onThemeChanged, onSignOut, onStartCoding, openingWave, onClose,
+  onThemeChanged, onSignOut, onStartCoding, onClose,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const sectionsToggle = useRef<HTMLButtonElement>(null);
@@ -132,8 +130,6 @@ export function AccountWindow({
       sectionsToggle.current?.focus();
     }
   }, [active, browsing, phone]);
-
-  useSurfaceWave(dialog, 'account', openingWave);
 
   function toggleSections() {
     nextFocus.current = browsing ? 'toggle' : 'sidebar';
