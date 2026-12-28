@@ -1,10 +1,15 @@
-import { useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { HomeIcon } from '../home/HomeIcon';
 import { PreviewViewer } from './PreviewViewer';
-import { StructuredPreview, type StructuredKind } from './StructuredPreview';
+import type { StructuredKind } from './StructuredPreview';
 import './output-preview.css';
 
 export type PreviewKind = 'mermaid' | 'html' | 'svg' | StructuredKind;
+
+// The home composer needs language detection before it needs a Markdown parser.
+const StructuredPreview = lazy(() => import('./StructuredPreview')
+  .then(module => ({ default: module.StructuredPreview }))
+  .catch(() => ({ default: () => <p role="alert">Could not load the preview. Open Code to view the source.</p> })));
 
 export function previewLanguage(language: string): PreviewKind | undefined {
   switch (language.toLowerCase()) {
@@ -115,9 +120,11 @@ export function OutputPreview({ kind, source, title = previewTitle[kind] }: { ki
         : kind === 'mermaid' ? <Diagram source={source} title={title} />
         : kind === 'html' ? <HtmlPreview source={source} title={title} />
         : kind === 'svg' ? <SvgImage source={source} title={title} />
-        : <StructuredPreview kind={kind} source={source} title={title}
-          renderDiagram={text => text.length <= diagramLimit
-            ? <Diagram source={text} title="Mermaid diagram" /> : <pre>{text}</pre>} />}
+        : <Suspense fallback={<p role="status">Opening preview…</p>}>
+            <StructuredPreview kind={kind} source={source} title={title}
+              renderDiagram={text => text.length <= diagramLimit
+                ? <Diagram source={text} title="Mermaid diagram" /> : <pre>{text}</pre>} />
+          </Suspense>}
     </div>
     </PreviewViewer>
   </div>;
