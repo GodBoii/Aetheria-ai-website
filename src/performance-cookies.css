@@ -38,4 +38,12 @@
     inset-block-start: max(12px, env(safe-area-inset-top));
     inset-block-end: auto;
   }
+
+  /* Leave the 44px workspace rail and window controls reachable. */
+  #root:has(.home-dock-toggle) > .performance-cookies {
+    inset-block-start: max(48px, env(safe-area-inset-top));
+    inline-size: min(25rem, calc(100% - 64px - env(safe-area-inset-right)));
+    max-block-size: 48dvh;
+    overflow: auto;
+  }
 }
