@@ -3,7 +3,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import { AuthScreen } from './auth/AuthScreen';
 import { cancelRecovery, recoveryLink, signIn, signInWithGoogle, signOut, signUp, supabase } from './auth/session';
 import { accountRequest } from './account-api';
-import type { OnboardingPreferences } from './onboarding/model';
+import type { OnboardingPreferences, OnboardingSetup } from './onboarding/model';
 
 const OnboardingScreen = lazy(() => import('./onboarding/OnboardingScreen').then(module => ({ default: module.OnboardingScreen })));
 const SignedInHome = lazy(() => import('./SignedInHome').then(module => ({ default: module.SignedInHome })));
@@ -88,6 +88,7 @@ export function App() {
 }
 
 function Account({ user }: { user: User }) {
+  const [setup, setSetup] = useState<OnboardingSetup | null>();
   const [preferences, setPreferences] = useState<OnboardingPreferences | null>(null);
   const [firstSetup, setFirstSetup] = useState(false);
   const ready = useCallback((value: OnboardingPreferences, fresh = false) => {
@@ -100,12 +101,37 @@ function Account({ user }: { user: User }) {
   );
   const name = userDisplayName(user);
 
+  // Start the authenticated check alongside its parser. Returning users can
+  // skip downloading the onboarding screen, payment controls and styles.
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function checkSetup() {
+      try {
+        const [payload, { parseSetup }] = await Promise.all([
+          request('/api/onboarding', { signal }), import('./onboarding/model'),
+        ]);
+        if (signal.aborted) return;
+        const result = parseSetup(payload);
+        if (result.finished && result.terms.acceptedAt) ready(result.preferences);
+        else setSetup(result);
+      } catch {
+        if (!signal.aborted) setSetup(null);
+      }
+    }
+    void checkSetup();
+    return () => controller.abort();
+  }, [request, ready]);
+
+  if (!preferences && setup === undefined) return <AppLoading label="Checking your workspace…" />;
+
   return (
     <Suspense fallback={<AppLoading label="Checking your workspace…" />}>
       {preferences ? (
         <SignedInHome firstSetup={firstSetup} user={user} name={name} preferences={preferences} onPreferencesSaved={setPreferences} request={request} />
       ) : (
         <OnboardingScreen
+          initialSetup={setup}
           request={request}
           onReady={ready}
           onSignOut={signOut}
