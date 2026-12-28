@@ -29,6 +29,7 @@ type Screen = { kind: 'loading' | 'error' } | { kind: 'setup'; setup: Onboarding
 type PlanStatus = { kind: 'loading' | 'unavailable' } | { kind: 'available'; subscription: Subscription }
 
 interface OnboardingScreenProps {
+  initialSetup?: OnboardingSetup | null
   request: OnboardingRequest
   onReady: (preferences: OnboardingPreferences, firstSetup?: boolean) => void
   onSignOut: () => Promise<void>
@@ -126,7 +127,7 @@ function Terms({ terms, agreed, disabled, onChange }: {
   )
 }
 
-export function OnboardingScreen({ request, onReady, onSignOut, user, loadingContent }: OnboardingScreenProps) {
+export function OnboardingScreen({ request, onReady, onSignOut, user, loadingContent, initialSetup }: OnboardingScreenProps) {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' })
   const [preferences, setPreferences] = useState(defaultPreferences)
   const [deviceSettings, setDeviceSettings] = useState(getBrowserDeviceSettings)
@@ -160,9 +161,9 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
     }
   }, [request])
 
-  const loadSetup = useCallback(async (signal: AbortSignal, renewConsent = false) => {
+  const loadSetup = useCallback(async (signal: AbortSignal, renewConsent = false, initial?: OnboardingSetup) => {
     try {
-      const setup = parseSetup(await request('/api/onboarding', { signal }))
+      const setup = initial ?? parseSetup(await request('/api/onboarding', { signal }))
       if (signal.aborted) return
       if (!renewConsent) setPreferences(setup.preferences)
       setAgreed(false)
@@ -181,9 +182,10 @@ export function OnboardingScreen({ request, onReady, onSignOut, user, loadingCon
   useEffect(() => {
     const controller = new AbortController()
     lifecycle.current = controller
-    void loadSetup(controller.signal)
+    if (initialSetup === null) setScreen({ kind: 'error' })
+    else void loadSetup(controller.signal, false, initialSetup)
     return () => controller.abort()
-  }, [loadSetup])
+  }, [loadSetup, initialSetup])
 
   useEffect(() => {
     if (!hasParticles || !layout.current || !canvas.current || !artwork.current || !motionToggle.current) return
