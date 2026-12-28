@@ -31,12 +31,31 @@ async function renderSlides(bytes: Uint8Array, target: HTMLElement, signal: Abor
   list.setAttribute('aria-label', 'Presentation slides');
   const { width, height } = getSlideSize(deck) ?? { width: 16, height: 9 };
   const urls = new Map<HTMLImageElement, string>();
+  const pending = new Set<HTMLImageElement>();
+  let frame = 0;
+  function paintNext() {
+    frame = 0;
+    if (signal.aborted) return;
+    const image = pending.values().next().value;
+    if (!image) return;
+    pending.delete(image);
+    try {
+      const svg = renderSlideToSvg(deck, slides[Number(image.dataset.index)]);
+      image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      urls.set(image, image.src);
+    } catch (error) {
+      console.warn('Slide rendering failed', image.dataset.index, error instanceof Error ? error.name : 'Unknown');
+      image.alt = 'Slide unavailable. Download to view in PowerPoint.';
+    }
+    if (pending.size) frame = requestAnimationFrame(paintNext);
+  }
   const observer = new IntersectionObserver(entries => {
     if (signal.aborted) return;
     for (const { target: image, isIntersecting } of entries) {
       if (!(image instanceof HTMLImageElement)) continue;
       const url = urls.get(image);
       if (!isIntersecting) {
+        pending.delete(image);
         if (url) {
           URL.revokeObjectURL(url);
           image.removeAttribute('src');
@@ -44,17 +63,14 @@ async function renderSlides(bytes: Uint8Array, target: HTMLElement, signal: Abor
         }
         continue;
       }
-      try {
-        const svg = renderSlideToSvg(deck, slides[Number(image.dataset.index)]);
-        image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-        urls.set(image, image.src);
-      } catch (error) {
-        console.warn('Slide rendering failed', image.dataset.index, error instanceof Error ? error.name : 'Unknown');
-        image.alt = 'Slide unavailable. Download to view in PowerPoint.';
-      }
+      if (!url) pending.add(image);
     }
-  }, { root: list, rootMargin: '900px 0px' });
+    // Start the first visible slide immediately, then yield between SVG conversions.
+    if (!frame && pending.size) paintNext();
+  }, { root: list, rootMargin: '50% 0px' });
   signal.addEventListener('abort', () => {
+    cancelAnimationFrame(frame);
+    pending.clear();
     observer.disconnect();
     urls.forEach(url => URL.revokeObjectURL(url));
   }, { once: true });
@@ -155,6 +171,13 @@ export async function openPresentation({ container, controls, bytes, filename, s
   toggle.type = 'button';
   toggle.className = 'deck-edit';
   toggle.textContent = 'Edit';
+  const loadEditor = () => import('@office-kit/pptx-editor');
+  const prepareEditor = () => {
+    // A failed speculative request must not disable the normal click path.
+    void loadEditor().catch(() => undefined);
+  };
+  toggle.addEventListener('pointerdown', prepareEditor, { once: true, signal });
+  toggle.addEventListener('focus', prepareEditor, { once: true, signal });
   controls.prepend(toggle);
   let editor: EditorHandle | undefined;
   let disposeChrome: (() => void) | undefined;
@@ -196,7 +219,7 @@ export async function openPresentation({ container, controls, bytes, filename, s
     expand(true);
     container.append(host);
     try {
-      const { mountEditor } = await import('@office-kit/pptx-editor');
+      const { mountEditor } = await loadEditor();
       signal.throwIfAborted();
       host.removeAttribute('role');
       host.replaceChildren();
