@@ -2,7 +2,7 @@ import { ChatActions, SentLinks } from '../history/ChatActions';
 import { ChatVideo, VideoEditingContext } from '../creation/VideoEditButton';
 import { TurnFailure } from './TurnFailure';
 import { useThreadScroll } from './useThreadScroll';
-import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ApiRequest } from '../account-api';
 import { SessionContent } from '../history/SessionContent';
 import { presentationTemplates } from '../home/homeData';
@@ -10,7 +10,7 @@ import { HomeIcon } from '../home/HomeIcon';
 import { HomeDock } from '../home/HomeDock';
 import { ChatComposer } from './ChatComposer';
 import { ComposerAttachments } from './ComposerAttachments';
-import { blankTurn, useConversation, type SelectedChat, type TurnRequest } from './useConversation';
+import { blankTurn, useConversation, type BrowserSnapshot, type SelectedChat, type Turn, type TurnRequest } from './useConversation';
 import { MessageMarkdown } from './MessageMarkdown';
 import { PreviewViewer } from './PreviewViewer';
 import { OutputImage } from './OutputPreview';
@@ -99,6 +99,78 @@ function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id:
   </SecondaryDialog>;
 
 }
+
+const ConversationTurn = memo(function ConversationTurn({
+  turn, id, theme, request, replyActions, latest, active, running, visible, browserFrames,
+  status, truncated, previewedVideos, openVideo, onImage, onRetry,
+}: {
+  turn: Turn;
+  id: string;
+  theme: Props['theme'];
+  request: ApiRequest;
+  replyActions: ReturnType<typeof useReplyActions>;
+  latest: boolean;
+  active: boolean;
+  running: boolean;
+  visible: boolean;
+  browserFrames?: readonly BrowserSnapshot[];
+  status?: string;
+  truncated: boolean;
+  previewedVideos?: ReadonlySet<string>;
+  openVideo?: (id: string) => void;
+  onImage: (image: { src: string; title: string }) => void;
+  onRetry?: () => void;
+}) {
+  return (
+    <section className="conversation-turn">
+      {(turn.prompt || turn.links?.length || turn.files.length > 0) && <div className="conversation-user-message" data-latest-prompt={latest || undefined}>
+        <SentLinks links={turn.links} />
+        {turn.prompt && <p>{turn.prompt}</p>}
+        <ComposerAttachments files={turn.files} theme={theme} />
+      </div>}
+      <PromptActions prompt={turn.prompt} actions={replyActions} />
+      <div className="conversation-response">
+        <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={active && visible}
+          browserFrames={browserFrames} status={status} />
+        {active && turn.exportStage && <div className="canvas-export" role="status">
+          {turn.exportStage.label}<progress max={4} value={turn.exportStage.step} aria-label="Video export stage" />
+        </div>}
+        {active && truncated && <p role="status">Showing the latest part of the running response.</p>}
+        {turn.answer && <MessageMarkdown text={turn.answer} complete={!active}
+          media={turn.media} session={{ id, request }} previewedVideos={previewedVideos} onOpenVideo={openVideo} />}
+        {openVideo && turn.media.filter(item => item.kind === 'video' && item.artifactId
+          && !savedVideoIds(turn.answer).includes(item.artifactId)).map(item => {
+            const id = item.artifactId;
+            return id && <button key={id} type="button" className="creation-video-reference" onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              openVideo(id);
+            }}>
+              <HomeIcon name="play" /> Video Canvas
+            </button>;
+          })}
+        {turn.media.filter(item => !openVideo || item.kind !== 'video' || !item.artifactId).map(({ title, src, kind, artifactId }, index) => (
+          <div key={`${title}-${index}`}>
+            <PreviewViewer title={title} panByDefault={kind !== 'video'}>
+              {kind === 'video' ? <ChatVideo className="conversation-media" id={artifactId} title={title} url={src} conversationId={id} request={request} />
+                : <div className="conversation-media"><OutputImage src={src} alt={title} /></div>}
+            </PreviewViewer>
+            {kind !== 'video' && <button type="button" onClick={() => onImage({ src, title })}>Open {title.toLowerCase()}</button>}
+          </div>
+        ))}
+        <TurnFiles turn={turn} request={request} theme={theme} />
+        {turn.error && (
+          <TurnFailure message={turn.error} className="conversation-error">
+            {onRetry &&
+              <button type="button" onClick={onRetry}>Retry</button>}
+          </TurnFailure>
+        )}
+        {turn.answer && !running && (
+          <ReplyActions turn={turn} actions={replyActions} />
+        )}
+      </div>
+    </section>
+  );
+});
 
 export function ConversationWindow({
   request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, resume, coder = false, creation: creationRequested = false,
@@ -276,31 +348,34 @@ export function ConversationWindow({
     composerInput.current?.focus();
   }
 
-  const videos = new Map<string, ReviewVideo>();
   const usePreview = creation || (desktop && (creationRequested || desktopMode !== undefined || run.savedCreation));
-  if (usePreview) for (const turn of turns) {
-    for (const id of savedVideoIds(turn.answer)) {
-      if (!videos.has(id)) videos.set(id, { id, title: `Video ${videos.size + 1}` });
-    }
-    for (const media of turn.media) {
-      if (media.kind === 'video' && media.artifactId) {
-        const id = media.artifactId;
-        videos.set(id, { id, title: videos.get(id)?.title ?? `Video ${videos.size + 1}`, src: media.src });
+  const savedVideos = useCreationVideos(request, id, visible && creation && (restore || run.turns.length > 0), run.contentRevision);
+  const videos = useMemo(() => {
+    const videos = new Map<string, ReviewVideo>();
+    if (usePreview) for (const turn of turns) {
+      for (const id of savedVideoIds(turn.answer)) {
+        if (!videos.has(id)) videos.set(id, { id, title: `Video ${videos.size + 1}` });
+      }
+      for (const media of turn.media) {
+        if (media.kind === 'video' && media.artifactId) {
+          const id = media.artifactId;
+          videos.set(id, { id, title: videos.get(id)?.title ?? `Video ${videos.size + 1}`, src: media.src });
+        }
       }
     }
-  }
-  const savedVideos = useCreationVideos(request, id, visible && creation && (restore || run.turns.length > 0), run.contentRevision);
-  for (const saved of savedVideos.videos) {
-    const live = videos.get(saved.id);
-    videos.set(saved.id, { ...saved, src: saved.src ?? live?.src });
-  }
+    for (const saved of savedVideos.videos) {
+      const live = videos.get(saved.id);
+      videos.set(saved.id, { ...saved, src: saved.src ?? live?.src });
+    }
+    return videos;
+  }, [turns, usePreview, savedVideos.videos]);
   const latestVideo = [...videos.keys()].at(-1);
   useEffect(() => {
     if (desktopViewer && latestVideo && restore && !cloudOrigin) {
       setDrawer(current => current ?? 'preview');
     }
   }, [desktopViewer, latestVideo, restore, cloudOrigin]);
-  const previewedVideos = usePreview ? new Set(videos.keys()) : undefined;
+  const previewedVideos = useMemo(() => usePreview ? new Set(videos.keys()) : undefined, [usePreview, videos]);
   const mobileVideos = new Map(videos);
   if (mobileCreation) {
     const savedUploads = savedVideos.videos.filter(video => video.readOnly && video.messageId);
@@ -352,19 +427,19 @@ export function ConversationWindow({
     onCloseCreation(origin, keepConversation, keepConversation ? undefined : draft);
   }
 
-  function openDesktop(skill?: VideoSkill) {
+  const openDesktop = useCallback((skill?: VideoSkill) => {
     setDesktopMode(true);
     setViewerHidden(false);
     setSkillRequest(skill ? { skill } : undefined);
-  }
+  }, []);
 
-  function openVideo(id: string, note?: VideoNote) {
+  const openVideo = useCallback((id: string, note?: VideoNote) => {
     setVideoRequest({ id, note });
     if (desktop) {
       setDrawer('preview');
       openDesktop();
     } else setMobileView('video');
-  }
+  }, [desktop, openDesktop]);
 
   function closeMobileWorkspace(origin?: WaveOrigin) {
     setMobileView(undefined);
@@ -487,55 +562,15 @@ export function ConversationWindow({
           {run.readStatus === 'loading' && <p role="status">Loading conversation…</p>}
           {run.readStatus === 'error' && <button type="button" onClick={run.retryRead}>Retry loading conversation</button>}
           {turns.map(turn => (
-            <section className="conversation-turn" key={turn.id}>
-              {(turn.prompt || turn.links?.length || turn.files.length > 0) && <div className="conversation-user-message" data-latest-prompt={turn.id === latestId || undefined}>
-                <SentLinks links={turn.links} />
-                {turn.prompt && <p>{turn.prompt}</p>}
-                <ComposerAttachments files={turn.files} theme={theme} />
-              </div>}
-              <PromptActions prompt={turn.prompt} actions={replyActions} />
-              <div className="conversation-response">
-                <ReasoningDisclosure entries={turn.activity} theme={theme} request={request} active={visible && turn.id === activeTurnId}
-                  browserFrames={visible && turn.id === run.activeTurnId ? run.browserFrames : undefined}
-                  status={turn.id !== activeTurnId ? undefined : run.state === 'stopping' ? 'Stopping response…'
-                    : run.confirming ? 'Confirming delivery…' : undefined} />
-                {turn.id === activeTurnId && turn.exportStage && <div className="canvas-export" role="status">
-                  {turn.exportStage.label}<progress max={4} value={turn.exportStage.step} aria-label="Video export stage" />
-                </div>}
-                {turn.id === activeTurnId && run.truncated && <p role="status">Showing the latest part of the running response.</p>}
-                {turn.answer && <MessageMarkdown text={turn.answer} complete={turn.id !== activeTurnId}
-                  media={turn.media} session={{ id, request }} previewedVideos={previewedVideos} onOpenVideo={usePreview ? openVideo : undefined} />}
-                {usePreview && turn.media.filter(item => item.kind === 'video' && item.artifactId
-                  && !savedVideoIds(turn.answer).includes(item.artifactId)).map(item => {
-                    const id = item.artifactId;
-                    return id && <button key={id} type="button" className="creation-video-reference" onClick={event => {
-                      event.currentTarget.focus({ preventScroll: true });
-                      openVideo(id);
-                    }}>
-                      <HomeIcon name="play" /> Video Canvas
-                    </button>;
-                  })}
-                {turn.media.filter(item => !usePreview || item.kind !== 'video' || !item.artifactId).map(({ title, src, kind, artifactId }, index) => (
-                  <div key={`${title}-${index}`}>
-                    <PreviewViewer title={title} panByDefault={kind !== 'video'}>
-                      {kind === 'video' ? <ChatVideo className="conversation-media" id={artifactId} title={title} url={src} conversationId={id} request={request} />
-                        : <div className="conversation-media"><OutputImage src={src} alt={title} /></div>}
-                    </PreviewViewer>
-                    {kind !== 'video' && <button type="button" onClick={() => setSelectedImage({ src, title })}>Open {title.toLowerCase()}</button>}
-                  </div>
-                ))}
-                <TurnFiles turn={turn} request={request} theme={theme} />
-                {turn.error && (
-                  <TurnFailure message={turn.error} className="conversation-error">
-                    {turn === lastTurn && run.state === 'ready' && run.canRetry &&
-                      <button type="button" onClick={() => void run.retry().catch(error => setLocalError(String(error)))}>Retry</button>}
-                  </TurnFailure>
-                )}
-                {turn.answer && turn.id !== run.activeTurnId && (
-                  <ReplyActions turn={turn} actions={replyActions} />
-                )}
-              </div>
-            </section>
+            <ConversationTurn key={turn.id} turn={turn} id={id} theme={theme} request={request} replyActions={replyActions}
+              latest={turn.id === latestId} active={turn.id === activeTurnId} running={turn.id === run.activeTurnId}
+              visible={visible} browserFrames={visible && turn.id === run.activeTurnId ? run.browserFrames : undefined}
+              status={turn.id !== activeTurnId ? undefined : run.state === 'stopping' ? 'Stopping response…'
+                : run.confirming ? 'Confirming delivery…' : undefined}
+              truncated={turn.id === activeTurnId && Boolean(run.truncated)}
+              previewedVideos={previewedVideos} openVideo={usePreview ? openVideo : undefined} onImage={setSelectedImage}
+              onRetry={turn === lastTurn && run.state === 'ready' && run.canRetry
+                ? () => void run.retry().catch(error => setLocalError(String(error))) : undefined} />
           ))}
           {run.questions && <QuestionForm key={run.questions.requestId} value={run.questions}
             onSubmit={answers => run.questions ? run.submitAnswers(run.questions, answers) : Promise.resolve()}
