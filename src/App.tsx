@@ -3,6 +3,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import { AuthScreen } from './auth/AuthScreen';
 import { cancelRecovery, recoveryLink, signIn, signInWithGoogle, signOut, signUp, supabase } from './auth/session';
 import { deviceTransport, startDevices } from './account/account-devices.mjs';
+import { applyCloudUpdate } from './account/cloud-sync';
 import { version } from '../package.json';
 import { accountRequest } from './account-api';
 import type { OnboardingPreferences, OnboardingSetup } from './onboarding/model';
@@ -90,7 +91,7 @@ export function App() {
 }
 
 function Account({ user }: { user: User }) {
-  useEffect(() => startDevices(user.id, deviceTransport(supabase), 'Web', version), [user.id]);
+
   const [setup, setSetup] = useState<OnboardingSetup | null>();
   const [preferences, setPreferences] = useState<OnboardingPreferences | null>(null);
   const [firstSetup, setFirstSetup] = useState(false);
@@ -102,6 +103,21 @@ function Account({ user }: { user: User }) {
     (path: string, options: Parameters<typeof accountRequest>[2]) => accountRequest(user.id, path, options),
     [user.id],
   );
+  const signedIn = Boolean(preferences);
+  useEffect(() => {
+    if (!signedIn) return;
+    return startDevices(user.id, deviceTransport(supabase), 'Web', version, undefined, {
+      read: (_, path, signal) => request(path, { signal }),
+      async apply(_, key, value, signal) {
+        if (key === 'preferences') {
+          const { parseSetup } = await import('./onboarding/model');
+          signal.throwIfAborted();
+          setPreferences(parseSetup(value).preferences);
+        }
+        await applyCloudUpdate(key, value, signal);
+      },
+    });
+  }, [user.id, signedIn, request]);
   const name = userDisplayName(user);
 
   // Start the authenticated check alongside its parser. Returning users can
