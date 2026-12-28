@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { AuthScreen } from './auth/AuthScreen';
 import { cancelRecovery, recoveryLink, signIn, signInWithGoogle, signOut, signUp, supabase } from './auth/session';
+import { deviceTransport, startDevices } from './account/account-devices.mjs';
+import { version } from '../package.json';
 import { accountRequest } from './account-api';
 import type { OnboardingPreferences, OnboardingSetup } from './onboarding/model';
 
@@ -88,6 +90,7 @@ export function App() {
 }
 
 function Account({ user }: { user: User }) {
+  useEffect(() => startDevices(user.id, deviceTransport(supabase), 'Web', version), [user.id]);
   const [setup, setSetup] = useState<OnboardingSetup | null>();
   const [preferences, setPreferences] = useState<OnboardingPreferences | null>(null);
   const [firstSetup, setFirstSetup] = useState(false);
