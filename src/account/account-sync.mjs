@@ -47,6 +47,7 @@ async function catalogue(domain, read) {
 
 export function createSync(owner, signal, adapter, request, render) {
     const cache = new Map();
+    let chats = [];
     const pending = new Set();
     const failures = new Set();
     const changes = new Set();
@@ -111,6 +112,7 @@ export function createSync(owner, signal, adapter, request, render) {
                         timeout.throwIfAborted();
                         if (changed && previous?.version === versions[key]) discovered.push(key);
                     }
+                    if (key === 'chats') chats = value.map(({ session_id, session_title }) => ({ session_id, session_title }));
                     cache.set(key, { version: versions[key], fingerprint });
                     failures.delete(key);
                 } catch {
@@ -140,7 +142,7 @@ export function createSync(owner, signal, adapter, request, render) {
             }
         }
     }
-    return { reconcile, pending, failures, retry() { nextCheck = retryAt = 0; } };
+    return { reconcile, pending, failures, get chats() { return chats; }, retry() { nextCheck = retryAt = 0; } };
 }
 
 export function nativeSync(auth, base, app, mobilePreferences) {
