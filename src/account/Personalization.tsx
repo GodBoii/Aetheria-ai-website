@@ -10,6 +10,12 @@ interface Props {
 
 export function Personalization({ preferences, request, onSaved }: Props) {
   const [draft, setDraft] = useState(preferences);
+  const previous = useRef(preferences);
+  useEffect(() => {
+    const saved = previous.current;
+    previous.current = preferences;
+    setDraft(current => current === saved ? preferences : current);
+  }, [preferences]);
   const [status, setStatus] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; message?: string }>({ kind: 'idle' });
   const pending = useRef<AbortController>(null);
   const dirty = draft.start !== preferences.start || draft.responseStyle !== preferences.responseStyle
