@@ -10,7 +10,7 @@ export default defineConfig({
     // A second entry keeps shared loader helpers out of the application entry.
     // Unrelated UI edits then leave the lazy editors' content hashes intact.
     rolldownOptions: {
-      input: { index: 'index.html', 'video-editor': 'src/creation/editor/video-editor.mjs' },
+      input: { index: 'index.html', 'video-export': 'src/creation/editor/video-export.mjs' },
     },
   },
 });
