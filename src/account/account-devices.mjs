@@ -1,3 +1,4 @@
+import { desktopLink, identify, remotePanel, deviceIcon } from './desktop-link.mjs';
 import { createSync, domains } from './account-sync.mjs';
 export { nativeSync } from './account-sync.mjs';
 
@@ -5,6 +6,13 @@ export { nativeSync } from './account-sync.mjs';
 // exact profile/task summary previously received by this installation.
 export function deviceTransport(client) {
     return {
+        async control(owner, action, payload) {
+            const { data, error } = await client.rpc('desktop_control', {
+                owner_id: owner, action, payload,
+            }).abortSignal(AbortSignal.timeout(10000));
+            if (error) throw error;
+            return data;
+        },
         async request(owner, action, payload) {
             const { data, error } = await client.rpc('account_device_sync', {
                 owner_id: owner, action, payload,
@@ -30,17 +38,6 @@ export function deviceTransport(client) {
     };
 }
 
-function platformName(kind) {
-    const ua = navigator.userAgent;
-    const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ||
-        (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? 'iOS' :
-        /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Device';
-    if (kind !== 'Web') return os + ' ' + kind;
-    const browser = /Edg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' :
-        /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Browser';
-    return browser + ' on ' + os;
-}
-
 let active;
 let panel;
 export function startDevices(owner, transport, kind, appVersion, onRevoked, adapter) {
@@ -57,7 +54,9 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked, adap
             localStorage.setItem(key, installation);
         }
     } catch { installation = crypto.randomUUID(); }
-    const platform = platformName(kind);
+    const native = kind === 'Desktop' ? window.electron?.platform : window.Capacitor?.getPlatform?.();
+    const platform = identify(kind, native, navigator.userAgent, navigator.userAgentData?.mobile);
+    const link = desktopLink(owner, platform, transport, signal, () => request('list'), render);
     const visible = () => panel?.host.isConnected && panel.host.getClientRects().length > 0;
     const sync = createSync(owner, signal, adapter, request, render);
     function render() {
@@ -91,6 +90,7 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked, adap
         }
         received = Date.now();
         state = data;
+        link.update(data.devices.find(row => row.current), action === 'heartbeat');
         disconnected = false;
         render();
         void sync.reconcile(data, action);
@@ -123,7 +123,7 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked, adap
             void request('list');
         }, 250);
     }
-    active = { stop, request, render, sync };
+    active = { stop, request, render, sync, link };
     try { unsubscribe = transport.watch(owner, changed); } catch { /* Heartbeats also refresh the list. */ }
     for (const type of ['online', 'pageshow', 'focus']) window.addEventListener(type, heartbeat, { signal });
     document.addEventListener('visibilitychange', heartbeat, { signal });
@@ -168,10 +168,10 @@ export function mountDevices(host) {
         summary{cursor:pointer;padding:16px 0;list-style:none;font-size:15px}
         summary::-webkit-details-marker{display:none}
         summary:after{content:'›';font-size:21px;opacity:.64}
-        [open] summary:after{transform:rotate(90deg)}
+        [open]>summary:after{transform:rotate(90deg)}
         .identity{flex:1;min-width:0;overflow-wrap:anywhere}
         strong{font-weight:600}
-        svg{width:23px;height:23px;flex:none;stroke:currentColor;stroke-width:1.6;fill:none}
+        svg{width:23px;height:23px;flex:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;fill:none}
         .presence{font-size:12px;white-space:nowrap}
         .presence:before{content:'';display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#92959b}
         [data-state=Online]:before{background:#22ae80}
@@ -180,14 +180,31 @@ export function mountDevices(host) {
         .checks{display:grid;gap:4px;margin:12px 0}
         .checks p{color:inherit;font-size:13px}
         .actions,form{margin-top:12px;flex-wrap:wrap}
-        button,input{color:inherit;font:inherit;font-size:13px;background:transparent;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;padding:8px 12px}
+        .remote{padding:0 0 14px}
+        .info>.metadata{border:0;padding:0}
+        .info>.metadata>summary{padding:8px 0;font-size:13px;justify-content:space-between}
+        .metadata summary:after{font-size:16px}
+        .info>.metadata[open]>summary:after{transform:rotate(90deg)}
+        .remote .run{padding-top:10px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+        .remote button,.remote select{font-weight:500}
+        .remote .actions{gap:8px}
+        .identity strong{display:block}
+        @media(max-width:480px){.info{padding-left:0}}
+        .remote strong{font-size:15px}
+        .remote p{margin-top:4px;overflow-wrap:anywhere}
+        .remote .run{flex:1 0 100%;color:inherit;font-weight:600}
+        .remote select{flex:1 1 100%;width:100%;min-width:0;text-overflow:ellipsis;background:var(--account-content,Canvas);color:var(--account-text,CanvasText)}
+        .remote button:first-child{background:color-mix(in srgb,currentColor 9%,transparent)}
+        .remote button{min-height:40px}
+        .remote [role=status]:not(:empty){margin-top:10px}
+        button,input,select{color:inherit;font:inherit;font-size:13px;background:transparent;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;padding:8px 12px}
         button{cursor:pointer} button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
         button:disabled{opacity:.5;cursor:wait}input{min-width:0;width:100%}
         .danger{color:light-dark(#ae2430,#ff9eaa)}
         [hidden]{display:none}
     </style>
     <header><h3>Devices</h3><button type="button">Refresh</button></header>
-    <p>Chat history, file index, memory and personalization. Files download on demand.</p>
+
     <p id="summary"></p><p role="status"></p><section></section>`;
     const list = root.querySelector('section');
     const message = root.querySelector('[role=status]');
@@ -200,10 +217,12 @@ export function mountDevices(host) {
         const row = document.createElement('details');
         row.innerHTML = `<summary><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>
             <span class="identity"><strong></strong><small></small></span><span class="presence"></span></summary>
-            <div class="info"><p></p><p></p><p></p><div class="checks"></div><div class="actions"><button type="button">Rename</button>
+            <div class="info"><div class="remote"></div><details class="metadata"><summary>Sync details</summary><p></p><p></p><p></p><div class="checks"></div></details><div class="actions"><button type="button">Rename</button>
             <button type="button" class="danger">Sign out</button></div>
             <form hidden><input aria-label="Device name" maxlength="48" required><span></span>
             <button type="submit">Save</button><button type="button">Cancel</button></form></div>`;
+        if (['Windows desktop app', 'Linux desktop app'].includes(device.platform)) row.open = true;
+        else row.querySelector('.metadata').open = true;
         const actions = row.querySelector('.actions');
         const form = row.querySelector('form');
         const input = form.querySelector('input');
@@ -238,7 +257,8 @@ export function mountDevices(host) {
             finally { submit.disabled = false; }
         };
         rows.set(device.id, row);
-        list.append(row);
+        if (row.open && !device.current) list.insertBefore(row, [...list.children].find(item => !item.open) || null);
+        else list.append(row);
         return row;
     }
     function update(data, offline, at, local) {
@@ -249,12 +269,16 @@ export function mountDevices(host) {
             if (offline) message.textContent = 'Could not load devices. Check your connection and refresh.';
             return;
         }
-        const { name, total, completed } = data.snapshot;
-        summary.textContent = (name ? name + ' · ' : '') + completed + ' of ' + total + ' tasks completed';
+        const hasDesktop = data.devices.some(row => row.platform?.endsWith('desktop app'));
+        summary.textContent = hasDesktop ? 'Open a saved chat on your computer or manage a running reply.' :
+            'Sign in to the Windows or Linux desktop app to control it from here.';
         for (const [id, row] of rows) {
             if (!data.devices.some(device => device.id === id)) { row.remove(); rows.delete(id); }
         }
-        for (const device of data.devices) {
+        const current = data.devices.find(row => row.current);
+        const session = { id: current?.id, link: active?.link, chats: local?.chats || [], chatRevision: local?.chats.length + '/' + data.heads?.chats };
+        const sorted = [...data.devices].sort((a, b) => Number(b.platform?.endsWith('desktop app')) - Number(a.platform?.endsWith('desktop app')));
+        for (const device of sorted) {
             const row = rows.get(device.id) || create(device);
             const elapsed = Date.parse(data.now) + Date.now() - at - Date.parse(device.seen);
             const presence = offline ? 'Unknown' : elapsed > 70000 ? 'Offline' : device.away ? 'Away' : 'Online';
@@ -287,13 +311,17 @@ export function mountDevices(host) {
             const lastSync = Number.isFinite(oldest) ? date(oldest) : 'Not yet synced';
             const sync = offline && device.current ? 'Sync failed' : offline || presence === 'Offline' ? 'Last check ' + lastSync :
                 error ? 'Sync failed' : complete ? 'In sync' : device.current && progress?.pending.size ? 'Syncing…' : 'Sync pending';
-            row.querySelector('path').setAttribute('d', /Mobile|Android|iOS/.test(device.platform)
-                ? 'M6 2h12v20H6z M10 19h4' : 'M2 4h20v13H2z M12 17v4 M7 21h10');
+            row.querySelector('path').setAttribute('d', deviceIcon(device.platform));
+            remotePanel(row.querySelector('.remote'), device, !offline && presence !== 'Offline',
+                session, Date.parse(data.now) + Date.now() - at);
             row.querySelector('strong').textContent = device.name;
             row.querySelector('small').textContent = (device.current ? 'This device · ' : '') + sync;
+            const metadata = row.querySelector('.metadata');
+            if (error && metadata.dataset.failed !== 'true') metadata.open = true;
+            metadata.dataset.failed = String(Boolean(error));
             const badge = row.querySelector('.presence');
             badge.textContent = badge.dataset.state = presence;
-            const [platform, seen, synced] = row.querySelectorAll('.info > p');
+            const [platform, seen, synced] = row.querySelectorAll('.metadata > p');
             platform.textContent = device.platform + (device.appVersion ? ' · v' + device.appVersion : '');
             seen.textContent = 'Last seen ' + date(device.seen);
             synced.textContent = 'Last full check · ' + lastSync;
