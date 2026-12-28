@@ -5,6 +5,7 @@ import type { DeviceSettings } from '../onboarding/deviceSettings';
 import type { OnboardingPreferences } from '../onboarding/model';
 import { Personalization } from './Personalization';
 import { DevicePanels, type DevicePanel } from './DevicePanels';
+import { mountDevices } from './account-devices.mjs';
 import { AccountOverview } from './AccountOverview';
 import { AccountServices } from './services/AccountServices';
 import type { DeploymentProject } from './services/AccountServices';
@@ -15,13 +16,14 @@ import './account-phone.css';
 type Theme = 'light' | 'dark';
 type ServicePanel = 'plugins' | 'deployments' | 'files' | 'memory';
 type InformationPanel = 'capabilities' | 'about' | 'support';
-type Section = 'account' | 'personalization' | ServicePanel | InformationPanel | DevicePanel;
+type Section = 'account' | 'devices' | 'personalization' | ServicePanel | InformationPanel | DevicePanel;
 type NavigationItem = readonly [Section, string, HomeIconName];
 
 const phoneViewport = '(width < 600px), (pointer: coarse) and (orientation: landscape) and (max-width: 960px) and (max-height: 480px)';
 
 const primary = [
   ['account', 'Account', 'user'],
+  ['devices', 'Devices', 'computer'],
   ['personalization', 'Personalization', 'sliders'],
 ] as const satisfies readonly NavigationItem[];
 const settings = [
@@ -53,6 +55,14 @@ interface Props {
   onSignOut: () => Promise<void>;
   onStartCoding: (project: DeploymentProject) => void;
   onClose: () => void;
+}
+
+function Devices() {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (host.current) return mountDevices(host.current);
+  }, []);
+  return <div ref={host} />;
 }
 
 export function AccountWindow({
@@ -195,6 +205,7 @@ export function AccountWindow({
             data-page-id={phone ? '2' : undefined} data-section={active} inert={browsing}
             tabIndex={phone ? -1 : undefined}>
             {active === 'account' && <AccountOverview theme={theme} user={user} request={request} onSignOut={onSignOut} onPaymentActive={setPaymentActive} />}
+            {active === 'devices' && <Devices />}
             {active === 'personalization' && (
               <Personalization preferences={preferences} request={request} onSaved={onPreferencesSaved} />
             )}
