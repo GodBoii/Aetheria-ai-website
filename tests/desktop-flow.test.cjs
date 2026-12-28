@@ -6703,3 +6703,46 @@ test('notification pet leaves the chat composer usable and expires when idle', a
     await region.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
 });
+
+test('Devices waits for each cloud read and recovers after a failed memory refresh', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    let unavailable = true;
+    const heads = { chats: 1, files: 1, memory: 1, preferences: 1 };
+    const row = { current: true, id: 'browser', name: 'Work browser', platform: 'Web', matched: true,
+        versions: {}, checked: {}, failed: {} };
+    await page.route('**/api/sessions?*', route => route.fulfill({ json: [] }));
+    await page.route('**/api/memories?*', route => route.fulfill(unavailable
+        ? { status: 503, json: { error: 'Temporarily unavailable' } }
+        : { json: { memories: [{ memory_id: 'one', memory: 'Use short responses' }] } }));
+    await page.route('**/rpc/account_device_sync*', route => {
+        const { action, owner_id, payload } = route.request().postDataJSON();
+        assert.equal(owner_id, user.id);
+        const now = new Date().toISOString();
+        if (action === 'checkpoint') {
+            for (const [domain, version] of Object.entries(payload.versions)) {
+                if (payload.failed.includes(domain)) row.failed[domain] = version;
+                else {
+                    row.versions[domain] = version;
+                    row.checked[domain] = now;
+                    delete row.failed[domain];
+                }
+            }
+        }
+        return route.fulfill({ json: { now, heads, revision: 'summary', snapshot: { name: 'Robin', total: 1, completed: 0 },
+            devices: [{ ...row, synced: now, seen: now }] } });
+    });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    await account.getByRole('button', { name: 'Devices', exact: true }).click();
+    await account.getByText(/This device.*Sync failed/).click();
+    await account.getByText(/Memory.*Failed/).waitFor();
+    await account.getByText(/File index.*In sync/).waitFor();
+    unavailable = false;
+    await account.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await account.getByText(/This device.*In sync/).waitFor();
+    await account.getByText(/Memory.*In sync/).waitFor();
+    assert.deepEqual(row.versions, heads);
+    assert.deepEqual(errors, []);
+});
