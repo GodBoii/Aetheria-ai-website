@@ -64,6 +64,16 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     const remove = button('remove');
     const splitButton = button('split');
     const clipList = $('.ve-clips');
+    // Give the encoder a head start once the user edits or approaches Export.
+    // A failed preload must not prevent a fresh request from the export action.
+    let preparingExport = false;
+    function prepareExport() {
+        if (preparingExport || navigator.connection?.saveData) return;
+        preparingExport = true;
+        void import('./video-export.mjs').catch(() => { preparingExport = false; });
+    }
+    button('export').addEventListener('pointerenter', prepareExport, { signal });
+    button('export').addEventListener('focus', prepareExport, { signal });
     const zoom = $('.ve-tools input');
     const message = $('.ve-message');
     const status = $('small');
@@ -410,6 +420,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
     }
     function checkpoint(control, keepPlaying = false) {
         if (!keepPlaying) pause();
+        prepareExport();
         if (!control || control !== lastControl) {
             undo.push({ project: structuredClone(project), time });
             if (undo.length > 60) undo.shift();
@@ -677,6 +688,7 @@ export async function mountEditor(root, { blob, scope, name, save, signal, reque
         }
         if (panels.includes(key)) {
             panel = key;
+            if (panel === 'Output') prepareExport();
             fields();
             $('.ve-fields').scrollTop = 0;
             layers();
