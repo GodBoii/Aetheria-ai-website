@@ -1,3 +1,4 @@
+import { useCloudUpdate } from '../account/cloud-sync';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import type { ApiRequest } from '../account-api';
 import { historyDate, historyError, parseHistoryPage, type HistoryPage, type HistorySession } from './history-data';
@@ -172,7 +173,7 @@ function useLibrary(request: ApiRequest, view: 'recent' | 'archived', enabled: b
   const [pageState, setPageState] = useState<PageState>(firstPage);
   const activeRequest = useRef<AbortController>(null);
 
-  const loadPage = useCallback(async (cursor: string | null) => {
+  const loadPage = useCallback(async (cursor: string | null, syncing = false) => {
     if (activeRequest.current) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -197,10 +198,18 @@ function useLibrary(request: ApiRequest, view: 'recent' | 'archived', enabled: b
         page: current.page,
         message: historyError(error, 'Could not load your chats.'),
       }));
+      if (syncing && !signal.aborted) throw error;
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
     }
   }, [request, view]);
+
+  useCloudUpdate('chats', async () => {
+    if (!enabled) return;
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    await loadPage(null, true);
+  });
 
   useEffect(() => {
     if (enabled) void loadPage(null);
@@ -223,6 +232,7 @@ function useLibrary(request: ApiRequest, view: 'recent' | 'archived', enabled: b
 export function HistoryWindow({ preferredWorkspace, request, theme, onClose, onUseContext, onOpenCoder, onOpenCreation, onHistoryChanged, onDeleted, initialSessionId, resumeOpenChat }: HistoryWindowProps) {
   const [expanded, setExpanded] = useState(false);
   const [revision, setRevision] = useState(0);
+
   const archiveId = useId();
   function refresh() {
     setRevision(value => value + 1);
