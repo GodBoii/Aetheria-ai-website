@@ -22,7 +22,7 @@ import { PlanReviewForm } from './PlanReviewForm';
 import { QuestionForm } from './QuestionForm';
 import { PromptActions, ReplyActions, ReplyActionFeedback, useReplyActions } from './ReplyActions';
 import type { RunningChat } from './running-chat-data';
-import { useSurfaceWave, waveOrigin, type WaveOrigin } from './useSurfaceWave';
+import { waveOrigin, type WaveOrigin } from './useSurfaceWave';
 import { flushSync } from 'react-dom';
 import { CreationStart } from '../creation/CreationStart';
 import { CreationPreview } from '../creation/CreationPreview';
@@ -33,7 +33,6 @@ import { fileKey, isVideo } from './attachment-files';
 import { readCreationSkills, savedVideoIds, videoNoteText, type ReviewVideo, type VideoNote } from '../creation/creation-data';
 import type { VideoSkill } from '../creation/DesktopCreationPanel';
 import { useCreationDesktop } from '../creation/useCreationDesktop';
-import { useCreationWave } from '../creation/useCreationWave';
 import './conversation.css';
 import '../creation/creation.css';
 import '../creation/creation-desktop.css';
@@ -57,21 +56,20 @@ interface Props {
   resume?: RunningChat;
   coder?: boolean;
   creation?: boolean;
-  creationOpening?: { origin?: WaveOrigin };
+  creationOpening: boolean;
   project?: DeploymentProject;
   initialPrompt?: TurnRequest;
   initialPromptId?: string;
   composerOrigin?: DOMRect;
-  runningWave?: WaveOrigin;
   initialFiles?: File[];
   tools: ToolSettings;
   selected: readonly SelectedChat[];
   onSelect: (selection: readonly SelectedChat[]) => void;
-  onOpenAccount: (origin?: WaveOrigin) => void;
+  onOpenAccount: () => void;
   onOpenHistory: (workspace?: 'creation' | 'coder' | 'computer') => void;
   onOpenTasks: () => void;
-  onOpenCoder: (conversationId: string, origin?: WaveOrigin) => void;
-  onOpenCreation: (origin?: WaveOrigin) => void;
+  onOpenCoder: (conversationId: string) => void;
+  onOpenCreation: () => void;
   onCloseCreation: (origin?: WaveOrigin, keepConversation?: boolean, homeDraft?: string) => void;
   onNewCreation: () => void;
   onHome: () => void;
@@ -104,7 +102,7 @@ function Attachments({ request, id, theme, onClose }: { request: ApiRequest; id:
 
 export function ConversationWindow({
   request, theme, animatedIcons, avatarUrl, visible, composerActive, id, restore = false, resume, coder = false, creation: creationRequested = false,
-  creationOpening, project, initialPrompt, initialFiles, initialPromptId, composerOrigin, runningWave, tools, selected, onSelect, onOpenAccount,
+  creationOpening, project, initialPrompt, initialFiles, initialPromptId, composerOrigin, tools, selected, onSelect, onOpenAccount,
   onOpenHistory, onOpenTasks, onOpenCoder, onOpenCreation, onCloseCreation, onNewCreation, onHome, homeDraftSeed, onHomeDraftSent, windowControls,
 }: Props) {
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -124,7 +122,6 @@ export function ConversationWindow({
   const [desktopMode, setDesktopMode] = useState<boolean>();
   const [viewerHidden, setViewerHidden] = useState(false);
   const [viewerExpanded, setViewerExpanded] = useState(false);
-  const [workspaceWave, setWorkspaceWave] = useState<WaveOrigin>();
   const [activeSkill, setActiveSkill] = useState<VideoSkill>();
   const [skillRequest, setSkillRequest] = useState<{ skill: VideoSkill }>();
   const [videoRequest, setVideoRequest] = useState<{ id: string; note?: VideoNote }>();
@@ -159,7 +156,6 @@ export function ConversationWindow({
     if (!desktop || !creationOpening) return;
     setDesktopMode(true);
     setViewerHidden(false);
-    setWorkspaceWave(undefined);
   }, [desktop, creationOpening]);
 
   const queuedTurn = initialPrompt && initialPromptId && handledPromptId !== initialPromptId
@@ -226,9 +222,6 @@ export function ConversationWindow({
   useLayoutEffect(() => {
     if (visible && (resume || creation)) heading.current?.focus({ preventScroll: true });
   }, [visible, resume, creation]);
-
-  useSurfaceWave(workspace, 'running-conversation', runningWave);
-  useCreationWave(workspace, visible && creation ? workspaceWave ?? creationOpening?.origin : undefined);
 
   function goHome() {
     setShowContent(false);
@@ -350,7 +343,6 @@ export function ConversationWindow({
 
   function closeDesktop(origin?: WaveOrigin, disableMode = false) {
     const keepConversation = turns.length > 0 || !creationRequested;
-    setWorkspaceWave(undefined);
     setViewerExpanded(false);
     setSkillRequest(undefined);
     if (keepConversation) {
@@ -360,10 +352,9 @@ export function ConversationWindow({
     onCloseCreation(origin, keepConversation, keepConversation ? undefined : draft);
   }
 
-  function openDesktop(origin?: WaveOrigin, skill?: VideoSkill) {
+  function openDesktop(skill?: VideoSkill) {
     setDesktopMode(true);
     setViewerHidden(false);
-    setWorkspaceWave(origin);
     setSkillRequest(skill ? { skill } : undefined);
   }
 
@@ -398,12 +389,12 @@ export function ConversationWindow({
   const dockActions = {
     profile: onOpenAccount,
     tasks: onOpenTasks,
-    coder: (origin?: WaveOrigin) => onOpenCoder(run.conversationId, origin),
+    coder: () => onOpenCoder(run.conversationId),
     creation: (origin?: WaveOrigin) => {
       if (mobileCreation) closeMobileWorkspace(origin);
-      else if (!desktop || coder) onOpenCreation(origin);
+      else if (!desktop || coder) onOpenCreation();
       else if (creation) closeDesktop(origin, true);
-      else openDesktop(origin);
+      else openDesktop();
     },
   };
 
@@ -585,7 +576,7 @@ export function ConversationWindow({
               </button>
             </div>)}
             {desktop && activeSkill && <div className="creation-skill-chip">
-            <button type="button" onClick={() => openDesktop(undefined, activeSkill)}><HomeIcon name="book" /><span>{activeSkill.name}</span></button>
+            <button type="button" onClick={() => openDesktop(activeSkill)}><HomeIcon name="book" /><span>{activeSkill.name}</span></button>
             <button type="button" disabled={removingSkill} aria-label={`Remove ${activeSkill.name}`} onClick={() => void removeSkill()}><HomeIcon name="close" /></button>
           </div>}</>}
           initialMemory={initialPrompt?.memory} initialUltra={initialPrompt?.ultra} initialPlan={initialPrompt?.plan}
