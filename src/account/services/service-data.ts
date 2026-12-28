@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 
 export type Loaded<T> =
   | { kind: 'loading' }
@@ -58,10 +58,12 @@ export function sizeText(bytes: unknown) {
 
 export function useServiceData<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [state, setState] = useState<Loaded<T>>({ kind: 'loading' });
+  const ongoing = useRef<AbortController | null>(null);
   const [revision, refresh] = useReducer((value: number) => value + 1, 0);
 
   useEffect(() => {
     const controller = new AbortController();
+    ongoing.current = controller;
     setState({ kind: 'loading' });
     void load(controller.signal).then(
       value => { if (!controller.signal.aborted) setState({ kind: 'ready', value }); },
@@ -70,5 +72,9 @@ export function useServiceData<T>(load: (signal: AbortSignal) => Promise<T>) {
     return () => controller.abort();
   }, [load, revision]);
 
-  return { state, refresh };
+  function replace(value: T) {
+    ongoing.current?.abort();
+    setState({ kind: 'ready', value });
+  }
+  return { state, refresh, replace };
 }
