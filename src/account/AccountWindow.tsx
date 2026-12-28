@@ -157,7 +157,11 @@ export function AccountWindow({
           }
           setActive(id);
         }}>
-        <HomeIcon name={icon} /><span>{title}</span>
+        {id === 'devices' ? (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <path d="M11 17H2V4h18v4M8 17v4m-4 0h8M15 10h7v11h-7z" />
+          </svg>
+        ) : <HomeIcon name={icon} />}<span>{title}</span>
         {phone && <HomeIcon name={active === id ? 'check' : 'right'} />}
       </button>
     );
