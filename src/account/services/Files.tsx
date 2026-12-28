@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCloudUpdate } from '../cloud-sync';
 import type { ApiRequest } from '../../account-api';
 import { ServiceDialog, ServiceError, ServiceHeader, ServiceIcon } from './ServiceControls';
 import { dateText, errorText, list, object, optionalText, sizeText, useServiceData } from './service-data';
@@ -270,7 +271,11 @@ export function Files({ request }: { request: ApiRequest }) {
     }
     return { ...page, more, limited: false };
   }, [request, search, type, limit]);
-  const { state, refresh } = useServiceData(load);
+  useCloudUpdate('files', async (_, signal) => {
+    const page = await load(signal);
+    if (!signal.aborted) replace(page);
+  });
+  const { state, refresh, replace } = useServiceData(load);
 
   async function upload(files: File[]) {
     if (!files.length || uploadController.current) return;
