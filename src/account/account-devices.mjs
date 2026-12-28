@@ -1,9 +1,12 @@
+import { createSync, domains } from './account-sync.mjs';
+export { nativeSync } from './account-sync.mjs';
+
 // The server timestamps presence and accepts an acknowledgement only for the
 // exact profile/task summary previously received by this installation.
 export function deviceTransport(client) {
     return {
         async request(owner, action, payload) {
-            const { data, error } = await client.rpc('account_device', {
+            const { data, error } = await client.rpc('account_device_sync', {
                 owner_id: owner, action, payload,
             }).abortSignal(AbortSignal.timeout(12000));
             if (error) throw error;
@@ -40,7 +43,7 @@ function platformName(kind) {
 
 let active;
 let panel;
-export function startDevices(owner, transport, kind, appVersion, onRevoked) {
+export function startDevices(owner, transport, kind, appVersion, onRevoked, adapter) {
     active?.stop();
     const controller = new AbortController();
     const { signal } = controller;
@@ -56,8 +59,9 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked) {
     } catch { installation = crypto.randomUUID(); }
     const platform = platformName(kind);
     const visible = () => panel?.host.isConnected && panel.host.getClientRects().length > 0;
+    const sync = createSync(owner, signal, adapter, request, render);
     function render() {
-        panel?.update(state, disconnected, received);
+        panel?.update(state, disconnected, received, sync);
     }
     function stop() {
         controller.abort();
@@ -89,6 +93,7 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked) {
         state = data;
         disconnected = false;
         render();
+        void sync.reconcile(data, action);
         const current = data.devices.find(device => device.current);
         if (current && !current.matched && action !== 'ack') {
             await run('ack', { revision: state.revision });
@@ -111,14 +116,14 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked) {
         if (signal.aborted) return;
         const current = state?.devices.find(device => device.current);
         if (revoked && id && current?.id === id) { void request('list'); return; }
-        if (!visible() && !(invalidated && current?.id === id)) return;
+        if (!visible() && !invalidated && id) return;
         if (refreshTimer) return;
         refreshTimer = setTimeout(() => {
             refreshTimer = undefined;
             void request('list');
         }, 250);
     }
-    active = { stop, request, render };
+    active = { stop, request, render, sync };
     try { unsubscribe = transport.watch(owner, changed); } catch { /* Heartbeats also refresh the list. */ }
     for (const type of ['online', 'pageshow', 'focus']) window.addEventListener(type, heartbeat, { signal });
     document.addEventListener('visibilitychange', heartbeat, { signal });
@@ -126,19 +131,24 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked) {
     window.addEventListener('pagehide', () => {
         void transport.request(owner, 'leave', {}).catch(() => {});
     }, { signal });
+    // Recover promptly from a missed realtime frame while the panel is open.
+    const poll = setInterval(() => {
+        if (visible() && !document.hidden && state && Date.now() - received > 6000) void request('list');
+    }, 7000);
+    signal.addEventListener('abort', () => clearInterval(poll), { once: true });
     timer = setInterval(heartbeat, 25000);
     heartbeat();
     return stop;
 }
 
-export function bindDevices(auth, transport, kind, version, onRevoked) {
+export function bindDevices(auth, transport, kind, version, onRevoked, adapter) {
     let userId;
     let stop;
     return auth.onAuthChange(user => {
         if (userId === user?.id) return;
         userId = user?.id;
         stop?.();
-        if (userId) stop = startDevices(userId, transport, kind, version, onRevoked);
+        if (userId) stop = startDevices(userId, transport, kind, version, onRevoked, adapter);
     });
 }
 
@@ -167,6 +177,8 @@ export function mountDevices(host) {
         [data-state=Online]:before{background:#22ae80}
         [data-state=Away]:before{background:#d49734}
         .info{padding:0 0 16px 33px}
+        .checks{display:grid;gap:4px;margin:12px 0}
+        .checks p{color:inherit;font-size:13px}
         .actions,form{margin-top:12px;flex-wrap:wrap}
         button,input{color:inherit;font:inherit;font-size:13px;background:transparent;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;padding:8px 12px}
         button{cursor:pointer} button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
@@ -175,7 +187,7 @@ export function mountDevices(host) {
         [hidden]{display:none}
     </style>
     <header><h3>Devices</h3><button type="button">Refresh</button></header>
-    <p>Sync covers your profile name and cloud task counts.</p>
+    <p>Chat history, file index, memory and personalization. Files download on demand.</p>
     <p id="summary"></p><p role="status"></p><section></section>`;
     const list = root.querySelector('section');
     const message = root.querySelector('[role=status]');
@@ -183,12 +195,12 @@ export function mountDevices(host) {
     const refresh = root.querySelector('header button');
     const date = time => time ? new Date(time).toLocaleString() : 'Not yet synced';
     const rows = new Map();
-    let last, failed, received;
+    let last, failed, received, progress;
     function create(device) {
         const row = document.createElement('details');
         row.innerHTML = `<summary><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>
             <span class="identity"><strong></strong><small></small></span><span class="presence"></span></summary>
-            <div class="info"><p></p><p></p><p></p><div class="actions"><button type="button">Rename</button>
+            <div class="info"><p></p><p></p><p></p><div class="checks"></div><div class="actions"><button type="button">Rename</button>
             <button type="button" class="danger">Sign out</button></div>
             <form hidden><input aria-label="Device name" maxlength="48" required><span></span>
             <button type="submit">Save</button><button type="button">Cancel</button></form></div>`;
@@ -229,7 +241,8 @@ export function mountDevices(host) {
         list.append(row);
         return row;
     }
-    function update(data, offline, at) {
+    function update(data, offline, at, local) {
+        progress = local;
         last = data; failed = offline; received = at;
         message.textContent = offline ? 'Connection lost. Showing the last available status.' : !data ? 'Checking devices…' : '';
         if (!data) {
@@ -245,18 +258,45 @@ export function mountDevices(host) {
             const row = rows.get(device.id) || create(device);
             const elapsed = Date.parse(data.now) + Date.now() - at - Date.parse(device.seen);
             const presence = offline ? 'Unknown' : elapsed > 70000 ? 'Offline' : device.away ? 'Away' : 'Online';
-            const sync = offline && device.current ? 'Sync failed' : offline || presence === 'Offline' ? (device.synced ? 'Last synced ' + date(device.synced) : 'Pending') :
-                device.matched ? 'In sync' : device.current ? 'Syncing…' : 'Sync pending';
+            const checks = row.querySelector('.checks');
+            checks.replaceChildren();
+            const account = document.createElement('p');
+            account.textContent = 'Profile and tasks · ' + (offline || presence === 'Offline'
+                ? date(device.synced) : device.matched ? 'In sync' : 'Pending');
+            checks.append(account);
+            let complete = device.matched;
+            let error = false;
+            let oldest = Date.parse(device.synced);
+            for (const key of domains) {
+                const checked = Date.parse(device.checked?.[key]);
+                const current = device.current && progress;
+                const pending = current && progress.pending.has(key);
+                const broken = device.failed?.[key] === data.heads[key] || (current && progress.failures.has(key));
+                const matched = device.versions?.[key] === data.heads[key] && Number.isFinite(checked)
+                    && Date.parse(data.now) + Date.now() - at - checked < 120000;
+                const status = offline || presence === 'Offline' ?
+                    (device.checked?.[key] ? 'Checked ' + date(device.checked[key]) : 'Not yet synced') :
+                    pending ? 'Syncing…' : broken ? 'Failed' : matched ? 'In sync' : 'Pending';
+                complete &&= matched && !pending && !broken;
+                error ||= broken && !pending;
+                oldest = Math.min(oldest, checked);
+                const line = document.createElement('p');
+                line.textContent = ({ chats: 'Chat history', files: 'File index', preferences: 'Preferences', memory: 'Memory' })[key] + ' · ' + status;
+                checks.append(line);
+            }
+            const lastSync = Number.isFinite(oldest) ? date(oldest) : 'Not yet synced';
+            const sync = offline && device.current ? 'Sync failed' : offline || presence === 'Offline' ? 'Last check ' + lastSync :
+                error ? 'Sync failed' : complete ? 'In sync' : device.current && progress?.pending.size ? 'Syncing…' : 'Sync pending';
             row.querySelector('path').setAttribute('d', /Mobile|Android|iOS/.test(device.platform)
                 ? 'M6 2h12v20H6z M10 19h4' : 'M2 4h20v13H2z M12 17v4 M7 21h10');
             row.querySelector('strong').textContent = device.name;
             row.querySelector('small').textContent = (device.current ? 'This device · ' : '') + sync;
             const badge = row.querySelector('.presence');
             badge.textContent = badge.dataset.state = presence;
-            const [platform, seen, synced] = row.querySelectorAll('p');
+            const [platform, seen, synced] = row.querySelectorAll('.info > p');
             platform.textContent = device.platform + (device.appVersion ? ' · v' + device.appVersion : '');
             seen.textContent = 'Last seen ' + date(device.seen);
-            synced.textContent = device.synced ? 'Last synced ' + date(device.synced) : 'Not yet synced';
+            synced.textContent = 'Last full check · ' + lastSync;
         }
     }
     function clear() {
@@ -267,13 +307,14 @@ export function mountDevices(host) {
         message.textContent = 'Sign in to see your devices.';
     }
     refresh.onclick = async () => {
+        active?.sync.retry();
         refresh.disabled = true;
         try { await active?.request('heartbeat'); } catch { /* update reports connectivity */ }
         finally { refresh.disabled = false; }
     };
     if (host.closest('#devices-panel')) root.querySelector('h3').textContent = 'Signed-in devices';
     const clock = setInterval(() => {
-        if (last && host.getClientRects().length) update(last, failed, received);
+        if (last && host.getClientRects().length) update(last, failed, received, progress);
     }, 5000);
     function dispose() {
         clearInterval(clock);
