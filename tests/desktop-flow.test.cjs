@@ -3390,6 +3390,85 @@ test('saved chats show selected tool previews and can continue from the reply pi
     assert.deepEqual(errors, []);
 });
 
+test('performance audit: returning users skip onboarding UI and stay within the home JS budget', {
+    skip: !process.env.TEST_DESKTOP_FLOW_URL && 'Measures production chunks',
+}, async t => {
+    const { gzipSync } = require('node:zlib');
+    const { page, calls, errors } = await fixture(t, { finished: true });
+    const scripts = [];
+    page.on('response', response => {
+        const url = new URL(response.url());
+        if (url.origin === origin && url.pathname.endsWith('.js')) scripts.push(response);
+    });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Profile', exact: true }).waitFor();
+    assert.equal(calls.filter(call => call.type === 'onboarding').length, 1);
+    assert.ok(scripts.length && !scripts.some(script => script.url().includes('OnboardingScreen')));
+    const bodies = await Promise.all(scripts.map(script => script.body()));
+    const bytes = bodies.reduce((total, body) => total + gzipSync(body).length, 0);
+    t.diagnostic(`${scripts.length} scripts, ${bytes} gzip bytes through home`);
+    assert.ok(bytes < 265_000, 'Check for new eager dependencies in the signed-in home bundle');
+    assert.deepEqual(errors, []);
+});
+
+test('performance audit: typing in a hundred-turn conversation preserves the draft and transcript', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    const runs = Array.from({ length: 100 }, (_, i) => ({
+        run_id: 'turn-' + i, user_message: 'Question ' + i, content: '## Answer ' + i + '\n\nSome **formatted** text.',
+    }));
+    await page.route(backendOrigin + '/api/sessions/saved-chat/history', route => route.fulfill({ json: { runs } }));
+    await page.goto(origin + '/?conversation=saved-chat');
+    await signIn(page);
+    const turns = page.locator('.conversation-turn');
+    await turns.nth(99).waitFor();
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.click();
+    const session = await page.context().newCDPSession(page);
+    await session.send('Performance.enable');
+    async function scriptTime() {
+        const { metrics } = await session.send('Performance.getMetrics');
+        return metrics.find(metric => metric.name === 'ScriptDuration').value;
+    }
+    // Timings vary across machines. Keep the samples diagnostic and assert behavior.
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz';
+    const samples = [];
+    for (let i = 0; i < 4; i++) {
+        const start = await scriptTime();
+        await input.pressSequentially(alphabet);
+        samples.push(Math.round(((await scriptTime()) - start) * 1000));
+    }
+    t.diagnostic(`Script milliseconds per 26 keys: ${samples.join(', ')}`);
+    assert.equal(await input.inputValue(), alphabet.repeat(4));
+    assert.equal(await turns.count(), 100);
+    assert.equal(await turns.getByRole('heading').count(), 100);
+    assert.deepEqual(errors, []);
+});
+
+test('performance audit: the service worker persists cache misses and reloads offline', {
+    skip: !process.env.TEST_DESKTOP_FLOW_URL && 'Requires the production service worker',
+}, async t => {
+    const { page, errors } = await fixture(t, { serviceWorkers: 'allow', width: 390 });
+    await page.goto(origin);
+    await page.locator('#auth-panel-login').waitFor();
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    // A fresh query exercises the runtime cache separately from installation.
+    const asset = await page.locator('script[type=module][src]').first().evaluate(script => script.src + '?runtime-cache');
+    const read = () => page.evaluate(async url => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Failed to read cached script');
+        return (await response.arrayBuffer()).byteLength;
+    }, asset);
+    const size = await read();
+    assert.ok(size > 0);
+    await page.waitForFunction(async url => Boolean(await caches.match(url)), asset);
+    await page.context().setOffline(true);
+    assert.equal(await read(), size);
+    await page.reload();
+    await page.locator('#auth-panel-login').waitFor();
+    assert.deepEqual(errors, []);
+});
+
 test('automatic updates wait for both prompt and attachment to clear', {
     skip: !process.env.TEST_DESKTOP_FLOW_URL && 'Service worker registration requires the production build',
 }, async t => {
