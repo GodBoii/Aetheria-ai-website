@@ -1,3 +1,4 @@
+import { useCloudUpdate } from '../account/cloud-sync';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ApiRequest } from '../account-api';
 import { parseHistoryTranscript, type HistorySession } from '../history/history-data';
@@ -300,6 +301,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       }
     }
     active.current = null;
+    window.dispatchEvent(new CustomEvent('account-write', { detail: ['chats', 'memory', 'files'] }));
     setBrowserFrames([]);
     setConfirmingId(undefined);
     setNotice('');
@@ -311,6 +313,21 @@ export function useConversation({ request, conversationId, restore, resume, cont
     setContentRevision(value => value + 1);
   }
 
+  useCloudUpdate('chats', async (index, signal) => {
+    if (!visible || active.current || resume || questions || plan || catchupActiveOnly || !enabled) return;
+    if (!Array.isArray(index) || !index.some(row => row.session_id === conversationId)) return;
+    const latest = lastRun.current;
+    const value = await request('/api/sessions/' + encodeURIComponent(conversationId) + '/history', { signal });
+    if (signal.aborted || active.current || latest !== lastRun.current) return;
+    const transcript = parseHistoryTranscript(value);
+    if (transcript.pending || transcript.localCoder || transcript.workspace === 'computer') return;
+    if (transcript.turns.length < turns.length || turns.some(turn => turn.error)) return;
+    setTitle(transcript.title ?? '');
+    setTurns(transcript.turns.map(turn => ({
+      ...blankTurn(turn.id, turn.question), answer: turn.answer, error: turn.error, activity: turn.activity,
+      retryable: turn.retryable, retryId: turn.retryId, retryPlan: turn.retryPlan,
+    })));
+  });
   const restoringRunningChat = restore && Boolean(resume);
   useEffect(() => {
     if (!restore) return;
@@ -976,6 +993,17 @@ export function useConversation({ request, conversationId, restore, resume, cont
     conversationId, state, activeTurnId, connection, turns, browserFrames, plan, questions, notice, title, readStatus, send, stop, submitAnswers, truncated, savedCreation,
     contentRevision, confirming: Boolean(confirmingId && confirmingId === activeTurnId),
     canRetry: Boolean(latest?.error && latest.retryable !== false && (previous || latest.retryId)),
+    acceptSavedReplies(saved: { question: string; answer: string }[]) {
+      if (active.current || turns.some(turn => turn.error)) return false;
+      if (!turns.length) return true;
+      let cursor = saved.length;
+      for (const turn of [...turns].reverse()) {
+        while (cursor && saved[cursor - 1].question !== turn.prompt) cursor--;
+        if (!cursor || !saved[--cursor].answer) return false;
+      }
+      setTurns([]);
+      return true;
+    },
     dismissPlan() { setPlan(null); },
     retryRead() { setReadRevision(current => current + 1); },
     async retry() {
