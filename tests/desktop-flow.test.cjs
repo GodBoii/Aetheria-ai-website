@@ -628,10 +628,22 @@ test('Video editor shares cuts between saved Content and AI review and exports a
     await page.getByRole('button', { name: 'Open in Creation Workspace' }).click();
     const review = page.locator('.creation-review');
     await review.getByLabel('Frame note').fill('Keep this note');
+    const editorScripts = [];
+    page.on('response', response => {
+        const url = new URL(response.url());
+        if (url.origin === origin && url.pathname.endsWith('.js')) editorScripts.push(response);
+    });
     await review.getByRole('button', { name: 'Edit video' }).click();
     const editor = page.getByRole('dialog', { name: 'Video editor' });
     const clips = editor.locator('.ve-clips button');
     await editor.getByLabel('Edited video preview').waitFor();
+    if (process.env.TEST_DESKTOP_FLOW_URL) {
+        const scripts = await Promise.all(editorScripts.map(script => script.body()));
+        const bytes = scripts.reduce((sum, body) => sum + body.length, 0);
+        t.diagnostic(`Video editor opened with ${bytes} additional JS bytes`);
+        assert.ok(bytes > 0 && bytes < 550_000, 'Keep optional video tools out of editor startup');
+        assert.ok(!editorScripts.some(script => /video-(export|analysis|sync)-/.test(script.url())));
+    }
     await editor.locator('[data-action=grid]').click();
     await editor.locator('.ve-guides').waitFor();
     await editor.locator('[data-action=focus]').click();
@@ -4889,6 +4901,32 @@ test('generated raster media shows once in live chat and resolves its saved refe
     assert.deepEqual(errors, []);
 });
 
+test('performance audit: restored diagrams load on approach and remain usable', async t => {
+    const { page, errors } = await fixture(t, { finished: true, width: 390, height: 844 });
+    const runs = Array.from({ length: 50 }, (_, i) => ({
+        run_id: 'turn-' + i, user_message: 'Question ' + i,
+        content: i === 25 ? '```mermaid\ngraph TD\n A-->B\n```' : 'Answer ' + i,
+    }));
+    await page.route(backendOrigin + '/api/sessions/saved-chat/history', route => route.fulfill({ json: { runs } }));
+    const scripts = [];
+    page.on('request', request => {
+        if (request.resourceType() === 'script' && /mermaid/i.test(request.url())) scripts.push(request.url());
+    });
+    await page.goto(origin + '/?conversation=saved-chat');
+    await signIn(page);
+    await page.waitForFunction(() => {
+        const area = document.querySelector('.conversation-scroll');
+        return area?.scrollTop > 3000 && area.scrollHeight - area.clientHeight - area.scrollTop < 3;
+    });
+    const placeholder = page.getByText('Rendering diagram…', { exact: true });
+    await placeholder.waitFor({ state: 'attached' });
+    assert.equal(scripts.length, 0);
+    await placeholder.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector('img[alt="Generated diagram"]')?.naturalWidth > 0);
+    assert.ok(scripts.length > 0);
+    assert.deepEqual(errors, []);
+});
+
 test('preview zoom, mouse and touch pan, and fullscreen preserve the diagram', async t => {
     for (const hasTouch of [false, true]) {
         const { page, errors } = await fixture(t, { finished: true, hasTouch, width: hasTouch ? 390 : 1440 });
@@ -5723,6 +5761,26 @@ test('analytics preferences: allow once, then opt out from Account > About', asy
     assert.equal(await prompt.isVisible(), false);
     assert.equal(await page.getByRole('button', { name: 'Analytics settings' }).count(), 0);
     assert.equal(loads(), 2, 'no tag request after revoking consent');
+});
+
+test('analytics preferences: unanswered mobile prompt leaves workspace tools accessible', async t => {
+    const { page, loads } = await analyticsFixture(t, { width: 390, height: 844, hasTouch: true });
+    await page.goto(analyticsOrigin);
+    const prompt = page.getByRole('dialog', { name: 'Analytics preferences' });
+    await prompt.waitFor();
+    await signIn(page);
+    const tools = page.getByRole('button', { name: 'Compose tools', exact: true });
+    await tools.tap();
+    await page.getByRole('button', { name: 'View chat history' }).waitFor();
+    await tools.tap();
+    await page.getByRole('button', { name: 'Workspace sidebar' }).tap();
+    await page.getByRole('button', { name: 'Profile', exact: true }).tap();
+    await page.getByRole('button', { name: 'Sections', exact: true }).tap();
+    await page.getByRole('button', { name: 'About', exact: true }).tap();
+    await page.getByRole('button', { name: 'Analytics settings' }).tap();
+    await prompt.getByRole('button', { name: 'Close' }).tap();
+    assert.equal(await page.evaluate(() => localStorage.getItem('public-analytics-v1')), null);
+    assert.equal(loads(), 0);
 });
 
 test('analytics preferences: mobile sign-in keeps an opt-in without a floating pill', async t => {
