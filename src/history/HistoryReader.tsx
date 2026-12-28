@@ -1,3 +1,4 @@
+import { useCloudUpdate } from '../account/cloud-sync';
 import { SessionContent } from './SessionContent';
 import { ChatVideo } from '../creation/VideoEditButton';
 import { TurnFailure } from '../workspace/TurnFailure';
@@ -99,6 +100,20 @@ export function HistoryReader({ onChange, sessionId, session, titleOverride, req
   const run = useConversation({
     request, conversationId: sessionId, restore: false, cyber: workspace === 'cyber', coder: workspace === 'coder', creation: workspace === 'creation',
     context: noContext, tools, visible: true, enabled: canReply, catchupActiveOnly: true,
+  });
+  useCloudUpdate('chats', async (index, signal) => {
+    if (run.activeTurnId || loadingEarlier || !Array.isArray(index)) return;
+    if (!index.some(row => row.session_id === sessionId)) {
+      if (!run.turns.length) onBack();
+      return;
+    }
+    const count = Math.min(50, Math.max(16, (details?.turns.length ?? 0) + run.turns.length));
+    const value = parseHistoryTranscript(await request(
+      '/api/sessions/' + encodeURIComponent(sessionId) + '/history?turn_limit=' + count, { signal }));
+    if (signal.aborted || !run.acceptSavedReplies(value.turns)) return;
+    const earlier = details?.turns.slice(0, Math.max(0, (value.beforeTurn ?? 0) - (details.beforeTurn ?? 0))) ?? [];
+    setTranscript({ kind: 'ready', value: earlier.length
+      ? { ...value, beforeTurn: details?.beforeTurn ?? null, turns: [...earlier, ...value.turns] } : value });
   });
   const latestId = run.turns.at(-1)?.id;
   const { scroll, thread, followLatest, prepareSend } = useThreadScroll(transcript.kind === 'ready', false, latestId);
