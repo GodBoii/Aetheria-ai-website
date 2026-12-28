@@ -35,17 +35,13 @@
   --computer-shadow: #29324945;
 }
 
-.home-computer-wave {
+.home-computer-frame {
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--computer-rim);
   border-radius: inherit;
   background: var(--computer-paper);
   box-shadow: 0 14px 32px var(--computer-shadow);
-}
-
-.home-computer-backdrop {
-  min-height: 100%;
-  background: var(--computer-paper);
 }
 
 .home-computer-artwork {
@@ -112,7 +108,7 @@
 }
 
 @media (forced-colors: active) {
-  .home-computer-wave { border-color: CanvasText; }
+  .home-computer-frame { border-color: CanvasText; }
   .home-computer-download { background: Canvas; color: LinkText; }
   .home-computer-download-label,
   .home-computer-download:is(:hover, :focus-visible) .home-computer-download-label { color: LinkText; }
