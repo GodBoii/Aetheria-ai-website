@@ -6,7 +6,6 @@ import { CoderDeployment } from './CoderDeployment';
 import { deploymentCache, warmDeployment } from './deployment-cache';
 import { conversationWorkspace, deployedUrl, parseClone, parseProject,
   type CoderChatAction, type Project, type Source } from './coder-model';
-import { useSurfaceWave, type WaveOrigin } from '../workspace/useSurfaceWave';
 import './coder.css';
 
 export type { CoderChatAction } from './coder-model';
@@ -19,7 +18,6 @@ interface Props {
   onOpenChat: (action: CoderChatAction) => void;
   initialProject?: Project;
   conversationId?: string;
-  openingWave?: WaveOrigin;
 }
 
 type Pane = 'files' | 'github' | 'recent' | 'deployments' | 'design-projects';
@@ -151,7 +149,7 @@ function SourceControl({ request, conversationId, onClone, pending }: {
   </div>;
 }
 
-export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initialProject, conversationId, openingWave }: Props) {
+export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initialProject, conversationId }: Props) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [design, setDesign] = useState(false);
@@ -194,8 +192,6 @@ export function CoderWindow({ request, userId, theme, onClose, onOpenChat, initi
       element?.close();
     };
   }, []);
-
-  useSurfaceWave(dialog, 'coder', openingWave);
 
   const source = useMemo<Source | undefined>(() => {
     if (sourceChoice === 'deployment' && project) return { kind: 'deployment', project };
