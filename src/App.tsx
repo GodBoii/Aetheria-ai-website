@@ -107,7 +107,7 @@ function Account({ user }: { user: User }) {
   useEffect(() => {
     if (!signedIn) return;
     return startDevices(user.id, deviceTransport(supabase), 'Web', version, undefined, {
-      read: (_, path, signal) => request(path, { signal }),
+      read: (_, path, signal, options) => request(path, { ...options, signal }),
       async apply(_, key, value, signal) {
         if (key === 'preferences') {
           const { parseSetup } = await import('./onboarding/model');
