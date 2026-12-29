@@ -1,3 +1,4 @@
+import { taskPanel, taskStyles } from './desktop-tasks.mjs';
 import { desktopLink, identify, remotePanel, deviceIcon } from './desktop-link.mjs';
 import { createSync, domains } from './account-sync.mjs';
 export { nativeSync } from './account-sync.mjs';
@@ -123,7 +124,9 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked, adap
             void request('list');
         }, 250);
     }
-    active = { stop, request, render, sync, link };
+    const read = (path, options) => adapter.read(owner, path,
+        AbortSignal.any([signal, AbortSignal.timeout(options ? 90000 : 15000)]), options);
+    active = { stop, request, render, sync, link, read, signal, saveFile: transport.saveFile };
     try { unsubscribe = transport.watch(owner, changed); } catch { /* Heartbeats also refresh the list. */ }
     for (const type of ['online', 'pageshow', 'focus']) window.addEventListener(type, heartbeat, { signal });
     document.addEventListener('visibilitychange', heartbeat, { signal });
@@ -133,7 +136,7 @@ export function startDevices(owner, transport, kind, appVersion, onRevoked, adap
     }, { signal });
     // Recover promptly from a missed realtime frame while the panel is open.
     const poll = setInterval(() => {
-        if (visible() && !document.hidden && state && Date.now() - received > 6000) void request('list');
+        if ((link.tasksEnabled || (visible() && !document.hidden)) && state && Date.now() - received > 6000) void request('list');
     }, 7000);
     signal.addEventListener('abort', () => clearInterval(poll), { once: true });
     timer = setInterval(heartbeat, 25000);
@@ -201,7 +204,8 @@ export function mountDevices(host) {
         button{cursor:pointer} button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
         button:disabled{opacity:.5;cursor:wait}input{min-width:0;width:100%}
         .danger{color:light-dark(#ae2430,#ff9eaa)}
-        [hidden]{display:none}
+        ${taskStyles}
+        [hidden]{display:none!important}
     </style>
     <header><h3>Devices</h3><button type="button">Refresh</button></header>
 
@@ -217,14 +221,14 @@ export function mountDevices(host) {
         const row = document.createElement('details');
         row.innerHTML = `<summary><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>
             <span class="identity"><strong></strong><small></small></span><span class="presence"></span></summary>
-            <div class="info"><div class="remote"></div><details class="metadata"><summary>Sync details</summary><p></p><p></p><p></p><div class="checks"></div></details><div class="actions"><button type="button">Rename</button>
+            <div class="info"><div class="tasks" hidden></div><div class="remote"></div><details class="metadata"><summary>Sync details</summary><p></p><p></p><p></p><div class="checks"></div></details><div class="actions"><button type="button">Rename</button>
             <button type="button" class="danger">Sign out</button></div>
             <form hidden><input aria-label="Device name" maxlength="48" required><span></span>
             <button type="submit">Save</button><button type="button">Cancel</button></form></div>`;
         if (['Windows desktop app', 'Linux desktop app'].includes(device.platform)) row.open = true;
         else row.querySelector('.metadata').open = true;
         const actions = row.querySelector('.actions');
-        const form = row.querySelector('form');
+        const form = row.querySelector('.info > form');
         const input = form.querySelector('input');
         const submit = form.querySelector('[type=submit]');
         const [rename, revoke] = actions.children;
@@ -270,13 +274,13 @@ export function mountDevices(host) {
             return;
         }
         const hasDesktop = data.devices.some(row => row.platform?.endsWith('desktop app'));
-        summary.textContent = hasDesktop ? 'Open a saved chat on your computer or manage a running reply.' :
+        summary.textContent = hasDesktop ? 'Send a task to your desktop, review requests and collect files.' :
             'Sign in to the Windows or Linux desktop app to control it from here.';
         for (const [id, row] of rows) {
             if (!data.devices.some(device => device.id === id)) { row.remove(); rows.delete(id); }
         }
         const current = data.devices.find(row => row.current);
-        const session = { id: current?.id, link: active?.link, chats: local?.chats || [], chatRevision: local?.chats.length + '/' + data.heads?.chats };
+        const session = { serverNow: Date.parse(data.now) + Date.now() - at, taskFiles: local?.taskFiles || [], saveFile: active?.saveFile, read: active?.read, signal: active?.signal, id: current?.id, link: active?.link, chats: local?.chats || [], chatRevision: local?.chats.length + '/' + data.heads?.chats };
         const sorted = [...data.devices].sort((a, b) => Number(b.platform?.endsWith('desktop app')) - Number(a.platform?.endsWith('desktop app')));
         for (const device of sorted) {
             const row = rows.get(device.id) || create(device);
@@ -312,6 +316,8 @@ export function mountDevices(host) {
             const sync = offline && device.current ? 'Sync failed' : offline || presence === 'Offline' ? 'Last check ' + lastSync :
                 error ? 'Sync failed' : complete ? 'In sync' : device.current && progress?.pending.size ? 'Syncing…' : 'Sync pending';
             row.querySelector('path').setAttribute('d', deviceIcon(device.platform));
+            const fresh = Date.parse(data.now) + Date.now() - at - Date.parse(device.desktop?.updated) < 55000;
+            taskPanel(row.querySelector('.tasks'), device, fresh && !offline && presence !== 'Offline', session);
             remotePanel(row.querySelector('.remote'), device, !offline && presence !== 'Offline',
                 session, Date.parse(data.now) + Date.now() - at);
             row.querySelector('strong').textContent = device.name;
