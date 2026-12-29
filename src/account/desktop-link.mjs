@@ -25,6 +25,7 @@ export function deviceIcon(label) {
 export function desktopLink(owner, platform, transport, signal, refresh, render) {
     const local = hostNames.has(platform) && !!transport.host;
     let allowed = false;
+    let tasksEnabled = false;
     let epoch = crypto.randomUUID();
     let chain = Promise.resolve();
     let current;
@@ -35,7 +36,11 @@ export function desktopLink(owner, platform, transport, signal, refresh, render)
             const state = await transport.host({ op: 'status' });
             if (signal.aborted) return;
             const mode = !allowed ? 'off' : state.locked ? 'locked' : 'ready';
-            const desktop = await rpc('publish', { mode, epoch, runs: mode === 'ready' ? state.runs : [] });
+            const desktop = await rpc('publish', {
+                mode, epoch, tasksEnabled: tasksEnabled && mode === 'ready',
+                computerEnabled: mode === 'ready' && state.computerEnabled === true,
+                runs: mode === 'ready' ? state.runs : [],
+            });
             if (!signal.aborted && current) {
                 current.desktop = desktop;
                 render();
@@ -56,7 +61,9 @@ export function desktopLink(owner, platform, transport, signal, refresh, render)
         let status = 'failed';
         try {
             window.notificationService?.show?.('Remote desktop request: ' + claimed.op, 'info', 3000);
-            if (claimed.op === 'open') {
+            if (['task', 'answer'].includes(claimed.op) && tasksEnabled && valid()) {
+                status = await transport.host({ op: claimed.op, owner, input: result.input, chat: claimed.chat, turn: claimed.turn });
+            } else if (claimed.op === 'open') {
                 if (await transport.host({ op: 'focus' }) === 'done' && valid()
                     && await window.chatModule?.openChatLink(claimed.chat)) {
                     window.stateManager?.setState({ isAIOSOpen: false });
@@ -70,14 +77,23 @@ export function desktopLink(owner, platform, transport, signal, refresh, render)
         }
     }
     if (local) {
-        const unwatch = transport.onActivity(() => { void publish().catch(() => {}); });
+        const unwatch = transport.onActivity(() => { if (allowed) void publish().catch(() => {}); });
         signal.addEventListener('abort', () => { allowed = false; unwatch(); }, { once: true });
     }
     return {
         get enabled() { return allowed; },
+        get tasksEnabled() { return tasksEnabled; },
+        async toggleTasks() {
+            if (!local || !allowed) return;
+            tasksEnabled = !tasksEnabled;
+            epoch = crypto.randomUUID();
+            try { await publish(); await refresh(); }
+            catch (error) { tasksEnabled = false; render(); throw error; }
+        },
         async toggle() {
             if (!local) return;
             allowed = !allowed;
+            tasksEnabled = false;
             epoch = crypto.randomUUID();
             try { await publish(); await refresh(); }
             catch (error) { allowed = false; render(); throw error; }
@@ -88,9 +104,10 @@ export function desktopLink(owner, platform, transport, signal, refresh, render)
             if (heartbeat && (allowed || row.desktop?.mode !== 'off')) void publish().catch(() => {});
             if (row.desktop?.epoch === epoch) void receive(row.desktop.command).catch(() => {});
         },
-        async send(target, op, chat, turn) {
-            await rpc('send', { target, op, chat, turn });
+        async send(target, op, chat, turn, data = {}) {
+            const receipt = await rpc('send', { ...data, target, op, chat, turn });
             if (!signal.aborted) await refresh();
+            return receipt;
         },
     };
 }
@@ -120,7 +137,7 @@ export function remotePanel(container, device, ready, session, now) {
     const command = state?.command;
     const enabled = ready && state?.mode === 'ready' && now - Date.parse(state.updated) < 55000;
     const runs = Array.isArray(state?.runs) ? state.runs.filter(run => typeof run?.chat === 'string' && typeof run.turn === 'string') : [];
-    const signature = JSON.stringify([device.current, enabled, link.enabled, state?.mode, runs,
+    const signature = JSON.stringify([device.current, enabled, link.enabled, link.tasksEnabled, state?.tasksEnabled, state?.mode, runs,
         session.chatRevision, command?.id, command?.status, now > Date.parse(command?.expires), ready]);
     if (signature === container.dataset.signature) return;
     container.dataset.signature = signature;
@@ -137,6 +154,10 @@ export function remotePanel(container, device, ready, session, now) {
         hint.textContent = link.enabled ? 'Enabled until this app closes or you sign out. Locking pauses access.' :
             'Allow your signed-in devices to bring this app forward, open saved chats and manage running replies.';
         if (link.enabled && state?.mode === 'locked') hint.textContent = 'Control paused while the desktop is locked.';
+        if (link.enabled) {
+            hint.textContent += ' Remote tasks let signed-in devices start agent work and answer permission requests. Existing desktop permissions still apply.';
+            tools.append(button(link.tasksEnabled ? 'Disable remote tasks' : 'Allow remote tasks', () => link.toggleTasks()));
+        }
         tools.append(button(link.enabled ? 'Turn off control' : 'Allow control', () => link.toggle()));
         return;
     }
@@ -151,7 +172,11 @@ export function remotePanel(container, device, ready, session, now) {
     }
     const send = (op, chat, turn) => link.send(device.id, op, chat, turn);
     hint.textContent = runs.length ? '' : 'No replies running on this computer.';
-    hint.hidden = runs.length > 0;
+    hint.hidden = runs.length > 0 || Boolean(device.tasks?.length);
+    if (!state.tasksEnabled) {
+        hint.hidden = false;
+        hint.textContent = 'To send a task, select Allow remote tasks in Devices on this desktop.';
+    }
     const focus = button('Bring app to front', () => send('focus'));
     if (session.chats.length) {
         const select = document.createElement('select');
@@ -187,9 +212,10 @@ export function remotePanel(container, device, ready, session, now) {
             note.textContent = command.op === 'stop' ? 'Reply ended.' : run.paused ? 'Reply paused.' : 'Reply resumed.';
             return;
         }
+        if (command.op === 'task' && command.status === 'done') return;
         const pending = ['waiting','claimed','requested'].includes(command.status);
         note.textContent = pending && now > Date.parse(command.expires) ? 'No confirmation. Check the desktop before retrying.' :
-            ({ waiting: 'Waiting for desktop…', claimed: 'Desktop received your request…', done: 'Desktop confirmed.',
+            ({ uncertain: 'Delivery unconfirmed. Check the task before retrying.', waiting: 'Waiting for desktop…', claimed: 'Desktop received your request…', done: 'Desktop confirmed.',
                 requested: 'Request sent. Waiting for the run to update.', failed: 'Action unavailable. Refresh and try again.' })[command.status];
     }
 }
