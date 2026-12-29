@@ -6746,3 +6746,65 @@ test('Devices waits for each cloud read and recovers after a failed memory refre
     assert.deepEqual(row.versions, heads);
     assert.deepEqual(errors, []);
 });
+
+test('Devices sends a task to the chosen desktop and binds approvals and downloads to that task', async t => {
+    const { page, errors } = await fixture(t, { finished: true });
+    const id = randomUUID(), turn = randomUUID(), requestId = randomUUID();
+    const sent = [];
+    const heads = { chats: 1, files: 1, memory: 1, preferences: 1 };
+    const tasks = [];
+    await page.route('**/api/sessions?*', route => route.fulfill({ json: [] }));
+    await page.route('**/api/memories?*', route => route.fulfill({ json: { memories: [] } }));
+    await page.route('**/rpc/account_device_sync*', route => {
+        const now = new Date().toISOString();
+        const shared = { synced: now, seen: now, matched: true, failed: {}, versions: heads,
+            checked: Object.fromEntries(Object.keys(heads).map(key => [key, now])) };
+        const desktop = { mode: 'ready', updated: now, runs: [], tasksEnabled: true };
+        return route.fulfill({ json: { now, heads, revision: 'summary', snapshot: {}, devices: [
+            { ...shared, current: true, id: 'web', name: 'Browser', platform: 'Desktop web' },
+            { ...shared, id: 'other', name: 'Laptop', platform: 'Windows desktop app', desktop },
+            { ...shared, id: 'linux', name: 'Studio', platform: 'Linux desktop app', desktop, tasks },
+        ] } });
+    });
+    await page.route('**/rpc/desktop_control*', route => {
+        const { payload } = route.request().postDataJSON();
+        sent.push(payload);
+        if (payload.op === 'task') tasks.push({ id, turn, source: 'web', receipt: 'done', created: new Date().toISOString() });
+        return route.fulfill({ json: { command: { chat: id } } });
+    });
+    await page.route('**/api/conversations/' + id + '/view?messageId=' + turn, route => {
+        const answered = sent.length === 2;
+        return route.fulfill({ json: { conversationId: id, messageId: turn, prompt: 'Build report',
+            status: answered ? 'completed' : 'waiting_for_input', content: answered ? 'Report ready' : '',
+            requests: answered ? [] : [{ conversationId: id, id: turn, requestId, status: 'pending', questions: [
+                { id: 'choice', approval: 'aetheria-coder', kind: 'choice', question: 'Create the report?',
+                    options: [{ label: 'Allow once' }, { label: 'Deny' }] },
+            ] }],
+        } });
+    });
+    await page.route('**/api/sessions/' + id + '/content?*', route => route.fulfill({ json: { content: [
+        { content_type: 'artifact', reference_id: 'output', message_id: turn, metadata: { filename: 'report.csv' } },
+        { content_type: 'artifact', reference_id: 'other', message_id: 'other', metadata: { filename: 'other.csv' } },
+    ] } }));
+    await page.route('**/api/sandbox/artifacts/output', route => route.fulfill({ json: {
+        artifact: { download_url: 'https://example.test/report.csv' },
+    } }));
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('button', { name: 'Profile', exact: true }).click();
+    const account = page.getByRole('dialog', { name: 'Account', exact: true });
+    await account.getByRole('button', { name: 'Devices', exact: true }).click();
+    const studio = account.locator('.tasks').filter({ hasText: 'Task on Studio' });
+    await studio.getByLabel('Desktop task', { exact: true }).fill('Build report');
+    await studio.getByRole('button', { name: 'Send task' }).click();
+    await studio.getByLabel('Allow once').check();
+    await studio.getByRole('button', { name: 'Send decision' }).click();
+    await studio.getByText('Report ready').waitFor();
+    assert.deepEqual(sent.map(item => item.target), ['linux','linux']);
+    assert.equal(sent[1].requestId, requestId);
+    assert.deepEqual(sent[1].answers.choice.selected, ['Allow once']);
+    await studio.getByText('Get report.csv').click();
+    assert.equal(await studio.getByText('Open report.csv').getAttribute('href'), 'https://example.test/report.csv');
+    assert.equal(await studio.getByText('Get other.csv').count(), 0);
+    assert.deepEqual(errors, []);
+});
