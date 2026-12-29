@@ -48,6 +48,7 @@ async function catalogue(domain, read) {
 export function createSync(owner, signal, adapter, request, render) {
     const cache = new Map();
     let chats = [];
+    let taskFiles = [];
     const pending = new Set();
     const failures = new Set();
     const changes = new Set();
@@ -112,6 +113,8 @@ export function createSync(owner, signal, adapter, request, render) {
                         timeout.throwIfAborted();
                         if (changed && previous?.version === versions[key]) discovered.push(key);
                     }
+                    if (key === 'files') taskFiles = value.files.filter(file =>
+                        file.tags?.some(tag => tag.startsWith('desktop-task:')));
                     if (key === 'chats') chats = value.map(({ session_id, session_title }) => ({ session_id, session_title }));
                     cache.set(key, { version: versions[key], fingerprint });
                     failures.delete(key);
@@ -142,19 +145,22 @@ export function createSync(owner, signal, adapter, request, render) {
             }
         }
     }
-    return { reconcile, pending, failures, get chats() { return chats; }, retry() { nextCheck = retryAt = 0; } };
+    return { reconcile, pending, failures, get chats() { return chats; }, get taskFiles() { return taskFiles; }, retry() { nextCheck = retryAt = 0; } };
 }
 
 export function nativeSync(auth, base, app, mobilePreferences) {
     return {
-        async read(owner, path, signal) {
+        async read(owner, path, signal, options = {}) {
             const session = await auth.getSession();
             if (session?.user.id !== owner) throw new Error('Account changed');
             const response = await fetch(base + path, {
-                signal, cache: 'no-store', headers: { Authorization: 'Bearer ' + session.access_token },
+                signal, cache: 'no-store', method: options.method || 'GET',
+                headers: { Authorization: 'Bearer ' + session.access_token,
+                    ...(options.body && { 'Content-Type': 'application/json' }) },
+                body: options.body ? JSON.stringify(options.body) : undefined,
             });
             if (!response.ok) throw new Error('Cloud data unavailable');
-            return response.json();
+            return options.binary ? response.blob() : response.json();
         },
         async apply(owner, key, value, signal) {
             signal.throwIfAborted();
