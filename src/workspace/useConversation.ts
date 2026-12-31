@@ -5,7 +5,7 @@ import { parseHistoryTranscript, type HistorySession } from '../history/history-
 import { isRecord } from '../onboarding/model';
 import { presentationTemplates } from '../home/homeData';
 import { createChatConnection, prepareMessageFiles, type ChatFile } from './transport';
-import { workspaceTools, type ToolSettings } from './tool-config';
+import { defaultTools, type ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
 import { parsePresentation, type Presentation } from './presentation';
 import { notifyChat } from '../notification-pet';
@@ -112,6 +112,8 @@ type Run = {
   id: string;
   requestId?: string;
   sent: boolean;
+  timingStart?: number;
+  firstContent?: boolean;
   questionRevision: number;
   answered: Set<string>;
   confirming?: boolean;
@@ -130,7 +132,7 @@ type PlanReview = { run: Run; text: string };
 type Question = { id: string; title: string; choices: string[]; multi: boolean; approval: string; taskDetails: string };
 export type AgentQuestions = { requestId: string; questions: Question[]; messageId: string };
 
-const defaults = Object.fromEntries(workspaceTools.flatMap(([, , keys]) => keys.map(key => [key, true])));
+const defaults = Object.fromEntries(defaultTools.flatMap(([, , keys]) => keys.map(key => [key, true])));
 const hasText = (value: unknown): value is string => typeof value === 'string' && Boolean(value);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request could not complete.';
 const refreshChats = () => window.dispatchEvent(new Event('active-runs-changed'));
@@ -480,6 +482,10 @@ export function useConversation({ request, conversationId, restore, resume, cont
       reportStep(conversationId, run.id, chatStep(value, 'response'));
       const content = typeof value.content === 'string' ? value.content : '';
       const delegated = value.is_log || hasText(value.worker_run_id) || hasText(value.delegation_id);
+      if (run.timingStart !== undefined && !run.firstContent && content && !delegated) {
+        run.firstContent = true;
+        console.debug('[ChatFirstContent]', id, performance.now() - run.timingStart);
+      }
       queueStream(id, activity, delegated ? '' : content);
       if (!delegated && value.done === true) {
         if (value.stopped === true) {
@@ -791,7 +797,9 @@ export function useConversation({ request, conversationId, restore, resume, cont
         }
       }
     });
-    void transport.start().catch(error => {
+    void transport.start().then(alreadyConnected => {
+      if (alreadyConnected && wire.current === transport && socket.connected) connect();
+    }).catch(error => {
       if (wire.current !== transport) return;
       setNotice(errorText(error));
       setConnection('offline');
@@ -822,6 +830,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
 
   const uploaded = useRef(new WeakMap<File, ChatFile>());
   const send = useCallback(async (input: TurnRequest, { approved, queuedId, retry, retryOf }: { approved?: Run; queuedId?: string; retry?: Run; retryOf?: string } = {}) => {
+    const startedAt = performance.now();
     if (savedWorkspace === 'local-coder') throw new Error('Continue this local project in the Aetheria desktop app.');
     if (savedWorkspace === 'computer') throw new Error('Continue computer-control chats in the Aetheria desktop app.');
     const transport = wire.current;
@@ -893,10 +902,15 @@ export function useConversation({ request, conversationId, restore, resume, cont
             hostname: project.hostname, project_name: project.project_name } : {} } : {}),
       };
       const result = await transport.send(usePlan && !run.payload.retryOf ? 'plan_request' : 'send_message', run.payload, signal, () => {
+        if ('aiosChatTiming' in window && window.aiosChatTiming === true) {
+          run.timingStart = startedAt;
+          console.debug('[ChatEmit]', id, performance.now() - startedAt);
+        }
         run.sent = true;
         run.confirming = true;
         setConfirmingId(id);
       });
+      if (run.timingStart !== undefined) console.debug('[ChatReceipt]', id, performance.now() - startedAt, result);
       run.confirming = false;
       if (signal.aborted && !run.sent) throw signal.reason;
       if (signal.aborted || wire.current !== transport) return;
