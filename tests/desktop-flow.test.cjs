@@ -2967,6 +2967,55 @@ test('a hidden tab reconciles a lost final event on return without another send'
     assert.deepEqual(errors, []);
 });
 
+test('live and replayed tool boundaries preserve both answer segments exactly once', async t => {
+    const { page, errors } = await fixture(t, { width: 1280, finished: true, onChat({ body, emit, receipt }) {
+        receipt({});
+        const events = [
+            { channel: 'response', content: 'Checking the draft.' },
+            { channel: 'assistant_response_reset' },
+            { channel: 'response', content: 'Draft verified.' },
+        ].map((event, i) => ({ ...event, id: body.id, sequence: i + 1, event_id: 'segment-' + i }));
+        for (const event of events) emit(event.channel, event);
+        emit('run_catchup', { conversationId: body.conversationId, messageId: body.id,
+            content: 'Draft verified.', status: 'completed', events });
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Review draft');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await page.getByText('Draft verified.', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Checking the draft.', { exact: true }).count(), 1);
+    assert.deepEqual(errors, []);
+});
+
+for (const stopped of [true, false]) {
+    test(stopped ? 'live stopped reply keeps partial text without success' : 'lost checkpoint does not offer a blind retry', async t => {
+        const { page, errors } = await fixture(t, { width: 390, finished: true, onChat({ body, emit, receipt }) {
+            receipt({});
+            const ids = { conversationId: body.conversationId, messageId: body.id };
+            emit('response', { id: body.id, content: 'Saved partial answer', streaming: true });
+            if (stopped) {
+                emit('response', { id: body.id, done: true, stopped: true });
+                emit('run_stopped', ids);
+            } else {
+                emit('run_status', { ...ids, status: 'failed', failure: { code: 'worker_interrupted', retryable: false } });
+            }
+            return true;
+        } });
+        await page.goto(origin);
+        await signIn(page);
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Prepare a draft');
+        await page.getByRole('button', { name: 'Send message', exact: true }).click();
+        await page.getByText(stopped ? 'Response stopped.' : 'Run interrupted. Check saved work before continuing in this chat.', { exact: true }).waitFor();
+        await page.getByText('Saved partial answer', { exact: true }).waitFor();
+        await capture(page, stopped ? 'live-stopped' : 'lost-checkpoint');
+        assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+        assert.equal(await page.getByText('Your response is ready.', { exact: true }).count(), 0);
+        assert.deepEqual(errors, []);
+    });
+}
+
 test('local Stop keeps the composer busy until the server confirms cancellation', async t => {
     let run;
     let cancelled = false;
