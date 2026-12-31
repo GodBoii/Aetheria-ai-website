@@ -93,6 +93,19 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
   const [visibleChat, setVisibleChat] = useState<string | null>(null);
   const [creationOpening, setCreationOpening] = useState(false);
   const [homeDraft, setHomeDraft] = useState('');
+  const composing = homeDraft.length > 0 && visibleChat === null;
+  const releaseSpare = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => releaseSpare.current?.(), [user.id]);
+  useEffect(() => {
+    if (!composing) return;
+    let stopped = false;
+    void import('./workspace/transport').then(({ prepareFirstChat }) => {
+      if (stopped) return;
+      releaseSpare.current?.();
+      releaseSpare.current = prepareFirstChat(user.id);
+    }).catch(() => { /* Ordinary startup still establishes its own socket. */ });
+    return () => { stopped = true; };
+  }, [composing, user.id]);
   const [homeDraftSeed, setHomeDraftSeed] = useState<{ prompt: string }>();
   const desktop = useCreationDesktop();
   const [closingWave, setClosingWave] = useState<WaveOrigin>();
