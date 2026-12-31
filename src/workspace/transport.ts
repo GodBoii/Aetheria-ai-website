@@ -20,37 +20,53 @@ export async function prepareMessageFiles(files: readonly File[], request: ApiRe
     const error = attachmentError(file, ultra);
     if (error) throw new Error(error);
   }
-  const attachments: ChatFile[] = [];
-  const inline: ChatFile[] = [];
-  for (const file of files) {
-    const info = attachmentInfo(file);
-    const { type } = info;
-    if (info.kind === 'text') {
-      const attachment = { name: file.name, type, content: await readAttachmentText(file), isText: true };
-      (info.legacyText ? attachments : inline).push(attachment);
-      signal.throwIfAborted();
-      continue;
+  const pending = new AbortController();
+  const transferSignal = AbortSignal.any([signal, pending.signal]);
+  const results: { file: ChatFile; inline: boolean }[] = [];
+  let next = 0;
+  async function worker() {
+    while (next < files.length) {
+      transferSignal.throwIfAborted();
+      const index = next++;
+      const file = files[index];
+      const info = attachmentInfo(file);
+      const { type } = info;
+      if (info.kind === 'text') {
+        const content = await readAttachmentText(file);
+        transferSignal.throwIfAborted();
+        results[index] = { file: { name: file.name, type, content, isText: true }, inline: !info.legacyText };
+        continue;
+      }
+      let attachment = uploaded.get(file);
+      if (!attachment) {
+        const upload = await request('/api/generate-upload-url', {
+          method: 'POST', body: { fileName: file.name }, signal: transferSignal,
+        });
+        if (!isRecord(upload) || typeof upload.signedURL !== 'string' || typeof upload.path !== 'string') {
+          throw new Error(`Could not upload ${file.name}.`);
+        }
+        const target = new URL(upload.signedURL, backendUrl);
+        if (target.protocol !== 'https:' || target.username || target.password) throw new Error('The upload address is invalid.');
+        const transferred = await fetch(target, {
+          method: 'PUT', body: file, headers: { 'Content-Type': type }, credentials: 'omit',
+          signal: AbortSignal.any([transferSignal, AbortSignal.timeout(120_000)]),
+        });
+        if (!transferred.ok) throw new Error(`Could not upload ${file.name}.`);
+        transferSignal.throwIfAborted();
+        attachment = { name: file.name, type, path: upload.path, isText: false };
+        uploaded.set(file, attachment);
+      }
+      results[index] = { file: attachment, inline: false };
     }
-    const existing = uploaded.get(file);
-    if (existing) {
-      attachments.push(existing);
-      continue;
-    }
-    const upload = await request('/api/generate-upload-url', { method: 'POST', body: { fileName: file.name }, signal });
-    if (!isRecord(upload) || typeof upload.signedURL !== 'string' || typeof upload.path !== 'string') {
-      throw new Error(`Could not upload ${file.name}.`);
-    }
-    const target = new URL(upload.signedURL, backendUrl);
-    if (target.protocol !== 'https:' || target.username || target.password) throw new Error('The upload address is invalid.');
-    const transferred = await fetch(target, {
-      method: 'PUT', body: file, headers: { 'Content-Type': type }, credentials: 'omit',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
-    });
-    if (!transferred.ok) throw new Error(`Could not upload ${file.name}.`);
-    const attachment = { name: file.name, type, path: upload.path, isText: false };
-    uploaded.set(file, attachment);
-    attachments.push(attachment);
   }
+  try {
+    await Promise.all(Array.from({ length: Math.min(2, files.length) }, worker));
+  } catch (error) {
+    pending.abort();
+    throw error;
+  }
+  const attachments = results.filter(item => !item.inline).map(item => item.file);
+  const inline = results.filter(item => item.inline).map(item => item.file);
   return { attachments, inline };
 }
 
@@ -86,10 +102,8 @@ export function watchWorkspace(conversationId: string, refresh: () => void, onOf
   };
 }
 
-export function createChatConnection(conversationId: string) {
-  let disposed = false;
-  let owner: string | undefined;
-  const socket = io(backendUrl, {
+function newSocket() {
+  return io(backendUrl, {
     autoConnect: false,
     transports: ['websocket', 'polling'],
     tryAllTransports: true,
@@ -97,11 +111,53 @@ export function createChatConnection(conversationId: string) {
     reconnectionDelayMax: 10_000,
     timeout: 20_000,
   });
+}
+
+// A spare never joins a room. One conversation takes exclusive ownership.
+let spare: { socket: ReturnType<typeof io>; owner: string; release: () => void } | undefined;
+
+export function prepareFirstChat(owner: string) {
+  let disposed = false;
+  const socket = newSocket();
+  function release() {
+    disposed = true;
+    window.clearTimeout(timer);
+    subscription.unsubscribe();
+    if (spare?.socket === socket) spare = undefined;
+  }
+  function dispose() {
+    if (disposed) return;
+    release();
+    socket.disconnect();
+  }
+  const timer = window.setTimeout(dispose, 60_000);
+  const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    if (disposed) return;
+    if (!session || session.user.id !== owner) dispose();
+    else socket.auth = { token: session.access_token };
+  });
+  void supabase.auth.getSession().then(({ data, error }) => {
+    if (disposed) return;
+    if (error || data.session?.user.id !== owner || spare) return dispose();
+    socket.auth = { token: data.session.access_token };
+    spare = { socket, owner, release };
+    socket.connect();
+  }).catch(dispose);
+  return dispose;
+}
+
+export function createChatConnection(conversationId: string) {
+  let disposed = false;
+  const prepared = spare;
+  prepared?.release();
+  let owner: string | undefined = prepared?.owner;
+  const socket = prepared?.socket ?? newSocket();
   chats.set(conversationId, socket);
-  socket.on('connect', () => {
+  function join() {
     const auth = socket.auth;
     socket.emit('join_conversation', { conversationId, accessToken: typeof auth === 'object' ? auth.token : undefined });
-  });
+  }
+  socket.on('connect', join);
   const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
     if (disposed) return;
     if (session && (!owner || owner === session.user.id)) socket.auth = { token: session.access_token };
@@ -112,10 +168,15 @@ export function createChatConnection(conversationId: string) {
   });
 
   async function start() {
+    if (prepared && socket.connected) {
+      join();
+      return true;
+    }
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
     if (!data.session) throw new Error('Sign in to use the chat.');
     if (disposed) return;
+    if (prepared && prepared.owner !== data.session.user.id) throw new Error('The signed-in account changed.');
     owner = data.session.user.id;
     socket.auth = { token: data.session.access_token };
     socket.connect();
@@ -133,7 +194,10 @@ export function createChatConnection(conversationId: string) {
     const acknowledged = event === 'send_message' && !payload.type;
     const body = JSON.stringify(acknowledged ? { ...authenticated, supports_send_ack: true } : authenticated);
     // Socket.IO wraps the JSON string in another JSON array on the wire.
-    if (new Blob([JSON.stringify([event, body])]).size > 10 * 1024 * 1024 - 1024) {
+    // A JSON body has no raw control characters. Quoting it again uses at
+    // most three UTF-8 bytes per UTF-16 unit, including escaped quotes.
+    const limit = 10 * 1024 * 1024 - 1024;
+    if (body.length * 3 + event.length + 7 > limit && new Blob([JSON.stringify([event, body])]).size > limit) {
       throw new Error('This message is too large. Remove attachments or split it into smaller messages.');
     }
     if (!acknowledged) {
