@@ -12,7 +12,7 @@ import { notifyChat } from '../notification-pet';
 import { readBrowserDevicePreferences } from '../browser-device-preferences';
 import { createActivityStream, readActivity, type ActivityEntry } from './conversation-activity';
 import { chatStep, ReportChatStep } from './chat-step';
-import { readRunningChatView, turnOutcome, type RunningChat } from './running-chat-data';
+import { readRunningChatView, replayAnswer, turnOutcome, type RunningChat } from './running-chat-data';
 import type { VideoNote } from '../creation/creation-data';
 import { parseToolOutput } from './tool-preview';
 
@@ -482,6 +482,12 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const delegated = value.is_log || hasText(value.worker_run_id) || hasText(value.delegation_id);
       queueStream(id, activity, delegated ? '' : content);
       if (!delegated && value.done === true) {
+        if (value.stopped === true) {
+          updateTurn(id, turn => ({ ...turn, ...turnOutcome('cancelled', undefined) }));
+          finishRun(id);
+          if (interruptedRun === run) fetchReplay({ conversationId, messageId: id });
+          return;
+        }
         if (interruptedRun === run) {
           fetchReplay({ conversationId, messageId: id });
           return;
@@ -556,7 +562,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
       const run = active.current?.id === id ? active.current : interruptedRun?.id === id ? interruptedRun : undefined;
       if (!run && (active.current || remote.current || id === resumedMessageId.current || restore || lastRun.current?.id !== id)) return;
       if (catchupActiveOnly && !run) return;
-      const answer = typeof value.content === 'string' ? value.content : undefined;
+      const answer = replayAnswer(value.events, value.content);
       const activity = readActivity(value.events);
       if (answer === undefined && !activity.length && value.status !== 'completed' && value.status !== 'cancelled') return;
       if (hasText(value.title)) setTitle(value.title);
@@ -666,6 +672,13 @@ export function useConversation({ request, conversationId, restore, resume, cont
     socket.on('disconnect', disconnect);
     socket.on('connect_error', () => setConnection('offline'));
     socket.on('response', reply);
+    socket.on('assistant_response_reset', (value: unknown) => {
+      const run = active.current;
+      if (!run || run.requestId || !isRecord(value) || value.id !== run.id
+        || (value.conversationId && value.conversationId !== conversationId)) return;
+      updateTurn(run.id, turn => turn.answer && !turn.answer.endsWith('\n\n')
+        ? { ...turn, answer: turn.answer + '\n\n' } : turn);
+    });
     for (const channel of ['sandbox-command-started', 'sandbox-command-update', 'sandbox-command-finished']) {
       socket.on(channel, (value: unknown) => {
         const run = active.current;
