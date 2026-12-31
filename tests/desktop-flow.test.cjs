@@ -65,7 +65,7 @@ after(async () => {
 async function fixture(t, { width = 1440, height = 900, finished = false, failedSetup = false, reducedMotion = 'reduce', hasTouch = false,
     performance = 'standard', deviceScaleFactor = 1, tours = false,
     reportGate = Promise.resolve(), socketGate = Promise.resolve(), historyStream, reasoningReconnect, serviceWorkers = 'block',
-    timezoneId, start = 'chat', savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat, onJoin } = {}) {
+    onHandshake, timezoneId, start = 'chat', savedMedia = false, savedArtifact = false, retryAnswer = false, creation = false, onChat, onJoin } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, serviceWorkers, reducedMotion, hasTouch, deviceScaleFactor, timezoneId });
     t.after(() => context.close());
     if (performance) await context.addCookies([{ name: 'aetheria_performance', value: performance, url: origin }]);
@@ -95,6 +95,7 @@ async function fixture(t, { width = 1440, height = 900, finished = false, failed
         socket.onMessage(async message => {
             if (typeof message !== 'string') return;
             if (message.startsWith('40')) {
+                onHandshake?.();
                 await socketGate;
                 socket.send('40{"sid":"fixture-socket"}');
                 return;
@@ -5539,6 +5540,11 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     await capture(page, 'shuffle-submenu');
     await tools.getByRole('switch', { name: 'YouTube', exact: true }).scrollIntoViewIfNeeded();
     await capture(page, 'shuffle-submenu-social');
+    for (const name of ['Telegram', 'Slack', 'PowerPoint', 'OneDrive', 'Linear', 'Discord', 'Reddit', 'LinkedIn']) {
+        const control = tools.getByRole('switch', { name, exact: true });
+        assert.equal(await control.getAttribute('aria-checked'), 'false');
+        if (name === 'Slack') await control.click();
+    }
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Profile', exact: true }).click();
@@ -5611,6 +5617,8 @@ test('desktop plugins, search, file drop, and streamed conversation controls', a
     assert.equal(sent.deviceType, 'web');
     assert.equal(sent.config.enable_browser, true);
     assert.equal(sent.config.enable_google_email, false);
+    assert.equal(sent.config.enable_composio_slack, true);
+    assert.equal(sent.config.enable_telegram, undefined);
     assert.equal(sent.config.enable_google_drive, false);
     assert.equal(sent.config.enable_google_sheets, false);
     assert.deepEqual(errors, []);
@@ -6208,9 +6216,12 @@ test('newer socket questions survive a delayed status response and repeated emai
 
 test('Account refresh bypasses stale Slack status and Escape closes just deployment details', async t => {
     const { page } = await fixture(t, { finished: true });
-    await page.route(backendOrigin + '/api/composio/status?*', route => route.fulfill({ json: {
-        connected: new URL(route.request().url()).searchParams.get('refresh') === 'true',
-    } }));
+    const reads = [];
+    await page.route(backendOrigin + '/api/integrations?*', route => {
+        const query = new URL(route.request().url()).searchParams;
+        reads.push(query.get('include_toolkits'));
+        return route.fulfill({ json: { integrations: [], toolkits: { SLACK: query.get('refresh') === 'true' } } });
+    });
     await page.route(backendOrigin + '/api/deploy/projects*', route => route.fulfill({ json: {
         projects: [{ site_id: 'site', project_name: 'Sample project', deployment_id: 'version' }],
     } }));
@@ -6223,6 +6234,7 @@ test('Account refresh bypasses stale Slack status and Escape closes just deploym
     await button('Connect Slack').waitFor();
     await button('Refresh').click();
     await button('Disconnect Slack').waitFor();
+    assert.deepEqual(reads, ['true', 'true']);
     await button('Deployments').click();
     await button('View details for Sample project').click();
     const details = page.getByRole('dialog', { name: 'Sample project' });
@@ -6856,4 +6868,53 @@ test('Devices sends a task to the chosen desktop and binds approvals and downloa
     assert.equal(await studio.getByText('Open report.csv').getAttribute('href'), 'https://example.test/report.csv');
     assert.equal(await studio.getByText('Get other.csv').count(), 0);
     assert.deepEqual(errors, []);
+});
+
+test('typing preconnects once without submitting or joining until Send', { timeout: 20000 }, async t => {
+    let connections = 0;
+    const ready = Promise.withResolvers();
+    const sent = Promise.withResolvers();
+    const { page, calls } = await fixture(t, { finished: true,
+        onHandshake: () => { connections++; ready.resolve(); }, onChat: () => { sent.resolve(); return false; } });
+    await page.goto(origin);
+    await signIn(page);
+    const home = page.getByRole('main', { name: 'Aetheria home' });
+    await home.getByRole('textbox', { name: 'Message' }).fill('Preconnected turn');
+    await ready.promise;
+    assert.equal(connections, 1);
+    assert.equal(calls.filter(call => call.event === 'send_message' || call.event === 'join_conversation').length, 0);
+    await home.getByRole('button', { name: 'Send message' }).click();
+    await page.getByRole('main', { name: 'Aetheria conversation' }).waitFor();
+    await sent.promise;
+    assert.equal(calls.filter(call => call.event === 'send_message').length, 1);
+    assert.equal(connections, 1);
+});
+
+test('uploads run two at a time, retain file order and reuse completed transfers', async t => {
+    const { page } = await fixture(t, { finished: true });
+    await page.goto(origin);
+    const results = await page.evaluate(async () => {
+        const { prepareMessageFiles } = await import('/src/workspace/transport.ts');
+        const files = ['a.png', 'b.png', 'c.png'].map(name => new File(['image'], name, { type: 'image/png' }));
+        const uploads = new WeakMap();
+        const signal = new AbortController().signal;
+        const original = window.fetch;
+        let active = 0, peak = 0, count = 0;
+        try {
+            window.fetch = async url => {
+                count++;
+                peak = Math.max(peak, ++active);
+                await new Promise(resolve => setTimeout(resolve, url.pathname.endsWith('a.png') ? 60 : 5));
+                active--;
+                return new Response(null, { status: 200 });
+            };
+            const sign = async (_, { body }) => ({ signedURL: 'https://example.test/' + body.fileName, path: body.fileName });
+            await prepareMessageFiles(files, sign, signal, false, uploads);
+            const { attachments } = await prepareMessageFiles(files, sign, signal, false, uploads);
+            return { count, peak, names: attachments.map(file => file.name) };
+        } finally {
+            window.fetch = original;
+        }
+    });
+    assert.deepEqual(results, { count: 3, peak: 2, names: ['a.png', 'b.png', 'c.png'] });
 });
