@@ -1,7 +1,8 @@
 import { createContext, useContext, useId } from 'react';
-import { workspaceTools, type ToolKey, type ToolSettings } from './tool-config';
+import { defaultTools, workspaceTools, type ToolKey, type ToolSettings } from './tool-config';
 import { pluginGlyphs } from '../account/services/brands/glyphs';
 import { HomeIcon } from '../home/HomeIcon';
+import slack from '../account/services/brands/slack.svg';
 import google from '../account/services/brands/google.svg';
 import supabase from '../account/services/brands/supabase.svg';
 
@@ -13,6 +14,7 @@ export const ToolPreferences = createContext<{
 function ToolIcon({ icon }: { icon: typeof workspaceTools[number][0] }) {
   const gradientId = useId();
   if (icon === 'search' || icon === 'code' || icon === 'browser') return <HomeIcon name={icon} />;
+  if (icon === 'slack') return <img src={slack} alt="" />;
   if (icon === 'google' || icon === 'supabase') return <img src={icon === 'google' ? google : supabase} alt="" />;
   const glyph = pluginGlyphs.get(icon);
   if (!glyph) return null;
@@ -37,7 +39,7 @@ export function ToolsSubmenu() {
   return <div className="shuffle-submenu" role="group" aria-label="Plugins">
     <h3>Plugins</h3>
     {workspaceTools.map(([icon, label, keys]) => {
-      const enabled = keys.every(key => prefs.values[key] !== false);
+      const enabled = keys.every(key => prefs.values[key] ?? defaultTools.some(([name]) => name === icon));
       return <button key={icon} data-tool={icon} type="button" role="switch" aria-checked={enabled}
         onClick={() => prefs.toggle(keys, !enabled)}>
         <ToolIcon icon={icon} />
