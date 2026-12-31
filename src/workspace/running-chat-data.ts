@@ -7,6 +7,9 @@ export function turnOutcome(status: unknown, failure: unknown) {
   if (status === 'expired') return { error: 'The request for input expired.', retryable: false };
   if (status !== 'failed') return {};
   const detail = isRecord(failure) ? failure : {};
+  if (detail.code === 'worker_interrupted' && !detail.retryId) {
+    return { error: 'Run interrupted. Check saved work before continuing in this chat.', retryable: false };
+  }
   return { error: 'Something went wrong.', retryable: true,
     retryId: typeof detail.retryId === 'string' ? detail.retryId : undefined,
     retryPlan: detail.plan === true };
@@ -34,6 +37,27 @@ export function readRunningChats(value: unknown): RunningChat[] {
   return [...chats.values()];
 }
 
+// The terminal content contains only the last segment. Earlier main-agent text
+// stays visible across a reconnect, separately from delegated worker output.
+export function replayAnswer(events: unknown, content: unknown) {
+  const final = typeof content === 'string' ? content : undefined;
+  if (!Array.isArray(events) || !events.some(event => event?.channel === 'assistant_response_reset')) return final;
+  const parts: string[] = [];
+  let segment = '';
+  for (const event of events) {
+    if (!isRecord(event)) continue;
+    if (event.channel === 'assistant_response_reset') {
+      if (segment) parts.push(segment);
+      segment = '';
+    } else if (event.channel === 'response' && !event.is_log && !event.worker_run_id && !event.delegation_id
+      && typeof event.content === 'string') segment += event.content;
+  }
+  if (!parts.length) return final ?? segment;
+  const prefix = parts.join('\n\n');
+  if (final && (final === prefix || final.startsWith(prefix + '\n\n'))) return final;
+  return [prefix, final ?? segment].filter(Boolean).join('\n\n');
+}
+
 export function readRunningChatView(value: unknown, chat: Pick<RunningChat, 'conversationId' | 'messageId'>) {
   if (!isRecord(value) || value.conversationId !== chat.conversationId || value.messageId !== chat.messageId) {
     throw new Error('Could not read the running response.');
@@ -49,7 +73,7 @@ export function readRunningChatView(value: unknown, chat: Pick<RunningChat, 'con
     sequence: typeof value.sequence === 'number' ? value.sequence : undefined,
     runId: typeof value.runId === 'string' ? value.runId : undefined,
     prompt: typeof value.prompt === 'string' ? value.prompt : undefined,
-    answer: typeof value.content === 'string' ? value.content : undefined,
+    answer: replayAnswer(value.events, value.content),
     step: latestChatStep(value.events),
     activity: Array.isArray(value.events) ? readActivity(value.events) : undefined,
     requests: Array.isArray(value.requests) ? value.requests.filter(isRecord) : [],
