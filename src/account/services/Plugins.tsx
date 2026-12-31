@@ -34,16 +34,17 @@ const plugins: readonly Plugin[] = [
 type Connection = 'connected' | 'disconnected' | 'unavailable';
 type Popup = { plugin: Plugin; window: Window; expires: number; callbackNonce: string };
 
-async function directStatus(request: ApiRequest, signal?: AbortSignal) {
-  return new Set(list(await request('/api/integrations', { signal }), 'integrations'));
-}
-
-async function composioStatus(request: ApiRequest, toolkit: string, signal?: AbortSignal, refresh = false) {
-  const params = new URLSearchParams({ toolkit });
-  if (refresh) params.set('refresh', 'true');
-  const response = object(await request(`/api/composio/status?${params}`, { signal }));
-  if (typeof response?.connected !== 'boolean') return 'unavailable';
-  return response.connected ? 'connected' : 'disconnected';
+async function discovery(request: ApiRequest, signal?: AbortSignal, refresh = false) {
+  const url = '/api/integrations?include_toolkits=true' + (refresh ? '&refresh=true' : '');
+  const result = await request(url, { signal });
+  const services = new Set(list(result, 'integrations'));
+  const toolkits = object(object(result)?.toolkits);
+  const statuses = new Map<string, Connection>();
+  for (const plugin of plugins) {
+    const status = plugin.kind === 'direct' ? services.has(plugin.id) : toolkits?.[plugin.toolkit];
+    statuses.set(plugin.id, typeof status !== 'boolean' ? 'unavailable' : status ? 'connected' : 'disconnected');
+  }
+  return statuses;
 }
 
 function PluginMark({ plugin }: { plugin: Plugin }) {
@@ -59,38 +60,30 @@ function PluginMark({ plugin }: { plugin: Plugin }) {
 
 export function Plugins({ request }: { request: ApiRequest }) {
   const [revision, setRevision] = useState(0);
+  const latest = useRef(0);
   const [statuses, setStatuses] = useState<ReadonlyMap<string, Connection>>(new Map());
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const services = directStatus(request, signal);
-    setStatuses(new Map());
-    async function check(plugin: Plugin) {
-      let value: Connection;
-      try {
-        value = plugin.kind === 'direct'
-          ? (await services).has(plugin.id) ? 'connected' : 'disconnected'
-          : await composioStatus(request, plugin.toolkit, signal, revision > 0);
-      } catch {
-        value = 'unavailable';
-      }
-      if (!signal.aborted) setStatuses(current => new Map(current).set(plugin.id, value));
-    }
-    for (const plugin of plugins) void check(plugin);
+    const generation = ++latest.current;
+    void discovery(request, signal, revision > 0).then(result => {
+      if (!signal.aborted && generation === latest.current) setStatuses(result);
+    }, () => {
+      if (!signal.aborted && generation === latest.current) setStatuses(new Map(plugins.map(plugin => [plugin.id, 'unavailable'])));
+    });
     return () => controller.abort();
   }, [request, revision]);
 
-  const [changes, setChanges] = useState<ReadonlyMap<string, Connection>>(new Map());
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const activePopup = useRef<Popup>(null);
 
   const update = useCallback(async (plugin: Plugin, signal?: AbortSignal): Promise<Connection> => {
-    const status = plugin.kind === 'direct'
-      ? (await directStatus(request, signal)).has(plugin.id) ? 'connected' : 'disconnected'
-      : await composioStatus(request, plugin.toolkit, signal, true);
-    if (!signal?.aborted) setChanges(current => new Map(current).set(plugin.id, status));
-    return status;
+    const generation = ++latest.current;
+    const result = await discovery(request, signal, true);
+    if (signal?.aborted || generation !== latest.current) return 'unavailable';
+    setStatuses(result);
+    return result.get(plugin.id) ?? 'unavailable';
   }, [request]);
 
   useEffect(() => {
@@ -193,7 +186,8 @@ export function Plugins({ request }: { request: ApiRequest }) {
     try {
       if (plugin.kind === 'direct') await request('/api/integrations/disconnect', { method: 'POST', body: { service: plugin.id } });
       else await request('/api/composio/disconnect', { method: 'POST', body: { toolkit: plugin.toolkit } });
-      setChanges(current => new Map(current).set(plugin.id, 'disconnected'));
+      setStatuses(current => new Map(current).set(plugin.id, 'disconnected'));
+      setRevision(value => value + 1);
       setNotice({ message: `${plugin.label} disconnected.` });
     } catch (error) {
       setNotice({ message: errorText(error), error: true });
@@ -217,11 +211,11 @@ export function Plugins({ request }: { request: ApiRequest }) {
 
   return <>
     <ServiceHeader title="Plugins" description="Connect third-party services to extend your AI-OS experience. Manage all your plugins and their permissions from this central location."
-      refresh={() => { setChanges(new Map()); setRevision(value => value + 1); }} />
+      refresh={() => { setRevision(value => value + 1); }} />
     {notice && <p className="service-notice" data-error={notice.error || undefined} role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
     <div className="service-plugins">
       {plugins.map(plugin => {
-        const status = changes.get(plugin.id) ?? statuses.get(plugin.id);
+        const status = statuses.get(plugin.id);
         const connected = status === 'connected';
         const label = connected ? 'Disconnect' : 'Connect';
         return <div key={plugin.id} className="service-plugin">
