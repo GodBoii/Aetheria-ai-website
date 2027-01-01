@@ -1,9 +1,33 @@
+import { version } from '../../package.json';
 import { io } from 'socket.io-client';
 import { backendUrl } from '../runtime-config';
 import type { ApiRequest } from '../account-api';
 import { supabase } from '../auth/session';
 import { isRecord } from '../onboarding/model';
 import { attachmentError, attachmentInfo, maxAttachments, readAttachmentText } from './attachment-files';
+
+export class ChatRejection extends Error {
+  readonly code?: string;
+  readonly recoverable: boolean;
+  readonly limitInfo?: Record<string, unknown>;
+
+  constructor(receipt: Record<string, unknown>) {
+    super(typeof receipt.message === 'string' ? receipt.message : 'The request was declined.');
+    this.code = typeof receipt.code === 'string' ? receipt.code : undefined;
+    this.recoverable = receipt.recoverable === true;
+    this.limitInfo = isRecord(receipt.limit_info) ? receipt.limit_info : undefined;
+  }
+}
+
+const lastHint = new WeakMap<ReturnType<typeof io>, number>();
+function hint(socket: ReturnType<typeof io>) {
+  const auth = socket.auth;
+  if (!socket.connected || typeof auth !== 'object' || !auth.token) return;
+  const now = Date.now();
+  if (now - (lastHint.get(socket) ?? 0) < 60_000) return;
+  lastHint.set(socket, now);
+  socket.emit('prepare_chat', { token: auth.token });
+}
 
 export interface ChatFile {
   name: string;
@@ -140,6 +164,7 @@ export function prepareFirstChat(owner: string) {
     if (disposed) return;
     if (error || data.session?.user.id !== owner || spare) return dispose();
     socket.auth = { token: data.session.access_token };
+    lastHint.set(socket, Date.now());
     spare = { socket, owner, release };
     socket.connect();
   }).catch(dispose);
@@ -155,6 +180,7 @@ export function createChatConnection(conversationId: string) {
   chats.set(conversationId, socket);
   function join() {
     const auth = socket.auth;
+    lastHint.set(socket, Date.now());
     socket.emit('join_conversation', { conversationId, accessToken: typeof auth === 'object' ? auth.token : undefined });
   }
   socket.on('connect', join);
@@ -192,7 +218,7 @@ export function createChatConnection(conversationId: string) {
     if (!socket.connected) throw new Error('The chat connection was interrupted. Try again.');
     const authenticated = { ...payload, accessToken: data.session.access_token, deviceType: 'web', supports_user_questions: true };
     const acknowledged = event === 'send_message' && !payload.type;
-    const body = JSON.stringify(acknowledged ? { ...authenticated, supports_send_ack: true } : authenticated);
+    const body = JSON.stringify(acknowledged ? { ...authenticated, supports_send_ack: true, supports_admission_progress: true, clientVersion: version } : authenticated);
     // Socket.IO wraps the JSON string in another JSON array on the wire.
     // A JSON body has no raw control characters. Quoting it again uses at
     // most three UTF-8 bytes per UTF-16 unit, including escaped quotes.
@@ -207,19 +233,20 @@ export function createChatConnection(conversationId: string) {
     onEmit?.();
     let receipt: unknown;
     try {
-      receipt = await socket.timeout(15_000).emitWithAck(event, body);
+      receipt = await deliveryReceipt(socket, body, conversationId, payload.id);
     } catch {
       return 'uncertain';
     }
     if (disposed || owner !== data.session.user.id) throw new Error('The conversation closed.');
     if (!isRecord(receipt) || receipt.conversationId !== payload.conversationId ||
         receipt.messageId !== payload.id || typeof receipt.accepted !== 'boolean') return 'uncertain';
-    if (!receipt.accepted) throw new Error(typeof receipt.message === 'string' ? receipt.message : 'The request was declined.');
+    if (!receipt.accepted) throw new ChatRejection(receipt);
     return receipt.replayed === true ? 'replayed' : 'accepted';
   }
 
   return {
     socket, start, send,
+    prepare() { if (!disposed) hint(socket); },
     dispose() {
       if (chats.get(conversationId) === socket) chats.delete(conversationId);
       disposed = true;
@@ -228,4 +255,25 @@ export function createChatConnection(conversationId: string) {
       socket.disconnect();
     },
   };
+}
+
+async function deliveryReceipt(wire: ReturnType<typeof io>, encoded: string, conversationId: string, messageId: unknown) {
+    // Only a matching server progress event extends the usual 15s deadline.
+    let timer: number | undefined;
+    let admitting = false;
+    const progress = (data: unknown) => {
+        if (isRecord(data) && data.conversationId === conversationId && data.messageId === messageId) admitting = true;
+    };
+    wire.on('chat_admitting', progress);
+    try {
+        const deadline = new Promise((_, reject) => {
+            timer = window.setTimeout(() => {
+                if (!admitting) reject(new Error('Delivery unconfirmed'));
+            }, 15000);
+        });
+        return await Promise.race([wire.timeout(35000).emitWithAck('send_message', encoded), deadline]);
+    } finally {
+        clearTimeout(timer);
+        wire.off?.('chat_admitting', progress);
+    }
 }
