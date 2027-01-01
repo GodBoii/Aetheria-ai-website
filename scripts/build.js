@@ -46,3 +46,12 @@ if (!/^const CACHE_VERSION = '[^']+';/m.test(worker) || !/^const REACT_ASSETS = 
 fs.writeFileSync(workerPath, worker
     .replace(/^const CACHE_VERSION = '[^']+';/m, "const CACHE_VERSION = 'aetheria-frontend-" + version + "';")
     .replace(/^const REACT_ASSETS = \[\];/m, 'const REACT_ASSETS = ' + JSON.stringify(precache) + ';'));
+
+// Check the actual lazy chunks, including modules loaded only after sign-in.
+const found = new Set(['prepare_chat', 'chat_admitting', 'supports_send_ack', 'conversation_title',
+    'include_toolkits=true', 'subscription_limit_exceeded', 'enable_composio_slack']);
+for (const name of assets.filter(name => name.endsWith('.js'))) {
+    const chunk = fs.readFileSync(path.join(dist, 'assets/react', name), 'utf8');
+    for (const key of found) if (chunk.includes(key)) found.delete(key);
+}
+if (found.size) throw new Error('Missing production chat capabilities: ' + [...found].join(', '));
