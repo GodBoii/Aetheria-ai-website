@@ -4,7 +4,7 @@ import type { ApiRequest } from '../account-api';
 import { parseHistoryTranscript, type HistorySession } from '../history/history-data';
 import { isRecord } from '../onboarding/model';
 import { presentationTemplates } from '../home/homeData';
-import { createChatConnection, prepareMessageFiles, type ChatFile } from './transport';
+import { ChatRejection, createChatConnection, prepareMessageFiles, type ChatFile } from './transport';
 import { defaultTools, type ToolSettings } from './tool-config';
 import type { DeploymentProject } from '../account/services/AccountServices';
 import { parsePresentation, type Presentation } from './presentation';
@@ -828,9 +828,11 @@ export function useConversation({ request, conversationId, restore, resume, cont
     return () => window.clearInterval(timer);
   }, [enabled, visible, activeTurnId]);
 
+  const [quotaBlocked, setQuotaBlocked] = useState(false);
   const uploaded = useRef(new WeakMap<File, ChatFile>());
   const send = useCallback(async (input: TurnRequest, { approved, queuedId, retry, retryOf }: { approved?: Run; queuedId?: string; retry?: Run; retryOf?: string } = {}) => {
     const startedAt = performance.now();
+    setQuotaBlocked(false);
     if (savedWorkspace === 'local-coder') throw new Error('Continue this local project in the Aetheria desktop app.');
     if (savedWorkspace === 'computer') throw new Error('Continue computer-control chats in the Aetheria desktop app.');
     const transport = wire.current;
@@ -925,6 +927,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
     } catch (error) {
       if (signal.aborted && !run.sent) throw new Error('Upload stopped. Your draft is still here.');
       if (wire.current !== transport || active.current !== run) return;
+      if (error instanceof ChatRejection && error.code === 'subscription_limit_exceeded') setQuotaBlocked(true);
       if (retry?.uncertain && !retryOf) updateTurn(id, turn => ({ ...turn, error: errorText(error), retryable: false }));
       else setTurns(current => current.filter(turn => turn.id !== id));
       lastRun.current = retry ?? null;
@@ -1018,6 +1021,7 @@ export function useConversation({ request, conversationId, restore, resume, cont
   const previous = lastRun.current?.id === latest?.id ? lastRun.current : null;
   return {
     conversationId, state, activeTurnId, connection, turns, browserFrames, plan, questions, notice, title, readStatus, send, stop, submitAnswers, truncated, savedCreation,
+    quotaBlocked, prepareDraft() { wire.current?.prepare(); },
     contentRevision, confirming: Boolean(confirmingId && confirmingId === activeTurnId),
     canRetry: Boolean(latest?.error && latest.retryable !== false && (previous || latest.retryId)),
     acceptSavedReplies(saved: { question: string; answer: string }[]) {
