@@ -583,6 +583,7 @@ export function ConversationWindow({
       <footer className="conversation-composer-slot" ref={composerSlot} inert={expanded}>
         {desktopViewer && <div className="creation-invite">What shall we <em>create?</em></div>}
         {run.connection !== 'connected' && run.readStatus === 'ready' && <p role="status">{run.connection === 'connecting' ? 'Connecting to Aetheria…' : 'Reconnecting…'}</p>}
+        {run.quotaBlocked && <button type="button" className="service-button" onClick={onOpenAccount}>Review account usage</button>}
         {!activity && (localError || run.notice) && <p className="conversation-error" role="alert">{localError || run.notice}</p>}
         {mobileCreation && !composing && <div className="mobile-creation-run">
           <button type="button" aria-label="View request in Activity" onClick={chat.toggle}>
@@ -593,7 +594,7 @@ export function ConversationWindow({
             {run.state === 'stopping' ? 'Stopping…' : 'Stop'}
           </button>
         </div>}
-        <ChatComposer request={request} toolsHost={toolsHost} active={composerActive && (!creation || (composing && !activity)) && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={setDraft} stage={queuedTurn ? 'running' : run.state}
+        <ChatComposer request={request} toolsHost={toolsHost} active={composerActive && (!creation || (composing && !activity)) && !expanded && !showContent && !mobileViewer && !selectedImage && replyActions.sharedResponse === undefined} theme={theme} draft={draft} onDraftChange={value => { setDraft(value); if (value) run.prepareDraft(); }} stage={queuedTurn ? 'running' : run.state}
           inputRef={composerInput} placeholder={mobileCreation ? 'Describe a video…' : desktopViewer ? 'Describe a video or edit…' : undefined}
           allowPlan={!creation || desktop} creationDesktop={desktopViewer}
           onFilesChange={creation ? setDraftFiles : undefined}
