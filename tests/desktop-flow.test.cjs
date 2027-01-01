@@ -4612,6 +4612,19 @@ test('phone sends dismiss the keyboard, show red stop and land each prompt below
             finish = () => emit('response', { id: body.id, content: 'Done.', done: true });
             return true;
         } });
+    // Keep the actual animation so a busy browser cannot finish the 320ms
+    // transition before the test reads it. A WeakMap scopes it to this bubble.
+    await page.addInitScript(() => {
+        window.promptAnimations = new WeakMap();
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...args) {
+            const animation = animate.apply(this, args);
+            if (this.matches('[data-latest-prompt]') && animation.effect.getKeyframes()[0].transform) {
+                window.promptAnimations.set(this, animation);
+            }
+            return animation;
+        };
+    });
     await page.goto(origin);
     await signIn(page);
     const input = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -4624,8 +4637,8 @@ test('phone sends dismiss the keyboard, show red stop and land each prompt below
         assert.equal(await stop.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(201, 46, 62)');
         const message = page.locator('.conversation-user-message').last();
         const travel = await message.evaluate(async node => {
-            const animation = node.getAnimations().find(item => item.effect.getKeyframes()[0].transform);
-            if (!animation) return 0;
+            const animation = window.promptAnimations.get(node);
+            if (!animation || animation.playState === 'idle') return 0;
             const start = new DOMMatrix(animation.effect.getKeyframes()[0].transform).m42;
             await animation.finished;
             return start;
@@ -6917,4 +6930,24 @@ test('uploads run two at a time, retain file order and reuse completed transfers
         }
     });
     assert.deepEqual(results, { count: 3, peak: 2, names: ['a.png', 'b.png', 'c.png'] });
+});
+
+test('quota rejection offers account usage, preserves the draft and sends no second turn', async t => {
+    const { page, calls, errors } = await fixture(t, { finished: true, onChat({ receipt }) {
+        receipt({ accepted: false, code: 'subscription_limit_exceeded', message: 'Usage limit reached',
+            limit_info: { is_limit_reached: true } });
+        return true;
+    } });
+    await page.goto(origin);
+    await signIn(page);
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('Keep this prompt');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const review = page.getByRole('button', { name: 'Review account usage' });
+    await review.waitFor();
+    assert.equal(await input.inputValue(), 'Keep this prompt');
+    assert.equal(calls.filter(item => item.event === 'send_message').length, 1);
+    await review.click();
+    await page.getByRole('button', { name: 'Close Account' }).waitFor();
+    assert.deepEqual(errors, []);
 });
