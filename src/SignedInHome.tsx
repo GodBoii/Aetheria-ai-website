@@ -93,6 +93,9 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
   const [visibleChat, setVisibleChat] = useState<string | null>(null);
   const [creationOpening, setCreationOpening] = useState(false);
   const [homeDraft, setHomeDraft] = useState('');
+  // Renew an expired spare only on continued typing, never on an idle timer.
+  const [draftEpoch, setDraftEpoch] = useState(0);
+  const draftStarted = useRef(0);
   const composing = homeDraft.length > 0 && visibleChat === null;
   const releaseSpare = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => releaseSpare.current?.(), [user.id]);
@@ -105,7 +108,7 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
       releaseSpare.current = prepareFirstChat(user.id);
     }).catch(() => { /* Ordinary startup still establishes its own socket. */ });
     return () => { stopped = true; };
-  }, [composing, user.id]);
+  }, [composing, user.id, draftEpoch]);
   const [homeDraftSeed, setHomeDraftSeed] = useState<{ prompt: string }>();
   const desktop = useCreationDesktop();
   const [closingWave, setClosingWave] = useState<WaveOrigin>();
@@ -402,7 +405,14 @@ export function SignedInHome({ firstSetup, user, name, preferences, request, onP
           animatedIcons={device.animatedIcons}
           theme={theme}
           onToggleTheme={toggleTheme}
-          prompt={homeDraft} onDraftChange={setHomeDraft}
+          prompt={homeDraft} onDraftChange={value => {
+            setHomeDraft(value);
+            const now = Date.now();
+            if (value && now - draftStarted.current >= 60_000) {
+              draftStarted.current = now;
+              setDraftEpoch(epoch => epoch + 1);
+            }
+          }}
           onOpenWorkspace={openWorkspace}
         />
       </div>
