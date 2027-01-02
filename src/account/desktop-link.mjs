@@ -150,12 +150,12 @@ export function remotePanel(container, device, ready, session, now) {
     note.setAttribute('role', 'status');
     container.replaceChildren(title, hint, tools, note);
     if (device.current) {
-        title.textContent = 'Control from web and Android';
-        hint.textContent = link.enabled ? 'Enabled until this app closes or you sign out. Locking pauses access.' :
-            'Allow your signed-in devices to bring this app forward, open saved chats and manage running replies.';
+        title.textContent = 'Remote control';
+        hint.textContent = link.enabled ? 'Access ends when you quit or sign out. Locking pauses it.' :
+            'Let signed-in devices open chats and manage replies on this computer.';
         if (link.enabled && state?.mode === 'locked') hint.textContent = 'Control paused while the desktop is locked.';
         if (link.enabled) {
-            hint.textContent += ' Remote tasks let signed-in devices start agent work and answer permission requests. Existing desktop permissions still apply.';
+            hint.textContent += ' Remote tasks can start work and answer permission requests. Desktop permissions still apply.';
             tools.append(button(link.tasksEnabled ? 'Disable remote tasks' : 'Allow remote tasks', () => link.toggleTasks()));
         }
         tools.append(button(link.enabled ? 'Turn off control' : 'Allow control', () => link.toggle()));
@@ -171,10 +171,8 @@ export function remotePanel(container, device, ready, session, now) {
         return;
     }
     const send = (op, chat, turn) => link.send(device.id, op, chat, turn);
-    hint.textContent = runs.length ? '' : 'No replies running on this computer.';
-    hint.hidden = runs.length > 0 || Boolean(device.tasks?.length);
+    hint.hidden = Boolean(state.tasksEnabled);
     if (!state.tasksEnabled) {
-        hint.hidden = false;
         hint.textContent = 'To send a task, select Allow remote tasks in Devices on this desktop.';
     }
     const focus = button('Bring app to front', () => send('focus'));
