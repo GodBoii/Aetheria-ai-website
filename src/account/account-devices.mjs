@@ -155,78 +155,127 @@ export function bindDevices(auth, transport, kind, version, onRevoked, adapter) 
     });
 }
 
+function lastSeen(elapsed, seen) {
+    const minutes = Math.floor(elapsed / 60000);
+    if (minutes < 60) return 'Seen ' + minutes + ' min ago';
+    if (minutes < 1440) return 'Seen ' + Math.floor(minutes / 60) + ' hr ago';
+    return 'Seen ' + new Date(seen).toLocaleDateString();
+}
+
 export function mountDevices(host) {
     if (!host) return;
     panel?.dispose();
     const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>
-        :host{display:block;color:inherit;font:inherit;line-height:1.5;min-width:0}
+        :host{display:block;color:inherit;font:inherit;line-height:1.45;min-width:0;container-type:inline-size;
+            --line:color-mix(in srgb,currentColor 13%,transparent);--wash:color-mix(in srgb,currentColor 6%,transparent)}
         *{box-sizing:border-box}
         h3,p{margin:0} h3{font:inherit;font-size:19px;font-weight:600}
         header,summary,.actions,form{display:flex;align-items:center;gap:10px}
-        header{justify-content:space-between;margin-bottom:6px}
+        header{justify-content:space-between;margin-bottom:10px}
         p,small{display:block;font-size:13px;color:color-mix(in srgb,currentColor 74%,transparent)}
-        #summary{margin-bottom:20px;overflow-wrap:anywhere}
-        details{border-top:1px solid color-mix(in srgb,currentColor 16%,transparent)}
-        summary{cursor:pointer;padding:16px 0;list-style:none;font-size:15px}
+        header button,.manage button{border-color:transparent}
+        header button{display:flex;align-items:center;gap:7px}
+        header svg{width:16px;height:16px}
+        #search,[role=status]:not(:empty){margin-bottom:12px}
+        details{border-top:1px solid var(--line)}
+        summary{cursor:pointer;padding:14px 4px;list-style:none;font-size:15px;gap:13px}
         summary::-webkit-details-marker{display:none}
-        summary:after{content:'›';font-size:21px;opacity:.64}
-        [open]>summary:after{transform:rotate(90deg)}
+        summary:after{content:'';width:6px;height:6px;flex:none;border:solid currentColor;border-width:0 1.6px 1.6px 0;
+            transform:rotate(-45deg);margin-right:5px;opacity:.65}
+        [open]>summary:after{transform:rotate(45deg)}
         .identity{flex:1;min-width:0;overflow-wrap:anywhere}
         strong{font-weight:600}
-        svg{width:23px;height:23px;flex:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;fill:none}
-        .presence{font-size:12px;white-space:nowrap}
-        .presence:before{content:'';display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#92959b}
-        [data-state=Online]:before{background:#22ae80}
-        [data-state=Away]:before{background:#d49734}
-        .info{padding:0 0 16px 33px}
-        .checks{display:grid;gap:4px;margin:12px 0}
+        svg{width:21px;height:21px;flex:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;fill:none}
+        .icon{width:38px;height:38px;flex:none;display:grid;place-items:center;background:var(--wash);border-radius:12px;position:relative}
+        .icon:after{content:'';position:absolute;bottom:2px;right:2px;width:9px;height:9px;border-radius:50%;background:#90939b}
+        [data-state=Online]:after{background:#16aa79}
+        [data-state=Away]:after{background:#d49734}
+        .info{padding:0 4px 14px 55px;overflow-wrap:anywhere}
+        .checks{display:grid;gap:4px;margin:10px 0}
         .checks p{color:inherit;font-size:13px}
-        .actions,form{margin-top:12px;flex-wrap:wrap}
-        .remote{padding:0 0 14px}
-        .info>.metadata{border:0;padding:0}
-        .info>.metadata>summary{padding:8px 0;font-size:13px;justify-content:space-between}
-        .metadata summary:after{font-size:16px}
-        .info>.metadata[open]>summary:after{transform:rotate(90deg)}
-        .remote .run{padding-top:10px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+        .actions,form{margin-top:10px;flex-wrap:wrap}
+        .manage{margin:2px 0 0 -12px}
+        .manage .danger{margin-left:auto}
+        .remote{padding-bottom:12px}
+        .remote .actions:empty{display:none}
+        .info>.metadata>summary{padding:11px 4px 11px 0;font-size:13px;justify-content:space-between}
+        .remote .run{padding-top:10px;border-top:1px solid var(--line)}
         .remote button,.remote select{font-weight:500}
         .remote .actions{gap:8px}
         .identity strong{display:block}
-        @media(max-width:480px){.info{padding-left:0}}
+        @container(max-width:420px){.info{padding-left:4px}summary{gap:10px}}
+        @media(pointer:coarse){button,input,select,summary{min-height:44px}input,textarea,select{font-size:16px!important}}
         .remote strong{font-size:15px}
         .remote p{margin-top:4px;overflow-wrap:anywhere}
         .remote .run{flex:1 0 100%;color:inherit;font-weight:600}
         .remote select{flex:1 1 100%;width:100%;min-width:0;text-overflow:ellipsis;background:var(--account-content,Canvas);color:var(--account-text,CanvasText)}
         .remote button:first-child{background:color-mix(in srgb,currentColor 9%,transparent)}
-        .remote button{min-height:40px}
+        .remote button{min-height:44px}
         .remote [role=status]:not(:empty){margin-top:10px}
         button,input,select{color:inherit;font:inherit;font-size:13px;background:transparent;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;padding:8px 12px}
         button{cursor:pointer} button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
         button:disabled{opacity:.5;cursor:wait}input{min-width:0;width:100%}
         .danger{color:light-dark(#ae2430,#ff9eaa)}
         ${taskStyles}
+        .tasks{border:0;background:var(--wash);margin-bottom:12px}
+        .tasks form{grid-template-columns:minmax(0,1fr)}
+        .tasks select{background:var(--account-content,Canvas);color:var(--account-text,CanvasText)}
+        .tasks h4{font-size:14px}
+        @media(pointer:coarse){.tasks button{min-height:44px}}
+        .tasks .send{justify-self:end}
+        .tasks textarea::placeholder{color:inherit;opacity:.66}
+        .tasks .send,.info>form button[type=submit]:not(.danger){background:var(--account-text,light-dark(#232323,#eee));color:var(--account-content,light-dark(white,#191919))}
+        .manage button{min-height:44px}
+        .info>form span:empty{display:none}
+        .info>form span{font-size:14px;flex-basis:100%}
+        :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+        @media(hover:hover){summary:hover .icon{opacity:1;background-color:var(--line)}}
+        @media(prefers-reduced-motion:no-preference){
+            summary:after,button,.icon{transition:transform 160ms ease,background-color 140ms ease}
+            button:active:not(:disabled){transform:scale(.97)}
+            header button:disabled svg{animation:spin .8s linear infinite}
+            @keyframes spin{to{transform:rotate(360deg)}}
+            @supports (interpolate-size:allow-keywords){
+                details{interpolate-size:allow-keywords}
+                details::details-content{block-size:0;opacity:0;overflow:clip;transition:block-size 180ms ease,opacity 140ms ease,content-visibility 180ms allow-discrete}
+                details[open]::details-content{block-size:auto;opacity:1}
+            }
+        }
         [hidden]{display:none!important}
     </style>
-    <header><h3>Devices</h3><button type="button">Refresh</button></header>
-
-    <p id="summary"></p><p role="status"></p><section></section>`;
+    <header><h3>Devices</h3><button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>Refresh</button></header>
+    <input id="search" type="search" aria-label="Find a device" placeholder="Find a device" hidden>
+    <p id="empty" hidden role="note">No matching devices</p><p role="status"></p><section></section>`;
     const list = root.querySelector('section');
     const message = root.querySelector('[role=status]');
-    const summary = root.querySelector('#summary');
+    const search = root.querySelector('#search');
+    const empty = root.querySelector('#empty');
     const refresh = root.querySelector('header button');
     const date = time => time ? new Date(time).toLocaleString() : 'Not yet synced';
     const rows = new Map();
     let last, failed, received, progress;
+    function filter() {
+        const query = search.value.trim().toLowerCase();
+        let count = 0;
+        for (const row of rows.values()) {
+            row.hidden = !row.dataset.search.includes(query);
+            if (!row.hidden) count++;
+        }
+        empty.hidden = !rows.size || count > 0;
+        search.hidden = rows.size < 5 && !search.value && root.activeElement !== search;
+    }
+    search.oninput = filter;
+    search.onblur = filter;
     function create(device) {
         const row = document.createElement('details');
-        row.innerHTML = `<summary><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>
-            <span class="identity"><strong></strong><small></small></span><span class="presence"></span></summary>
-            <div class="info"><div class="tasks" hidden></div><div class="remote"></div><details class="metadata"><summary>Sync details</summary><p></p><p></p><p></p><div class="checks"></div></details><div class="actions"><button type="button">Rename</button>
+        row.innerHTML = `<summary><span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></span>
+            <span class="identity"><strong></strong><small></small></span></summary>
+            <div class="info"><div class="tasks" hidden></div><div class="remote"></div><details class="metadata"><summary>Sync details</summary><p></p><p></p><p></p><div class="checks"></div><button type="button" hidden>Retry sync</button></details><div class="actions manage"><button type="button">Rename</button>
             <button type="button" class="danger">Sign out</button></div>
             <form hidden><input aria-label="Device name" maxlength="48" required><span></span>
             <button type="submit">Save</button><button type="button">Cancel</button></form></div>`;
-        if (['Windows desktop app', 'Linux desktop app'].includes(device.platform)) row.open = true;
-        else row.querySelector('.metadata').open = true;
+        row.querySelector('.metadata button').onclick = () => refresh.click();
         const actions = row.querySelector('.actions');
         const form = row.querySelector('.info > form');
         const input = form.querySelector('input');
@@ -237,45 +286,58 @@ export function mountDevices(host) {
             actions.hidden = true;
             form.hidden = false;
             input.disabled = input.hidden = remove;
-            input.value = row.querySelector('strong').textContent;
-            form.querySelector('span').textContent = remove ? 'Sign out this device? It will need to sign in again.' : '';
+            input.value = row.dataset.name;
+            form.querySelector('span').textContent = remove ? 'Sign out ' + input.value + '? You’ll need to sign in again there.' : '';
             submit.textContent = remove ? 'Sign out' : 'Save';
+            submit.classList.toggle('danger', remove);
+            input.setCustomValidity('');
             (remove ? form.lastElementChild : input).focus();
         }
+        input.oninput = () => input.setCustomValidity(input.value.trim() ? '' : 'Enter a device name.');
+        form.onkeydown = event => {
+            if (event.key === 'Escape') {
+                event.stopPropagation();
+                event.preventDefault();
+                form.lastElementChild.click();
+            }
+        };
         rename.onclick = () => edit(false);
         revoke.onclick = () => edit(true);
-        form.lastElementChild.onclick = () => {
+        function closeEditor() {
             actions.hidden = false;
             form.hidden = true;
-            (input.disabled ? revoke : rename).focus();
+            if (row.hidden && !search.hidden) search.focus();
+            else if (row.open) (input.disabled ? revoke : rename).focus();
+        }
+        form.lastElementChild.onclick = closeEditor;
+        row.ontoggle = () => {
+            if (!row.open && !form.hidden && !submit.disabled) closeEditor();
         };
         form.onsubmit = async event => {
             event.preventDefault();
             if (!active || (!input.disabled && !input.value.trim())) return;
-            submit.disabled = true;
+            submit.disabled = form.lastElementChild.disabled = true;
             try {
                 await active.request(input.disabled ? 'revoke' : 'rename', { id: device.id, name: input.value.trim() });
-                if (row.isConnected) form.lastElementChild.click();
-                else refresh.focus();
+                if (row.isConnected) closeEditor();
+                else if (panel?.host === host) refresh.focus();
             } catch { message.textContent = 'Could not update this device. Refresh and try again.'; }
-            finally { submit.disabled = false; }
+            finally { submit.disabled = form.lastElementChild.disabled = false; }
         };
         rows.set(device.id, row);
-        if (row.open && !device.current) list.insertBefore(row, [...list.children].find(item => !item.open) || null);
+        if (device.current) list.prepend(row);
         else list.append(row);
         return row;
     }
     function update(data, offline, at, local) {
         progress = local;
         last = data; failed = offline; received = at;
-        message.textContent = offline ? 'Connection lost. Showing the last available status.' : !data ? 'Checking devices…' : '';
+        message.textContent = offline ? 'Connection lost. Refresh to check your devices.' : !data ? 'Checking devices…' : '';
         if (!data) {
             if (offline) message.textContent = 'Could not load devices. Check your connection and refresh.';
             return;
         }
-        const hasDesktop = data.devices.some(row => row.platform?.endsWith('desktop app'));
-        summary.textContent = hasDesktop ? 'Send a task to your desktop, review requests and collect files.' :
-            'Sign in to the Windows or Linux desktop app to control it from here.';
+        if (!data.devices.length) message.textContent = 'No signed-in devices found.';
         for (const [id, row] of rows) {
             if (!data.devices.some(device => device.id === id)) { row.remove(); rows.delete(id); }
         }
@@ -284,8 +346,8 @@ export function mountDevices(host) {
         const sorted = [...data.devices].sort((a, b) => Number(b.platform?.endsWith('desktop app')) - Number(a.platform?.endsWith('desktop app')));
         for (const device of sorted) {
             const row = rows.get(device.id) || create(device);
-            const elapsed = Date.parse(data.now) + Date.now() - at - Date.parse(device.seen);
-            const presence = offline ? 'Unknown' : elapsed > 70000 ? 'Offline' : device.away ? 'Away' : 'Online';
+            const elapsed = session.serverNow - Date.parse(device.seen);
+            const presence = offline || !Number.isFinite(elapsed) ? 'Status unavailable' : elapsed > 70000 ? 'Offline' : device.away ? 'Away' : 'Online';
             const checks = row.querySelector('.checks');
             checks.replaceChildren();
             const account = document.createElement('p');
@@ -299,9 +361,9 @@ export function mountDevices(host) {
                 const checked = Date.parse(device.checked?.[key]);
                 const current = device.current && progress;
                 const pending = current && progress.pending.has(key);
-                const broken = device.failed?.[key] === data.heads[key] || (current && progress.failures.has(key));
+                const broken = (device.failed?.[key] != null && device.failed[key] === data.heads[key]) || (current && progress.failures.has(key));
                 const matched = device.versions?.[key] === data.heads[key] && Number.isFinite(checked)
-                    && Date.parse(data.now) + Date.now() - at - checked < 120000;
+                    && session.serverNow - checked < 120000;
                 const status = offline || presence === 'Offline' ?
                     (device.checked?.[key] ? 'Checked ' + date(device.checked[key]) : 'Not yet synced') :
                     pending ? 'Syncing…' : broken ? 'Failed' : matched ? 'In sync' : 'Pending';
@@ -313,31 +375,43 @@ export function mountDevices(host) {
                 checks.append(line);
             }
             const lastSync = Number.isFinite(oldest) ? date(oldest) : 'Not yet synced';
-            const sync = offline && device.current ? 'Sync failed' : offline || presence === 'Offline' ? 'Last check ' + lastSync :
+            const sync = offline || presence === 'Offline' ? 'Sync details' :
                 error ? 'Sync failed' : complete ? 'In sync' : device.current && progress?.pending.size ? 'Syncing…' : 'Sync pending';
+            const ready = !offline && presence !== 'Offline' && Number.isFinite(elapsed);
+            const fresh = ready && session.serverNow - Date.parse(device.desktop?.updated) < 55000;
+            taskPanel(row.querySelector('.tasks'), device, fresh, session);
+            remotePanel(row.querySelector('.remote'), device, ready, session, session.serverNow);
+            const enabled = fresh && device.desktop.mode === 'ready' && (!device.current || session.link?.enabled);
+            const runs = enabled && Array.isArray(device.desktop.runs) ? device.desktop.runs : [];
+            const activity = runs.some(run => run.approval) ? 'Permission needed on desktop' :
+                runs.some(run => !run.paused) ? 'Reply running' : runs.length ? 'Reply paused' :
+                fresh && device.desktop.mode === 'locked' ? 'Locked' :
+                enabled && device.desktop.tasksEnabled ? (device.current ? 'Remote tasks on' : 'Ready for tasks') : enabled ? 'Control on' : '';
+            const status = presence === 'Offline' ? lastSeen(elapsed, device.seen) : presence;
+            const labels = [device.current && 'This device', status, activity, sync === 'Sync failed' && sync].filter(Boolean);
+            row.dataset.search = [device.name, device.platform, ...labels].join(' ').toLowerCase();
+            row.querySelector('.icon').dataset.state = presence;
             row.querySelector('path').setAttribute('d', deviceIcon(device.platform));
-            const fresh = Date.parse(data.now) + Date.now() - at - Date.parse(device.desktop?.updated) < 55000;
-            taskPanel(row.querySelector('.tasks'), device, fresh && !offline && presence !== 'Offline', session);
-            remotePanel(row.querySelector('.remote'), device, !offline && presence !== 'Offline',
-                session, Date.parse(data.now) + Date.now() - at);
-            row.querySelector('strong').textContent = device.name;
-            row.querySelector('small').textContent = (device.current ? 'This device · ' : '') + sync;
+            row.dataset.name = device.name;
+            row.querySelector('strong').textContent = device.name === device.platform
+                ? device.name.replace(/^(Desktop|Mobile) web · /, '') : device.name;
+            row.querySelector('small').textContent = labels.join(' · ');
             const metadata = row.querySelector('.metadata');
-            if (error && metadata.dataset.failed !== 'true') metadata.open = true;
-            metadata.dataset.failed = String(Boolean(error));
-            const badge = row.querySelector('.presence');
-            badge.textContent = badge.dataset.state = presence;
+            metadata.querySelector('button').hidden = !device.current || sync !== 'Sync failed';
+            metadata.querySelector('summary').textContent = sync === 'Sync details' ? sync : 'Sync details · ' + sync;
             const [platform, seen, synced] = row.querySelectorAll('.metadata > p');
             platform.textContent = device.platform + (device.appVersion ? ' · v' + device.appVersion : '');
             seen.textContent = 'Last seen ' + date(device.seen);
-            synced.textContent = 'Last full check · ' + lastSync;
+            synced.textContent = Number.isFinite(oldest) ? 'Last full check ' + lastSync : lastSync;
         }
+        filter();
     }
     function clear() {
         last = undefined;
         list.replaceChildren();
         rows.clear();
-        summary.textContent = '';
+        search.value = '';
+        filter();
         message.textContent = 'Sign in to see your devices.';
     }
     refresh.onclick = async () => {
@@ -364,4 +438,3 @@ export function mountDevices(host) {
     observer.observe(host);
     return dispose;
 }
-
